@@ -75,6 +75,12 @@ public partial class AppsViewModel
             RecordUninstall([app], result, cancelled, startTimestamp);
             SingleOperation = RunningOperation.None;
         }
+
+        // One application has no summary: a dialog keeps the command readable.
+        if (result?.Notices is { Count: > 0 } notices)
+        {
+            await _dialogService.ShowInfoAsync(app.Name, string.Join(Environment.NewLine, notices));
+        }
     }
 
     /// <summary>
@@ -162,6 +168,12 @@ public partial class AppsViewModel
 
             SetBatchFailures(selectedApps, retried => RunUninstallBatchAsync(retried, CancellationToken.None));
             IsSummaryDialogOpen = true;
+            if (result.Notices is { Count: > 0 } notices)
+            {
+                BatchNotice = string.Join(Environment.NewLine, notices);
+                _toastService?.ShowWarning(BatchNotice);
+            }
+
             _lastOperationType = string.Empty;
         }
         catch (OperationCanceledException)

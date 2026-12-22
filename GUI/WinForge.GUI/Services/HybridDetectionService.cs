@@ -223,6 +223,7 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
             {
                 allPackages[kvp.Key] = kvp.Value;
             }
+            sourceFailed = _registryService.LastScanFailed;
             _logger.LogDebug($"Registry scan: {registryPackages.Count} packages");
         }
         catch (Exception ex)
@@ -280,7 +281,8 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
             _logger.LogInfo($"WinGet module unused, reading winget list: {moduleFailure}");
             string? listed = await QueryCliInstalledListAsync();
             listFailed = listed == null;
-            wingetList = await ResolveTruncatedIdsAsync(listed ?? string.Empty);
+            (wingetList, bool queryFailed) = await ResolveTruncatedIdsAsync(listed ?? string.Empty);
+            sourceFailed |= queryFailed;
         }
 
         // Step 3: AppX packages (Store apps, ~100ms)
@@ -664,7 +666,7 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
     /// <summary>
     /// Appends a row for each catalogue id winget list cut and one exact query confirms.
     /// </summary>
-    private async Task<string> ResolveTruncatedIdsAsync(string wingetList)
+    private async Task<(string List, bool QueryFailed)> ResolveTruncatedIdsAsync(string wingetList)
     {
         List<string> cut = PackageMatcher.Identities.Values
             .SelectMany(PackageMatcher.GetPackageIds)
@@ -673,17 +675,19 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
             .ToList();
 
         StringBuilder resolved = new StringBuilder(wingetList);
+        bool failed = false;
         foreach (string id in cut)
         {
             string? answer = await QueryCliExactAsync(id).ConfigureAwait(false);
-            if (answer != null)
+            failed |= answer == null;
+            if (!string.IsNullOrEmpty(answer))
             {
                 string version = PackageMatcher.MatchListedId(answer, id).Groups["version"].Value;
                 resolved.Append('\n').Append(id).Append("  ").Append(version);
             }
         }
 
-        return resolved.ToString();
+        return (resolved.ToString(), failed);
     }
 
     /// <summary>
@@ -695,18 +699,30 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
     }
 
     /// <summary>
-    /// Asks winget for exactly one id; null when it is not listed or cannot be asked.
+    /// Asks winget for exactly one id; empty when it is not listed, null when it cannot be asked.
     /// </summary>
     internal virtual async Task<string?> QueryCliExactAsync(string id)
     {
         if (!PackageIdValidator.IsValidPackageId(id))
         {
-            return null;
+            return string.Empty;
         }
 
-        string? output = await RunWingetListAsync(
+        return await RunWingetListAsync(
             $"list --id \"{id}\" --exact --accept-source-agreements --disable-interactivity").ConfigureAwait(false);
-        return string.IsNullOrEmpty(output) ? null : output;
+    }
+
+    /// <summary>
+    /// The output of winget list: empty when nothing is listed, null when it failed.
+    /// </summary>
+    internal static string? ReadWingetListResult(int exitCode, string output)
+    {
+        if (exitCode == PackageManagerExitCodes.Winget.NoPackageFound)
+        {
+            return string.Empty;
+        }
+
+        return exitCode == 0 ? output : null;
     }
 
     private async Task<string?> RunWingetListAsync(string arguments)
@@ -756,10 +772,9 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
             if (process.ExitCode != 0)
             {
                 _logger.LogDebug($"WinGet CLI list exited with code {process.ExitCode}.");
-                return null;
             }
 
-            return output;
+            return ReadWingetListResult(process.ExitCode, output);
         }
         catch (System.ComponentModel.Win32Exception ex)
         {

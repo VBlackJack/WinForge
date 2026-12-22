@@ -746,13 +746,15 @@ try {{
                         bool stillListed = await ForgetChocolateyLeftoverAsync(app, appData, chocoPackage, logBuilder);
                         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Uninstalled), app.Name));
                         logBuilder.AppendLine("Winget uninstallation succeeded");
+                        string? notice = stillListed
+                            ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_ChocolateyStillListed, app.Name, chocoPackage)
+                            : null;
                         return InstallResult.Successful(
-                            stillListed
-                                ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_ChocolateyStillListed, app.Name, chocoPackage)
-                                : string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_Succeeded, app.Name),
+                            notice ?? string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_Succeeded, app.Name),
                             logBuilder.ToString(),
                             "Winget",
-                            alreadyInstalled: false);
+                            alreadyInstalled: false,
+                            notice: notice);
                     }
 
                     logBuilder.AppendLine($"Winget uninstallation failed (exit code: {wingetResult.ExitCode})");

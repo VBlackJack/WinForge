@@ -38,8 +38,7 @@ public sealed class ScheduledDeploymentService : IScheduledDeploymentService
 
     public async Task<ScheduledDeploymentAvailability> GetAvailabilityAsync(CancellationToken cancellationToken = default)
     {
-        string result = await _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        string result = await RunAsync($@"
 @{{
     TaskSchedulerAvailable = Test-ScheduledTasksAvailable 6>$null
     IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -57,8 +56,7 @@ public sealed class ScheduledDeploymentService : IScheduledDeploymentService
 
     public async Task<IReadOnlyList<ScheduledDeploymentModel>> GetScheduledDeploymentsAsync(CancellationToken cancellationToken = default)
     {
-        string result = await _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        string result = await RunAsync($@"
 Get-ScheduledDeployment 6>$null | ForEach-Object {{
     @{{
         Id = $_.Id
@@ -106,8 +104,7 @@ Get-ScheduledDeployment 6>$null | ForEach-Object {{
             ? $" -DaysOfWeek '{scheduledTime.DayOfWeek}'"
             : string.Empty;
 
-        string result = await _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        string result = await RunAsync($@"
 $deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDirectories @('{userProfiles}', '{defaults}') -ScheduledTime ([datetime]'{scheduledTimeText}') -TriggerType '{triggerTypeText}'{daysArgument} 6>$null
 @{{
     Success = $true
@@ -131,8 +128,7 @@ $deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDi
     public Task RemoveScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
     {
         string escapedId = EscapePowerShellSingleQuotedString(id);
-        return _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        return RunAsync($@"
 Remove-ScheduledDeployment -Id '{escapedId}' -Force
 ", cancellationToken);
     }
@@ -140,10 +136,47 @@ Remove-ScheduledDeployment -Id '{escapedId}' -Force
     public Task StartScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
     {
         string escapedId = EscapePowerShellSingleQuotedString(id);
-        return _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        return RunAsync($@"
 Start-ScheduledDeployment -Id '{escapedId}'
 ", cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs engine commands and returns their JSON answer, without any progress text.
+    /// A refusal of the engine comes back as an exception that carries its message.
+    /// </summary>
+    private async Task<string> RunAsync(string body, CancellationToken cancellationToken)
+    {
+        // Left to itself, PowerShell reports an error as serialized XML on the error stream.
+        string output = await _powerShellBridge.ExecuteCommandAsync($@"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {{
+    {GetModuleImportScript()}
+{body}
+}} catch {{
+    if ({PowerShellExecutionPolicy.BlockedCondition}) {{ throw }}
+    @{{ Success = $false; Error = $_.Exception.Message }} | ConvertTo-Json -Compress
+}}
+", cancellationToken) ?? string.Empty;
+
+        string answer = output.Split('\n', StringSplitOptions.TrimEntries)
+            .LastOrDefault(line => line.StartsWith('{') || line.StartsWith('[')) ?? string.Empty;
+        ThrowIfRefused(answer);
+        return answer;
+    }
+
+    private static void ThrowIfRefused(string answer)
+    {
+        if (!answer.StartsWith('{'))
+        {
+            return;
+        }
+
+        using JsonDocument document = JsonDocument.Parse(answer);
+        if (document.RootElement.TryGetProperty("Error", out JsonElement error))
+        {
+            throw new InvalidOperationException(error.GetString());
+        }
     }
 
     private string GetModuleImportScript()

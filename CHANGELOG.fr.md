@@ -31,6 +31,15 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - L'éditeur d'application conserve tous les champs qu'il n'affiche pas, et écrit l'empreinte du téléchargement là où le moteur la vérifie.
 - Enregistrer un profil conserve les applications que le catalogue ne connaît pas.
 - mpv.net n'installe plus un autre lecteur, mpv, quand WinForge passe par Chocolatey.
+- Une seule opération à la fois, analyses comprises, et fermer WinForge pendant un travail demande confirmation.
+- Une sélection n'est jamais élargie : "Mettre à jour la sélection" du menu ne touche que les applications choisies.
+- Après un lot, le résumé nomme les échecs et leur cause, propose de réessayer, et l'historique dit le vrai résultat.
+- Nouveau : sélectionner les applications à mettre à jour, réessayer les échecs, exporter et importer une sélection.
+- Les réglages et les favoris ne se perdent plus ; un fichier de réglages illisible est mis de côté et signalé.
+- WinForge ne s'ouvre qu'une fois par session, et les applications lancées depuis lui ne sont pas en administrateur.
+- Une désinstallation qui laisse une entrée dans Chocolatey le dit et donne la commande à lancer.
+- Les anciennes planifications sont à recréer, les refus affichent leur cause et une heure passée est rejetée.
+- Une détection qui n'a pas abouti est journalisée, et une vérification en échec garde les mises à jour connues.
 
 ### Modifié
 

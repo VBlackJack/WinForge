@@ -1232,6 +1232,50 @@ public sealed class AppsListHonestyTests
         return JsonSerializer.Serialize(saved.RootElement.GetProperty("Applications"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASuccessfulRemovalThatHasMoreToSay_SaysItAndStaysASuccess(bool single)
+    {
+        const string Notice = "Still listed: choco uninstall git";
+        Mock<IPowerShellBridge> bridge = new Mock<IPowerShellBridge>();
+        bridge.Setup(x => x.UninstallApplicationAsync(It.IsAny<ApplicationModel>(), It.IsAny<Action<string>?>()))
+            .ReturnsAsync(InstallResult.Successful(Notice, string.Empty, "Winget", notice: Notice));
+        Mock<IBatchResumeService> resume = new Mock<IBatchResumeService>();
+        AppUninstallCoordinator coordinator = new AppUninstallCoordinator(
+            bridge.Object, new MockAppSettingsService(), new TestPauseGate(), resume.Object);
+        List<string> shown = [];
+        Mock<IDialogService> dialogs = new Mock<IDialogService>();
+        dialogs.Setup(x => x.ShowConfirmAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(true);
+        dialogs.Setup(x => x.ShowConfirmAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
+        dialogs.Setup(x => x.ShowInfoAsync(It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<string, string>((_, message) => shown.Add(message))
+            .Returns(Task.CompletedTask);
+        AppsViewModel viewModel = Create(uninstaller: coordinator, dialogs: dialogs.Object);
+        await viewModel.InitializeAsync();
+        ApplicationModel app = App(viewModel, Git);
+        app.Status = ApplicationStatus.Installed;
+        Select(viewModel, Git);
+
+        await (single
+            ? viewModel.UninstallAppCommand.ExecuteAsync(app)
+            : viewModel.UninstallSelectedCommand.ExecuteAsync(null));
+
+        Assert.Equal(ApplicationStatus.Uninstalled, app.Status);
+        Assert.Equal(Notice, app.StatusMessage);
+        Assert.Null(app.ErrorMessage);
+        if (single)
+        {
+            Assert.Equal(Notice, Assert.Single(shown));
+        }
+        else
+        {
+            Assert.Equal(Notice, viewModel.BatchNotice);
+            Assert.Equal(1, viewModel.SuccessCount);
+        }
+    }
+
     private static AppsViewModel Create(
         MockPowerShellBridge? bridge = null,
         MockAppSettingsService? settings = null,
