@@ -14,11 +14,13 @@
  * limitations under the License.
  */
 
+using System.IO;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Management.Automation;
 using System.Text;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.Implementations;
 using WinForge.GUI.Services.PowerShell;
 using PS = System.Management.Automation.PowerShell;
 
@@ -42,6 +44,7 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
     private readonly RegistryDetectionService _registryService;
     private readonly JsonApplicationDetectionService _jsonDetectionService;
     private readonly ILoggingService _logger;
+    private readonly IAppxPackageProvider _appxPackageProvider;
     private readonly object _cacheLock = new();
     private readonly SemaphoreSlim _refreshSemaphore = new(1, 1);
 
@@ -80,8 +83,10 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
     public HybridDetectionService(
         ILoggerFactory loggerFactory,
         RegistryDetectionService registryService,
-        JsonApplicationDetectionService jsonDetectionService)
+        JsonApplicationDetectionService jsonDetectionService,
+        IAppxPackageProvider? appxPackageProvider = null)
     {
+        _appxPackageProvider = appxPackageProvider ?? AppxPackageProvider.Shared;
         _registryService = registryService ?? throw new ArgumentNullException(nameof(registryService));
         _jsonDetectionService = jsonDetectionService ?? throw new ArgumentNullException(nameof(jsonDetectionService));
         _logger = loggerFactory?.CreateLogger<HybridDetectionService>() ?? throw new ArgumentNullException(nameof(loggerFactory));
@@ -157,6 +162,8 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
                     return new BatchDetectionResult
                     {
                         Packages = _cache.Packages,
+                        RuleResults = _cache.RuleResults,
+                        WingetList = _cache.WingetList,
                         DetectionTime = _cache.DetectionTime,
                         FromCache = true,
                         Timestamp = _cache.Timestamp
@@ -180,6 +187,8 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
                         return new BatchDetectionResult
                         {
                             Packages = _cache.Packages,
+                            RuleResults = _cache.RuleResults,
+                            WingetList = _cache.WingetList,
                             DetectionTime = _cache.DetectionTime,
                             FromCache = true,
                             Timestamp = _cache.Timestamp
@@ -206,6 +215,7 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         Dictionary<string, InstalledPackageInfo> allPackages = new Dictionary<string, InstalledPackageInfo>(StringComparer.OrdinalIgnoreCase);
 
         // Step 1: Registry scan (fastest, ~20ms)
+        bool sourceFailed = false;
         try
         {
             Dictionary<string, InstalledPackageInfo> registryPackages = await _registryService.ScanInstalledApplicationsAsync();
@@ -217,10 +227,14 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         }
         catch (Exception ex)
         {
+            sourceFailed = true;
             _logger.LogWarning($"Registry scan failed: {ex.Message}");
         }
 
         // Step 2: WinGet PowerShell module (if available, ~500ms)
+        string wingetList = string.Empty;
+        bool listFailed = false;
+        string? moduleFailure = "not installed";
         if (await IsWinGetModuleAvailableAsync())
         {
             try
@@ -252,11 +266,21 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
                     }
                 }
                 _logger.LogDebug($"WinGet scan: {wingetPackages.Count} packages");
+                moduleFailure = wingetPackages.Count > 0 ? null : "it returned no package";
             }
             catch (Exception ex)
             {
-                _logger.LogWarning($"WinGet scan failed: {ex.Message}");
+                moduleFailure = ex.Message;
             }
+        }
+
+        if (moduleFailure != null)
+        {
+            // Without a usable module the exact ids still come from winget itself.
+            _logger.LogInfo($"WinGet module unused, reading winget list: {moduleFailure}");
+            string? listed = await QueryCliInstalledListAsync();
+            listFailed = listed == null;
+            wingetList = await ResolveTruncatedIdsAsync(listed ?? string.Empty);
         }
 
         // Step 3: AppX packages (Store apps, ~100ms)
@@ -265,33 +289,52 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
             List<InstalledPackageInfo> appxPackages = await GetAppXPackagesAsync();
             foreach (InstalledPackageInfo pkg in appxPackages)
             {
-                if (!allPackages.ContainsKey(pkg.Id))
-                {
-                    allPackages[pkg.Id] = pkg;
-                }
+                // The id may already be a registry name or a winget id: the AppX package
+                // is kept under its own key, since only it may answer for an AppX name.
+                allPackages.TryAdd(allPackages.ContainsKey(pkg.Id) ? $@"appx\{pkg.Id}" : pkg.Id, pkg);
             }
             _logger.LogDebug($"AppX scan: {appxPackages.Count} packages");
         }
         catch (Exception ex)
         {
+            sourceFailed = true;
             _logger.LogWarning($"AppX scan failed: {ex.Message}");
+        }
+
+        // Chocolatey ids, read from its library folder.
+        foreach (string id in GetChocolateyPackageIds())
+        {
+            allPackages[$@"chocolatey\{id}"] = new InstalledPackageInfo
+            {
+                Id = id,
+                Name = id,
+                Source = DetectionSource.Chocolatey
+            };
         }
 
         // Step 4: JSON database detection (for runtimes with Command/custom Registry detection)
         // This catches .NET runtimes, Java, VC++ Redist, etc. that have special detection methods
+        Dictionary<string, InstalledPackageInfo?> ruleResults = new Dictionary<string, InstalledPackageInfo?>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            Dictionary<string, InstalledPackageInfo> jsonPackages = await _jsonDetectionService.DetectAllAsync();
-            foreach (KeyValuePair<string, InstalledPackageInfo> kvp in jsonPackages)
+            ruleResults = await _jsonDetectionService.EvaluateRulesAsync();
+            foreach ((string jsonKey, InstalledPackageInfo? info) in ruleResults)
             {
+                if (info == null)
+                {
+                    continue;
+                }
+
                 // JSON detection has priority for its defined apps (especially runtimes)
                 // because it uses the correct detection method from applications.json
-                allPackages[kvp.Key] = kvp.Value;
+                allPackages[jsonKey] = info;
+                allPackages[info.Id] = info;
             }
-            _logger.LogDebug($"JSON database scan: {jsonPackages.Count} packages");
+            _logger.LogDebug($"JSON database scan: {ruleResults.Count} rules");
         }
         catch (Exception ex)
         {
+            sourceFailed = true;
             _logger.LogWarning($"JSON database scan failed: {ex.Message}");
         }
 
@@ -300,6 +343,9 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         BatchDetectionResult result = new BatchDetectionResult
         {
             Packages = allPackages,
+            RuleResults = ruleResults,
+            WingetList = wingetList,
+            IsComplete = !listFailed && !sourceFailed,
             DetectionTime = stopwatch.Elapsed,
             FromCache = false,
             Timestamp = DateTime.UtcNow
@@ -308,8 +354,13 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         // Update cache
         lock (_cacheLock)
         {
-            _cache = result;
-            _cacheTime = DateTime.UtcNow;
+            // A failed list is not "nothing listed": the next call asks again.
+            if (!listFailed)
+            {
+                _cache = result;
+                _cacheTime = DateTime.UtcNow;
+            }
+
             _detectionTimes.Add(stopwatch.Elapsed);
             if (_detectionTimes.Count > 10)
                 _detectionTimes.RemoveAt(0);
@@ -354,40 +405,70 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
             }
         }
 
-        List<UpdateInfo> updates = new List<UpdateInfo>();
+        UpdateQueryResult? module = await QueryModuleUpdatesAsync();
+        UpdateQueryResult answer = module ?? UpdateQueryResult.Failed;
 
-        if (await IsWinGetModuleAvailableAsync())
+        // The CLI is consulted when the module is absent, failed or reported nothing.
+        if (answer.Updates.Count == 0)
         {
-            try
+            UpdateQueryResult cli = await QueryCliUpdatesAsync();
+            if (cli.Succeeded)
             {
-                updates = await GetWinGetUpdatesAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning($"WinGet update check failed: {ex.Message}");
+                answer = cli;
             }
         }
 
-        if (updates.Count == 0)
+        // A failed check is not "no update": leave the cache empty so the next call retries.
+        if (!answer.Succeeded)
         {
-            try
-            {
-                updates = await GetWingetCliUpdatesAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning($"WinGet CLI update check failed: {ex.Message}");
-            }
+            _logger.LogWarning("Update check failed; no answer was cached.");
+            return answer.Updates;
         }
 
-        // Update cache
         lock (_cacheLock)
         {
-            _updateCache = updates;
+            _updateCache = answer.Updates;
             _updateCacheTime = DateTime.UtcNow;
         }
 
-        return updates;
+        return answer.Updates;
+    }
+
+    /// <summary>
+    /// Queries updates through the WinGet module; null when the module is not installed.
+    /// </summary>
+    internal virtual async Task<UpdateQueryResult?> QueryModuleUpdatesAsync()
+    {
+        if (!await IsWinGetModuleAvailableAsync())
+        {
+            return null;
+        }
+
+        try
+        {
+            return new UpdateQueryResult(true, await GetWinGetUpdatesAsync());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning($"WinGet update check failed: {ex.Message}");
+            return UpdateQueryResult.Failed;
+        }
+    }
+
+    /// <summary>
+    /// Queries updates through the winget CLI.
+    /// </summary>
+    internal virtual async Task<UpdateQueryResult> QueryCliUpdatesAsync()
+    {
+        try
+        {
+            return await GetWingetCliUpdatesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning($"WinGet CLI update check failed: {ex.Message}");
+            return UpdateQueryResult.Failed;
+        }
     }
 
     /// <inheritdoc/>
@@ -453,7 +534,7 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
     /// <summary>
     /// Checks if the Microsoft.WinGet.Client PowerShell module is available.
     /// </summary>
-    private async Task<bool> IsWinGetModuleAvailableAsync()
+    internal virtual async Task<bool> IsWinGetModuleAvailableAsync()
     {
         lock (_winGetCheckLock)
         {
@@ -492,46 +573,39 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
     /// Gets installed packages using the WinGet PowerShell module.
     /// Returns objects directly, no text parsing required.
     /// </summary>
-    private async Task<List<InstalledPackageInfo>> GetWinGetPackagesAsync()
+    internal virtual async Task<List<InstalledPackageInfo>> GetWinGetPackagesAsync()
     {
         return await Task.Run(() =>
         {
             List<InstalledPackageInfo> packages = new List<InstalledPackageInfo>();
 
-            try
-            {
-                using PS ps = PS.Create();
+            using PS ps = PS.Create();
 
-                // Import module and get packages
-                ps.AddScript(@"
-                    Import-Module Microsoft.WinGet.Client -ErrorAction SilentlyContinue
-                    Get-WinGetPackage -ErrorAction SilentlyContinue | Select-Object Id, Name, InstalledVersion, IsUpdateAvailable, Source
+            // Import module and get packages
+            ps.AddScript(@"
+                    Import-Module Microsoft.WinGet.Client -ErrorAction Stop
+                    Get-WinGetPackage -ErrorAction Stop | Select-Object Id, Name, InstalledVersion, IsUpdateAvailable, Source
                 ");
 
-                Collection<System.Management.Automation.PSObject> results = ps.Invoke();
+            Collection<System.Management.Automation.PSObject> results = ps.Invoke();
 
-                foreach (System.Management.Automation.PSObject? result in results)
-                {
-                    if (result?.BaseObject == null) continue;
-
-                    string? id = result.Properties["Id"]?.Value?.ToString();
-                    string? name = result.Properties["Name"]?.Value?.ToString();
-
-                    if (string.IsNullOrEmpty(id)) continue;
-
-                    packages.Add(new InstalledPackageInfo
-                    {
-                        Id = id,
-                        Name = name ?? id,
-                        InstalledVersion = result.Properties["InstalledVersion"]?.Value?.ToString() ?? "",
-                        AvailableVersion = null, // Will be populated separately
-                        Source = DetectionSource.WinGet
-                    });
-                }
-            }
-            catch (Exception ex)
+            foreach (System.Management.Automation.PSObject? result in results)
             {
-                _logger.LogWarning($"WinGet module error: {ex.Message}");
+                if (result?.BaseObject == null) continue;
+
+                string? id = result.Properties["Id"]?.Value?.ToString();
+                string? name = result.Properties["Name"]?.Value?.ToString();
+
+                if (string.IsNullOrEmpty(id)) continue;
+
+                packages.Add(new InstalledPackageInfo
+                {
+                    Id = id,
+                    Name = name ?? id,
+                    InstalledVersion = result.Properties["InstalledVersion"]?.Value?.ToString() ?? "",
+                    AvailableVersion = null, // Will be populated separately
+                    Source = DetectionSource.WinGet
+                });
             }
 
             return packages;
@@ -548,40 +622,33 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         {
             List<UpdateInfo> updates = new List<UpdateInfo>();
 
-            try
+            using PS ps = PS.Create();
+
+            // Get packages with updates available
+            ps.AddScript(@"
+                Import-Module Microsoft.WinGet.Client -ErrorAction Stop
+                Get-WinGetPackage -ErrorAction Stop |
+                    Where-Object { $_.IsUpdateAvailable } |
+                    Select-Object Id, Name, InstalledVersion, @{N='AvailableVersion';E={$_.AvailableVersions[0]}}, Source
+            ");
+
+            Collection<System.Management.Automation.PSObject> results = ps.Invoke();
+
+            foreach (System.Management.Automation.PSObject? result in results)
             {
-                using PS ps = PS.Create();
+                if (result?.BaseObject == null) continue;
 
-                // Get packages with updates available
-                ps.AddScript(@"
-                    Import-Module Microsoft.WinGet.Client -ErrorAction SilentlyContinue
-                    Get-WinGetPackage -ErrorAction SilentlyContinue |
-                        Where-Object { $_.IsUpdateAvailable } |
-                        Select-Object Id, Name, InstalledVersion, @{N='AvailableVersion';E={$_.AvailableVersions[0]}}, Source
-                ");
+                string? id = result.Properties["Id"]?.Value?.ToString();
+                if (string.IsNullOrEmpty(id)) continue;
 
-                Collection<System.Management.Automation.PSObject> results = ps.Invoke();
-
-                foreach (System.Management.Automation.PSObject? result in results)
+                updates.Add(new UpdateInfo
                 {
-                    if (result?.BaseObject == null) continue;
-
-                    string? id = result.Properties["Id"]?.Value?.ToString();
-                    if (string.IsNullOrEmpty(id)) continue;
-
-                    updates.Add(new UpdateInfo
-                    {
-                        Id = id,
-                        Name = result.Properties["Name"]?.Value?.ToString() ?? id,
-                        CurrentVersion = result.Properties["InstalledVersion"]?.Value?.ToString() ?? "",
-                        NewVersion = result.Properties["AvailableVersion"]?.Value?.ToString() ?? "",
-                        Source = result.Properties["Source"]?.Value?.ToString() ?? "winget"
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning($"WinGet update check error: {ex.Message}");
+                    Id = id,
+                    Name = result.Properties["Name"]?.Value?.ToString() ?? id,
+                    CurrentVersion = result.Properties["InstalledVersion"]?.Value?.ToString() ?? "",
+                    NewVersion = result.Properties["AvailableVersion"]?.Value?.ToString() ?? "",
+                    Source = result.Properties["Source"]?.Value?.ToString() ?? "winget"
+                });
             }
 
             return updates;
@@ -589,9 +656,114 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
     }
 
     /// <summary>
+    /// Appends a row for each catalogue id winget list cut and one exact query confirms.
+    /// </summary>
+    private async Task<string> ResolveTruncatedIdsAsync(string wingetList)
+    {
+        List<string> cut = PackageMatcher.Identities.Values
+            .SelectMany(PackageMatcher.GetPackageIds)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(id => PackageMatcher.IsTruncatedInList(wingetList, id))
+            .ToList();
+
+        StringBuilder resolved = new StringBuilder(wingetList);
+        foreach (string id in cut)
+        {
+            string? answer = await QueryCliExactAsync(id).ConfigureAwait(false);
+            if (answer != null)
+            {
+                string version = PackageMatcher.MatchListedId(answer, id).Groups["version"].Value;
+                resolved.Append('\n').Append(id).Append("  ").Append(version);
+            }
+        }
+
+        return resolved.ToString();
+    }
+
+    /// <summary>
+    /// Returns the output of winget list; empty without winget, null when it failed.
+    /// </summary>
+    internal virtual Task<string?> QueryCliInstalledListAsync()
+    {
+        return RunWingetListAsync("list --accept-source-agreements --disable-interactivity");
+    }
+
+    /// <summary>
+    /// Asks winget for exactly one id; null when it is not listed or cannot be asked.
+    /// </summary>
+    internal virtual async Task<string?> QueryCliExactAsync(string id)
+    {
+        if (!PackageIdValidator.IsValidPackageId(id))
+        {
+            return null;
+        }
+
+        string? output = await RunWingetListAsync(
+            $"list --id \"{id}\" --exact --accept-source-agreements --disable-interactivity").ConfigureAwait(false);
+        return string.IsNullOrEmpty(output) ? null : output;
+    }
+
+    private async Task<string?> RunWingetListAsync(string arguments)
+    {
+        ProcessStartInfo startInfo = new ProcessStartInfo
+        {
+            FileName = "winget",
+            Arguments = arguments,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            CreateNoWindow = true
+        };
+
+        try
+        {
+            using Process process = new Process { StartInfo = startInfo };
+            process.Start();
+
+            Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> errorTask = process.StandardError.ReadToEndAsync();
+
+            using CancellationTokenSource timeoutCts = new CancellationTokenSource(WingetCliQueryTimeout);
+            try
+            {
+                await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                _logger.LogWarning("WinGet CLI list timed out.");
+                return null;
+            }
+
+            await errorTask.ConfigureAwait(false);
+            string output = await outputTask.ConfigureAwait(false);
+            if (process.ExitCode != 0)
+            {
+                _logger.LogDebug($"WinGet CLI list exited with code {process.ExitCode}.");
+                return null;
+            }
+
+            return output;
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            // Without winget there is nothing to list, and asking again changes nothing.
+            _logger.LogWarning($"WinGet CLI is not available: {ex.Message}");
+            return string.Empty;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            _logger.LogWarning($"WinGet CLI list failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Gets available updates using the winget CLI when the WinGet PowerShell module is unavailable.
     /// </summary>
-    private async Task<List<UpdateInfo>> GetWingetCliUpdatesAsync()
+    private async Task<UpdateQueryResult> GetWingetCliUpdatesAsync()
     {
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
@@ -620,7 +792,7 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         {
             try { process.Kill(entireProcessTree: true); } catch { }
             _logger.LogWarning("WinGet CLI update check timed out.");
-            return [];
+            return UpdateQueryResult.Failed;
         }
 
         string output = await outputTask.ConfigureAwait(false);
@@ -629,7 +801,14 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
             ? output
             : string.Concat(output, Environment.NewLine, error);
 
-        return ParseWingetUpgradeOutput(combinedOutput);
+        List<UpdateInfo> updates = ParseWingetUpgradeOutput(combinedOutput);
+        bool succeeded = process.ExitCode == 0 || updates.Count > 0;
+        if (!succeeded)
+        {
+            _logger.LogWarning($"WinGet CLI update check exited with code {process.ExitCode}.");
+        }
+
+        return new UpdateQueryResult(succeeded, updates);
     }
 
     private static List<UpdateInfo> ParseWingetUpgradeOutput(string output)
@@ -760,64 +939,56 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         int AvailableStart,
         int SourceStart);
 
+    private IEnumerable<string> GetChocolateyPackageIds()
+    {
+        try
+        {
+            return ChocolateyLibrary.GetPackageIds();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning($"Chocolatey library scan failed: {ex.Message}");
+            return [];
+        }
+    }
+
     /// <summary>
     /// Gets installed AppX/MSIX packages (Microsoft Store apps).
     /// </summary>
     private async Task<List<InstalledPackageInfo>> GetAppXPackagesAsync()
     {
-        return await Task.Run(() =>
+        List<InstalledPackageInfo> packages = new List<InstalledPackageInfo>();
+
+        // Every scan reads afresh; the StoreApp rules of the same scan reuse this answer.
+        _appxPackageProvider.Invalidate();
+
+        foreach (AppxPackageEntry package in await _appxPackageProvider.GetPackagesAsync().ConfigureAwait(false))
         {
-            List<InstalledPackageInfo> packages = new List<InstalledPackageInfo>();
+            string name = package.Name;
 
-            try
+            // Skip internal framework packages and system apps
+            // Note: .NET Desktop Runtime and other runtimes are detected via JSON database
+            // detection (Step 4) using their proper detection methods (command/registry)
+            if (name.StartsWith("Microsoft.NET.") || name.StartsWith("Microsoft.VCLibs."))
+                continue;
+            if (name.StartsWith("Microsoft.Windows.") && !name.Contains("Terminal"))
+                continue;
+            // Skip internal framework packages but allow user-facing apps
+            if (name.StartsWith("Microsoft.UI.") || name.StartsWith("Microsoft.WinUI."))
+                continue;
+
+            packages.Add(new InstalledPackageInfo
             {
-                using PS ps = PS.Create();
-                ps.AddCommand("Get-AppxPackage")
-                  .AddParameter("ErrorAction", "SilentlyContinue");
+                Id = name,
+                Name = name,
+                InstalledVersion = package.Version ?? "",
+                Publisher = package.Publisher,
+                InstallLocation = package.InstallLocation,
+                Source = DetectionSource.AppX
+            });
+        }
 
-                Collection<System.Management.Automation.PSObject> results = ps.Invoke();
-
-                foreach (System.Management.Automation.PSObject? result in results)
-                {
-                    if (result?.BaseObject == null) continue;
-
-                    string? name = result.Properties["Name"]?.Value?.ToString();
-                    string? packageFullName = result.Properties["PackageFullName"]?.Value?.ToString();
-                    string? version = result.Properties["Version"]?.Value?.ToString();
-                    string? publisher = result.Properties["Publisher"]?.Value?.ToString();
-                    string? installLocation = result.Properties["InstallLocation"]?.Value?.ToString();
-
-                    if (string.IsNullOrEmpty(name)) continue;
-
-                    // Skip internal framework packages and system apps
-                    // Note: .NET Desktop Runtime and other runtimes are detected via JSON database
-                    // detection (Step 4) using their proper detection methods (command/registry)
-                    if (name.StartsWith("Microsoft.NET.") || name.StartsWith("Microsoft.VCLibs."))
-                        continue;
-                    if (name.StartsWith("Microsoft.Windows.") && !name.Contains("Terminal"))
-                        continue;
-                    // Skip internal framework packages but allow user-facing apps
-                    if (name.StartsWith("Microsoft.UI.") || name.StartsWith("Microsoft.WinUI."))
-                        continue;
-
-                    packages.Add(new InstalledPackageInfo
-                    {
-                        Id = name,
-                        Name = name,
-                        InstalledVersion = version ?? "",
-                        Publisher = publisher,
-                        InstallLocation = installLocation,
-                        Source = DetectionSource.AppX
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning($"AppX scan error: {ex.Message}");
-            }
-
-            return packages;
-        }).ConfigureAwait(false);
+        return packages;
     }
 
     public void Dispose()
@@ -852,4 +1023,12 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
 
         _disposed = true;
     }
+}
+
+/// <summary>
+/// Answer of one update source. An empty list only means "no update" when the query succeeded.
+/// </summary>
+internal sealed record UpdateQueryResult(bool Succeeded, List<UpdateInfo> Updates)
+{
+    public static UpdateQueryResult Failed => new UpdateQueryResult(false, []);
 }

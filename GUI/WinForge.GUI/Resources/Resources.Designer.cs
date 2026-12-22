@@ -849,7 +849,7 @@ public class Resources
     public static string Detection_UnknownMethod => ResourceManager.GetString("Detection_UnknownMethod", resourceCulture);
     public static string Detection_SelectFile => ResourceManager.GetString("Detection_SelectFile", resourceCulture);
     public static string Detection_FeatureCheckNotSupported => ResourceManager.GetString("Detection_FeatureCheckNotSupported", resourceCulture);
-    public static string Detection_StoreAppCheckNotSupported => ResourceManager.GetString("Detection_StoreAppCheckNotSupported", resourceCulture);
+    public static string Profile_App_NotInCatalog => ResourceManager.GetString("Profile_App_NotInCatalog", resourceCulture);
 
     // DeploymentProfileModel Validation
     public static string Validation_Profile_Name_Required => ResourceManager.GetString("Validation_Profile_Name_Required", resourceCulture);
@@ -1061,6 +1061,7 @@ public class Resources
     public static string InstallResult_NotInCatalog => ResourceManager.GetString("InstallResult_NotInCatalog", resourceCulture);
     public static string InstallResult_TimedOut => ResourceManager.GetString("InstallResult_TimedOut", resourceCulture);
     public static string UninstallResult_Succeeded => ResourceManager.GetString("UninstallResult_Succeeded", resourceCulture);
+    public static string UninstallResult_ChocolateyStillListed => ResourceManager.GetString("UninstallResult_ChocolateyStillListed", resourceCulture);
     public static string UninstallResult_NoSources => ResourceManager.GetString("UninstallResult_NoSources", resourceCulture);
     public static string UninstallResult_AllMethodsFailed => ResourceManager.GetString("UninstallResult_AllMethodsFailed", resourceCulture);
     public static string Status_RestartRequired => ResourceManager.GetString("Status_RestartRequired", resourceCulture);

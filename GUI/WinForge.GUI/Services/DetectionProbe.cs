@@ -18,7 +18,9 @@
 
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.IO.Enumeration;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -34,7 +36,16 @@ namespace WinForge.GUI.Services;
 /// </summary>
 public sealed class DetectionProbe : IDetectionProbe
 {
+    private const char PackageNameWildcard = '*';
     private const int CommandTimeoutMs = 5000;
+    private const int SuccessExitCode = 0;
+
+    /// <summary>
+    /// Upper bound on the file system entries examined while expanding one wildcard path.
+    /// </summary>
+    private const int MaxWildcardEntriesExamined = 10000;
+
+    private static readonly char[] WildcardCharacters = ['*', '?'];
     private const string WindowsFeatureElevationRequiredDetail =
         "Administrator privileges are required to query Windows features.";
 
@@ -79,6 +90,8 @@ public sealed class DetectionProbe : IDetectionProbe
     private const int MaxRegistryPathLength = 512;
 
     private readonly ILoggingService _logger;
+    private readonly IAppxPackageProvider _appxPackageProvider;
+    private readonly IDetectionProcessRunner _processRunner;
 
     /// <summary>
     /// Base names of executables permitted for the Command detection method.
@@ -102,8 +115,23 @@ public sealed class DetectionProbe : IDetectionProbe
     /// </summary>
     public DetectionProbe(
         ILoggerFactory? loggerFactory = null,
-        IRepositoryPathService? repositoryPathService = null)
+        IRepositoryPathService? repositoryPathService = null,
+        IAppxPackageProvider? appxPackageProvider = null)
+        : this(loggerFactory, repositoryPathService, appxPackageProvider, new DetectionProcessRunner())
     {
+    }
+
+    /// <summary>
+    /// Initializes a probe that launches processes through the supplied runner.
+    /// </summary>
+    internal DetectionProbe(
+        ILoggerFactory? loggerFactory,
+        IRepositoryPathService? repositoryPathService,
+        IAppxPackageProvider? appxPackageProvider,
+        IDetectionProcessRunner processRunner)
+    {
+        _appxPackageProvider = appxPackageProvider ?? AppxPackageProvider.Shared;
+        _processRunner = processRunner;
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<DetectionProbe>();
         _allowedDetectionExecutables = DetectionExecutableAllowlist.Load(repositoryPathService, _logger);
         _allowedDetectionArguments = DetectionExecutableAllowlist.LoadAllowedArguments(repositoryPathService, _logger);
@@ -247,6 +275,7 @@ public sealed class DetectionProbe : IDetectionProbe
                 DetectionMethod.Command => await DetectCommandAsync(config, cancellationToken),
                 DetectionMethod.File => DetectFile(config, pathPolicy),
                 DetectionMethod.WindowsFeature => await DetectWindowsFeatureAsync(config, cancellationToken),
+                DetectionMethod.StoreApp => await DetectStoreAppAsync(config, cancellationToken),
                 _ => DetectionProbeResult.Unsupported($"Unsupported detection method: {config.Method}")
             };
         }
@@ -262,34 +291,89 @@ public sealed class DetectionProbe : IDetectionProbe
     }
 
     /// <summary>
+    /// Returns the primary path followed by the alternate paths of a rule.
+    /// </summary>
+    private static List<string> GetPathCandidates(DetectionConfiguration config)
+    {
+        List<string> candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(config.Path))
+        {
+            candidates.Add(config.Path);
+        }
+
+        if (config.AlternatePaths != null)
+        {
+            candidates.AddRange(config.AlternatePaths.Where(path => !string.IsNullOrWhiteSpace(path)));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>
+    /// Probes each candidate in order and returns the first match. Without a match, a probe
+    /// failure outranks an absence, which outranks a rejected candidate.
+    /// </summary>
+    private static DetectionProbeResult ProbeCandidates(
+        IReadOnlyList<string> candidates,
+        Func<string, DetectionProbeResult> probeCandidate)
+    {
+        List<DetectionProbeResult> misses = new List<DetectionProbeResult>();
+        foreach (string candidate in candidates)
+        {
+            DetectionProbeResult result = probeCandidate(candidate);
+            if (result.Outcome == DetectionOutcome.Found)
+            {
+                return result;
+            }
+
+            misses.Add(result);
+        }
+
+        return misses.FirstOrDefault(miss => miss.Outcome == DetectionOutcome.Error)
+            ?? misses.FirstOrDefault(miss => miss.Outcome == DetectionOutcome.NotFound)
+            ?? misses[0];
+    }
+
+    /// <summary>
     /// Detects application via registry.
     /// </summary>
     private DetectionProbeResult DetectRegistry(DetectionConfiguration config)
     {
-        if (string.IsNullOrEmpty(config.Path))
+        List<string> candidates = GetPathCandidates(config);
+        if (candidates.Count == 0)
         {
             return DetectionProbeResult.InvalidInput("Registry path is required.");
         }
 
+        return ProbeCandidates(candidates, path => DetectRegistryPath(config, path));
+    }
+
+    private DetectionProbeResult DetectRegistryPath(DetectionConfiguration config, string path)
+    {
         try
         {
             // Security: validate the path against the shared registry policy before
             // opening any key (mirrors the PowerShell DetectionRegistryGuard, same file).
-            if (!IsRegistryPathAllowed(config.Path))
+            if (!IsRegistryPathAllowed(path))
             {
                 _logger.LogWarning(
-                    $"Registry detection blocked: '{config.Path}' is not allowed by the registry policy.");
+                    $"Registry detection blocked: '{path}' is not allowed by the registry policy.");
                 return DetectionProbeResult.NotFound("Registry path is not allowed for detection.");
             }
 
-            (RegistryKey? hive, string? subKey) = ParseRegistryPath(config.Path);
+            (RegistryKey? hive, string? subKey) = ParseRegistryPath(path);
             if (hive == null || subKey == null)
             {
                 return DetectionProbeResult.InvalidInput("Unsupported registry hive.");
             }
-
             using RegistryKey? key = hive.OpenSubKey(subKey);
             if (key == null)
+            {
+                return DetectionProbeResult.NotFound();
+            }
+
+            // Checked first: a VersionKey must not hide the comparison.
+            if (config.MinimumValue.HasValue && !MeetsMinimum(key, config.RegistryValue, config.MinimumValue.Value))
             {
                 return DetectionProbeResult.NotFound();
             }
@@ -346,6 +430,19 @@ public sealed class DetectionProbe : IDetectionProbe
             _logger.LogError("Registry detection failed", ex);
             return DetectionProbeResult.Error(ex.Message);
         }
+    }
+
+    private static bool MeetsMinimum(RegistryKey key, string? valueName, JsonElement minimum)
+    {
+        if (string.IsNullOrEmpty(valueName))
+        {
+            return false;
+        }
+
+        string? stored = Convert.ToString(key.GetValue(valueName), CultureInfo.InvariantCulture);
+        return long.TryParse(minimum.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long required) &&
+            long.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out long actual) &&
+            actual >= required;
     }
 
     /// <summary>
@@ -421,55 +518,29 @@ public sealed class DetectionProbe : IDetectionProbe
                 return DetectionProbeResult.NotFound("Command arguments are not allowed for command detection.");
             }
 
-            ProcessStartInfo processStartInfo = new ProcessStartInfo
+            ProcessStartInfo processStartInfo = CreateStartInfo(executable, arguments);
+            DetectionProcessResult run = await _processRunner.RunAsync(processStartInfo, CommandTimeoutMs, cancellationToken);
+            if (run.StartError != null)
             {
-                FileName = executable,
-                Arguments = arguments,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using Process process = new Process { StartInfo = processStartInfo };
-
-            try
-            {
-                process.Start();
-            }
-            catch (Win32Exception ex)
-            {
-                _logger.LogWarning($"Command detection: '{executable}' not found: {ex.Message}");
-                return DetectionProbeResult.NotFound(ex.Message);
+                _logger.LogWarning($"Command detection: '{executable}' not found: {run.StartError}");
+                return DetectionProbeResult.NotFound(run.StartError);
             }
 
-            Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            Task<string> errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            Task waitTask = process.WaitForExitAsync(cancellationToken);
-            Task delayTask = Task.Delay(CommandTimeoutMs, cancellationToken);
-            Task completedTask = await Task.WhenAny(waitTask, delayTask);
-            if (completedTask != waitTask)
+            if (run.TimedOut)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                try
-                {
-                    process.Kill();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning($"Process kill failed (non-critical): {ex.Message}");
-                }
-
-                return DetectionProbeResult.NotFound("Command timed out.");
+                // A command stopped by the time limit proves nothing either way.
+                return DetectionProbeResult.Error("Command timed out.");
             }
 
-            await waitTask;
+            // Without an expected output pattern only a successful exit proves presence:
+            // placeholders such as the Store python.exe stub print text and fail.
+            if (string.IsNullOrEmpty(config.Arguments) && run.ExitCode != SuccessExitCode)
+            {
+                return DetectionProbeResult.NotFound($"Command exited with code {run.ExitCode}.");
+            }
 
-            string output = await outputTask;
-            string errorOutput = await errorTask;
+            string output = run.Output;
+            string errorOutput = run.Error;
             string combinedOutput = output + "\n" + errorOutput;
 
             if (!string.IsNullOrEmpty(config.Arguments) &&
@@ -526,14 +597,20 @@ public sealed class DetectionProbe : IDetectionProbe
     /// </summary>
     private DetectionProbeResult DetectFile(DetectionConfiguration config, PathValidationPolicy pathPolicy)
     {
-        if (string.IsNullOrEmpty(config.Path))
+        List<string> candidates = GetPathCandidates(config);
+        if (candidates.Count == 0)
         {
             return DetectionProbeResult.InvalidInput("File path is required.");
         }
 
+        return ProbeCandidates(candidates, path => DetectFilePath(path, pathPolicy));
+    }
+
+    private DetectionProbeResult DetectFilePath(string path, PathValidationPolicy pathPolicy)
+    {
         try
         {
-            string expandedPath = Environment.ExpandEnvironmentVariables(config.Path);
+            string expandedPath = Environment.ExpandEnvironmentVariables(path);
 
             if (!IsValidExpandedPath(expandedPath, pathPolicy))
             {
@@ -541,29 +618,173 @@ public sealed class DetectionProbe : IDetectionProbe
                 return DetectionProbeResult.InvalidInput("Invalid expanded path.");
             }
 
-            string? version = null;
-
-            try
-            {
-                FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(expandedPath);
-                version = versionInfo.FileVersion ?? versionInfo.ProductVersion;
-            }
-            catch (FileNotFoundException)
+            string? matchedPath = FindFile(expandedPath);
+            if (matchedPath == null)
             {
                 return DetectionProbeResult.NotFound();
             }
-            catch
-            {
-                version = null;
-            }
 
-            return DetectionProbeResult.Found(DetectionSource.File, version);
+            return DetectionProbeResult.Found(DetectionSource.File, ReadFileVersion(matchedPath));
         }
         catch (Exception ex)
         {
             _logger.LogError("File detection failed", ex);
             return DetectionProbeResult.Error(ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Reads the version resource of a present file. A file without one, or one that cannot
+    /// be opened (an app execution alias is an empty reparse point), has no version.
+    /// </summary>
+    private static string? ReadFileVersion(string path)
+    {
+        try
+        {
+            FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(path);
+            string? version = versionInfo.FileVersion ?? versionInfo.ProductVersion;
+            return string.IsNullOrWhiteSpace(version) ? null : version;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or Win32Exception or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Returns the file designated by a validated path, expanding '*' and '?' one segment at
+    /// a time below the literal root. Matches are visited in descending ordinal order
+    /// (case-insensitive), so the first file found is stable.
+    /// </summary>
+    private string? FindFile(string path)
+    {
+        if (path.IndexOfAny(WildcardCharacters) < 0)
+        {
+            return File.Exists(path) ? path : null;
+        }
+
+        string root = Path.GetPathRoot(path) ?? string.Empty;
+        string[] segments = path[root.Length..].Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+
+        int firstWildcard = Array.FindIndex(segments, segment => segment.IndexOfAny(WildcardCharacters) >= 0);
+        if (firstWildcard < 0)
+        {
+            return null;
+        }
+
+        string literalRoot = Path.Join([root, .. segments[..firstWildcard]]);
+        int remainingEntries = MaxWildcardEntriesExamined;
+        string? match = FindBelow(literalRoot, segments[firstWildcard..], 0, ref remainingEntries);
+        if (match == null && remainingEntries < 0)
+        {
+            _logger.LogWarning($"File detection gave up on '{path}': too many entries to examine.");
+        }
+
+        return match;
+    }
+
+    private static string? FindBelow(string directory, string[] segments, int index, ref int remainingEntries)
+    {
+        string segment = segments[index];
+        bool isFileSegment = index == segments.Length - 1;
+
+        if (segment.IndexOfAny(WildcardCharacters) < 0)
+        {
+            string literal = Path.Join(directory, segment);
+            if (isFileSegment)
+            {
+                return File.Exists(literal) ? literal : null;
+            }
+
+            DirectoryInfo literalDirectory = new DirectoryInfo(literal);
+            return literalDirectory.Exists && !literalDirectory.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                ? FindBelow(literal, segments, index + 1, ref remainingEntries)
+                : null;
+        }
+
+        DirectoryInfo parent = new DirectoryInfo(directory);
+        if (!parent.Exists)
+        {
+            return null;
+        }
+
+        EnumerationOptions options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true };
+        IEnumerable<FileSystemInfo> entries = isFileSegment
+            ? parent.EnumerateFiles("*", options)
+            : parent.EnumerateDirectories("*", options);
+
+        List<FileSystemInfo> matches = new List<FileSystemInfo>();
+        foreach (FileSystemInfo entry in entries)
+        {
+            if (--remainingEntries < 0)
+            {
+                return null;
+            }
+
+            if (!FileSystemName.MatchesSimpleExpression(segment, entry.Name, ignoreCase: true))
+            {
+                continue;
+            }
+
+            // Reparse points are never traversed; a matched file is only tested for presence.
+            if (isFileSegment || !entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                matches.Add(entry);
+            }
+        }
+
+        foreach (FileSystemInfo candidate in matches.OrderByDescending(entry => entry.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            string? found = isFileSegment
+                ? candidate.FullName
+                : FindBelow(candidate.FullName, segments, index + 1, ref remainingEntries);
+            if (found != null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Detects a Store application among the current user's AppX packages. As in the
+    /// PowerShell engine, the package name only has to start with PackageName.
+    /// </summary>
+    private async Task<DetectionProbeResult> DetectStoreAppAsync(
+        DetectionConfiguration config,
+        CancellationToken cancellationToken)
+    {
+        string? packageName = config.PackageName;
+        if (string.IsNullOrWhiteSpace(packageName))
+        {
+            return DetectionProbeResult.Unsupported("StoreApp detection requires a package name.");
+        }
+
+        IReadOnlyList<AppxPackageEntry> packages = await _appxPackageProvider.GetPackagesAsync(cancellationToken);
+
+        // Names are compared whole, so that a sibling (Terminal Preview) does not count.
+        // A rule asks for a prefix with one trailing wildcard.
+        bool isPrefix = packageName.EndsWith(PackageNameWildcard);
+        string name = isPrefix ? packageName[..^1] : packageName;
+        if (name.Length == 0)
+        {
+            return DetectionProbeResult.Unsupported("StoreApp detection requires a package name.");
+        }
+
+        AppxPackageEntry? match = packages
+            .Where(package => isPrefix
+                ? package.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+                : package.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+
+        return match == null
+            ? DetectionProbeResult.NotFound()
+            : DetectionProbeResult.Found(DetectionSource.AppX, match.Version);
     }
 
     /// <summary>
@@ -583,10 +804,15 @@ public sealed class DetectionProbe : IDetectionProbe
             return false;
         }
 
-        char[] dangerousChars = new[] { ';', '&', '|', '`', '$', '(', ')', '<', '>', '"', '\'' };
+        // Parentheses are legal in Windows paths ("Program Files (x86)") and the path only
+        // reaches file APIs, never a shell.
+        char[] dangerousChars = new[] { ';', '&', '|', '`', '$', '<', '>', '"', '\'' };
         if (path.IndexOfAny(dangerousChars) >= 0) return false;
 
         if (!Path.IsPathRooted(path)) return false;
+
+        // Wildcards are expanded below a literal root only.
+        if ((Path.GetPathRoot(path) ?? string.Empty).IndexOfAny(WildcardCharacters) >= 0) return false;
 
         try
         {
@@ -627,7 +853,7 @@ public sealed class DetectionProbe : IDetectionProbe
 
         foreach (string root in allowedRoots)
         {
-            if (!string.IsNullOrEmpty(root) && normalizedPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(root) && normalizedPath.StartsWith(Path.TrimEndingDirectorySeparator(root).TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -660,42 +886,25 @@ public sealed class DetectionProbe : IDetectionProbe
             byte[] commandBytes = Encoding.Unicode.GetBytes(command);
             string encodedCommand = Convert.ToBase64String(commandBytes);
 
-            ProcessStartInfo processStartInfo = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -EncodedCommand {encodedCommand}",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            ProcessStartInfo processStartInfo = CreateStartInfo(
+                "powershell.exe",
+                $"-NoProfile -EncodedCommand {encodedCommand}");
 
-            using Process? process = Process.Start(processStartInfo);
-            if (process == null)
+            DetectionProcessResult run = await _processRunner.RunAsync(processStartInfo, CommandTimeoutMs, cancellationToken);
+            if (run.StartError != null)
             {
                 return DetectionProbeResult.NotFound();
             }
 
-            Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            Task<string> errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            Task waitTask = process.WaitForExitAsync(cancellationToken);
-            Task delayTask = Task.Delay(CommandTimeoutMs, cancellationToken);
-            Task completedTask = await Task.WhenAny(waitTask, delayTask);
-
-            if (completedTask != waitTask)
+            if (run.TimedOut)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("Windows feature detection timed out");
                 return DetectionProbeResult.NotFound("Windows feature detection timed out.");
             }
 
-            await waitTask;
-
-            string output = await outputTask;
-            string error = await errorTask;
-            int exitCode = process.ExitCode;
+            string output = run.Output;
+            string error = run.Error;
+            int exitCode = run.ExitCode;
 
             if (!string.IsNullOrEmpty(error))
             {
@@ -713,6 +922,21 @@ public sealed class DetectionProbe : IDetectionProbe
             _logger.LogError("Windows feature detection failed", ex);
             return DetectionProbeResult.Error(ex.Message);
         }
+    }
+
+    private static ProcessStartInfo CreateStartInfo(string fileName, string arguments)
+    {
+        return new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = arguments,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
     }
 
     internal static DetectionProbeResult ClassifyWindowsFeatureResult(
@@ -883,4 +1107,218 @@ public sealed class DetectionProbe : IDetectionProbe
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+}
+
+/// <summary>
+/// Result of one detection process.
+/// </summary>
+internal sealed record DetectionProcessResult(
+    int ExitCode,
+    string Output,
+    string Error,
+    bool TimedOut = false,
+    string? StartError = null);
+
+/// <summary>
+/// Launches the processes a detection rule needs.
+/// </summary>
+internal interface IDetectionProcessRunner
+{
+    Task<DetectionProcessResult> RunAsync(
+        ProcessStartInfo startInfo,
+        int timeoutMs,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Runs a detection process and kills its whole tree when it times out or is cancelled.
+/// </summary>
+internal sealed class DetectionProcessRunner : IDetectionProcessRunner
+{
+    public async Task<DetectionProcessResult> RunAsync(
+        ProcessStartInfo startInfo,
+        int timeoutMs,
+        CancellationToken cancellationToken)
+    {
+        using Process process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start();
+        }
+        catch (Win32Exception ex)
+        {
+            return new DetectionProcessResult(0, string.Empty, string.Empty, StartError: ex.Message);
+        }
+
+        Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        Task<string> errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        Task waitTask = process.WaitForExitAsync(cancellationToken);
+        Task completedTask = await Task.WhenAny(waitTask, Task.Delay(timeoutMs, cancellationToken));
+        if (completedTask != waitTask)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or AggregateException)
+            {
+                // The tree exited on its own, or a member of it cannot be terminated.
+                Debug.WriteLine($"Detection process kill failed: {ex.Message}");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return new DetectionProcessResult(0, string.Empty, string.Empty, TimedOut: true);
+        }
+
+        await waitTask;
+        return new DetectionProcessResult(process.ExitCode, await outputTask, await errorTask);
+    }
+}
+
+/// <summary>
+/// Lists the current user's AppX packages and caches the answer. A failure is remembered
+/// too, briefly, so that the rules of one scan do not each wait for the same timeout.
+/// Windows PowerShell is asked, because the embedded PowerShell host does not carry the
+/// Appx module.
+/// </summary>
+public sealed class AppxPackageProvider : IAppxPackageProvider
+{
+    private const int ListTimeoutMs = 60000;
+    private const string ModulePathVariable = "PSModulePath";
+
+    private const string ListScript =
+        "$ProgressPreference = 'SilentlyContinue'; " +
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " +
+        "Get-AppxPackage -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ " +
+        "Name = $_.Name; Version = [string]$_.Version; Publisher = $_.Publisher; " +
+        "InstallLocation = $_.InstallLocation } } | ConvertTo-Json -Compress";
+
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
+
+    // A scan starts by invalidating, so this only has to outlast the rest of one scan.
+    private static readonly TimeSpan FailureLifetime = TimeSpan.FromMinutes(1);
+
+    private readonly IDetectionProcessRunner _processRunner;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private volatile CachedPackages? _cache;
+    private volatile CachedFailure? _failure;
+
+    internal AppxPackageProvider(IDetectionProcessRunner processRunner)
+    {
+        _processRunner = processRunner;
+    }
+
+    /// <summary>
+    /// Instance shared by the detection probe and the installed-package scan.
+    /// </summary>
+    public static AppxPackageProvider Shared { get; } = new AppxPackageProvider(new DetectionProcessRunner());
+
+    /// <inheritdoc/>
+    public void Invalidate()
+    {
+        _cache = null;
+        _failure = null;
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<AppxPackageEntry>> GetPackagesAsync(CancellationToken cancellationToken = default)
+    {
+        await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            CachedPackages? cached = _cache;
+            if (cached != null && DateTime.UtcNow - cached.ReadAt < CacheLifetime)
+            {
+                return cached.Packages;
+            }
+
+            CachedFailure? failure = _failure;
+            if (failure != null && DateTime.UtcNow - failure.ReadAt < FailureLifetime)
+            {
+                throw new InvalidOperationException(failure.Message);
+            }
+
+            IReadOnlyList<AppxPackageEntry> packages;
+            try
+            {
+                packages = await ReadPackagesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _failure = new CachedFailure(ex.Message, DateTime.UtcNow);
+                throw;
+            }
+
+            _cache = new CachedPackages(packages, DateTime.UtcNow);
+            return packages;
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<AppxPackageEntry>> ReadPackagesAsync(CancellationToken cancellationToken)
+    {
+        ProcessStartInfo startInfo = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = "-NoProfile -NonInteractive -EncodedCommand " +
+                Convert.ToBase64String(Encoding.Unicode.GetBytes(ListScript)),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        // A module path inherited from PowerShell 7 stops Windows PowerShell loading Appx.
+        startInfo.Environment.Remove(ModulePathVariable);
+
+        DetectionProcessResult run =
+            await _processRunner.RunAsync(startInfo, ListTimeoutMs, cancellationToken).ConfigureAwait(false);
+        if (run.StartError != null || run.TimedOut || run.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"AppX package listing failed: {run.StartError ?? (run.TimedOut ? "timed out" : run.Error.Trim())}");
+        }
+
+        return ParsePackages(run.Output);
+    }
+
+    internal static IReadOnlyList<AppxPackageEntry> ParsePackages(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        using JsonDocument document = JsonDocument.Parse(json.Trim().TrimStart('\uFEFF'));
+
+        // ConvertTo-Json writes a single package as an object rather than an array.
+        IEnumerable<JsonElement> elements = document.RootElement.ValueKind == JsonValueKind.Array
+            ? document.RootElement.EnumerateArray()
+            : [document.RootElement];
+
+        return elements
+            .Select(element => new AppxPackageEntry(
+                ReadString(element, "Name") ?? string.Empty,
+                ReadString(element, "Version"),
+                ReadString(element, "Publisher"),
+                ReadString(element, "InstallLocation")))
+            .Where(package => package.Name.Length > 0)
+            .ToList();
+    }
+
+    private static string? ReadString(JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
+    private sealed record CachedPackages(IReadOnlyList<AppxPackageEntry> Packages, DateTime ReadAt);
+
+    private sealed record CachedFailure(string Message, DateTime ReadAt);
 }

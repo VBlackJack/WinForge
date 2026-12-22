@@ -56,6 +56,15 @@ if (-not (Get-Command -Name Test-RegistryPathAllowed -ErrorAction SilentlyContin
     }
 }
 
+# Import ApplicationDetection for Resolve-DetectionPath, the shared path resolution.
+# No -Force: it would unload a copy another module already relies on.
+$script:ApplicationDetectionModulePath = Join-Path $script:ModuleRoot 'ApplicationDetection.psm1'
+if (-not (Get-Command -Name Find-ApplicationIdentifier -ErrorAction SilentlyContinue)) {
+    if (Test-Path -Path $script:ApplicationDetectionModulePath) {
+        Import-Module -Name $script:ApplicationDetectionModulePath
+    }
+}
+
 # Special-case detections: applications that require bespoke detection logic
 # instead of (or before) the generic Detection config / winget fallback.
 # Keyed by the application's Name property.
@@ -119,59 +128,62 @@ function Test-AppInstalledParallel {
         }
     }
 
-    # === NO DETECTION CONFIG - USE WINGET ===
+    # === THE APPLICATION'S OWN RULE ===
 
-    if (-not $App.Detection) {
-        if ($WingetListCache) {
-            if ($WingetListCache -match [regex]::Escape($appName)) { return $true }
-        } elseif (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
-            try {
-                $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--accept-source-agreements')
-                $list = $result.Output
-                if ($list -match [regex]::Escape($appName)) { return $true }
-            } catch {
-                Write-Verbose "Winget list detection failed for $appName : $($_.Exception.Message)"
-            }
+    $ruleEvaluated = Test-DetectionRuleEvaluable -Application $App
+    if ($ruleEvaluated) {
+        $detected = switch ($App.Detection.Method) {
+            'Registry' { Test-RegistryDetection -Detection $App.Detection }
+            'File' { Test-FileDetection -Detection $App.Detection }
+            'Command' { Test-CommandDetection -Detection $App.Detection }
+            'WindowsFeature' { Test-WindowsFeatureDetection -Detection $App.Detection }
+            'WindowsCapability' { Test-WindowsCapabilityDetection -Detection $App.Detection }
+            'StoreApp' { Test-StoreAppRule -App $App -WingetListCache $WingetListCache }
         }
-        return $false
+        if ($detected) { return $true }
     }
 
-    # === DETECTION METHOD DISPATCH ===
+    # === EXACT IDENTIFIERS ===
 
-    switch ($App.Detection.Method) {
-        'Registry' {
-            return Test-RegistryDetection -Detection $App.Detection
-        }
-        'File' {
-            return Test-FileDetection -Detection $App.Detection
-        }
-        'Command' {
-            return Test-CommandDetection -Detection $App.Detection
-        }
-        'WindowsFeature' {
-            return Test-WindowsFeatureDetection -Detection $App.Detection
-        }
-        'WindowsCapability' {
-            return Test-WindowsCapabilityDetection -Detection $App.Detection
-        }
-        'StoreApp' {
-            return Test-StoreAppDetection -App $App -WingetListCache $WingetListCache
-        }
-        default {
-            # Fallback to winget list check
-            if ($WingetListCache) {
-                if ($WingetListCache -match [regex]::Escape($appName)) { return $true }
-            } elseif (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
-                try {
-                    $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--accept-source-agreements')
-                    $list = $result.Output
-                    if ($list -match [regex]::Escape($appName)) { return $true }
-                } catch {
-                    Write-Verbose "Winget fallback detection failed for $appName : $($_.Exception.Message)"
-                }
-            }
-            return $false
-        }
+    $list = $WingetListCache
+    $hasListedId = (Get-SourceId -Application $App -Source 'Winget') -or
+        (Get-SourceId -Application $App -Source 'Store') -or
+        @(Get-DetectionAliases -Application $App).Count -gt 0 -or
+        @(Get-DetectionStorePackageNames -Application $App).Count -gt 0
+    if (-not $list -and $hasListedId) {
+        $list = Get-ParallelWingetList
+    }
+    if (Find-ApplicationIdentifier -Application $App -WingetList $list) { return $true }
+
+    # === EQUAL NAME, ONLY WHEN NO RULE CAN DECIDE ===
+
+    if ($ruleEvaluated) { return $false }
+
+    if (-not $list) { $list = Get-ParallelWingetList }
+    foreach ($name in @($appName) + @(Get-DetectionAliases -Application $App)) {
+        if (Get-RegistryInstalledApp -AppName $name) { return $true }
+        if (Test-WingetListName -WingetList $list -Name $name) { return $true }
+    }
+
+    return $false
+}
+
+function Get-ParallelWingetList {
+    <#
+    .SYNOPSIS
+        Returns winget list output, or an empty string when it cannot be read.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    if (-not (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) { return '' }
+
+    try {
+        return (Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--accept-source-agreements')).Output
+    } catch {
+        Write-Verbose "Winget list failed: $($_.Exception.Message)"
+        return ''
     }
 }
 
@@ -187,21 +199,7 @@ function Test-RegistryDetection {
     [OutputType([bool])]
     param([PSCustomObject]$Detection)
 
-    if (-not ($Detection.PSObject.Properties['Path'] -and $Detection.Path)) {
-        return $false
-    }
-
-    $regPath = $Detection.Path
-
-    # Security: Block path traversal
-    if ($regPath -match '\.\.') { return $false }
-
-    # Security: enforce the shared registry hive allowlist/blocklist (I5, same rule as the gold path)
-    if (-not (Test-RegistryPathAllowed -Path $regPath)) {
-        return $false
-    }
-
-    return Test-Path -Path $regPath -ErrorAction SilentlyContinue
+    return [bool](Resolve-DetectionPath -Detection $Detection -Method 'Registry')
 }
 
 function Test-FileDetection {
@@ -217,35 +215,7 @@ function Test-FileDetection {
     [OutputType([bool])]
     param([PSCustomObject]$Detection)
 
-    if (-not ($Detection.PSObject.Properties['Path'] -and $Detection.Path)) {
-        return $false
-    }
-
-    $rawPath = $Detection.Path
-
-    # Security: Block path traversal patterns
-    if ($rawPath -match '\.\.' -or $rawPath -match '[\\/]\.\.[\\/]?' -or $rawPath -match '^\.\.') {
-        return $false
-    }
-
-    $expandedPath = [Environment]::ExpandEnvironmentVariables($rawPath)
-
-    # Validate expanded path
-    if ($expandedPath -match '\.\.' -or $expandedPath -match '[\\/]\.\.[\\/]?' -or $expandedPath -match '^\.\.') {
-        return $false
-    }
-
-    # Require absolute path
-    if ($expandedPath -notmatch '^[A-Za-z]:[\\/]') {
-        return $false
-    }
-
-    # Handle wildcard paths
-    if ($expandedPath -match '\*') {
-        return @(Get-ChildItem -Path $expandedPath -ErrorAction SilentlyContinue).Count -gt 0
-    }
-
-    return Test-Path -Path $expandedPath -PathType Leaf -ErrorAction SilentlyContinue
+    return [bool](Resolve-DetectionPath -Detection $Detection -Method 'File' -RequireDriveLetter)
 }
 
 function Test-CommandDetection {
@@ -296,12 +266,8 @@ function Test-CommandDetection {
             $output = $result.Output
             return $output -match [regex]::Escape($expectedPattern)
         } else {
-            $proc = if ($argArray.Count -gt 0) {
-                Start-Process -FilePath $exe -ArgumentList $argArray -Wait -WindowStyle Hidden -PassThru -ErrorAction Stop
-            } else {
-                Start-Process -FilePath $exe -Wait -WindowStyle Hidden -PassThru -ErrorAction Stop
-            }
-            return $proc.ExitCode -eq 0
+            # Start-Process would open a script such as codex.ps1 in its editor.
+            return (Invoke-NativeCommandUtf8 -FilePath $exe -ArgumentList $argArray).ExitCode -eq 0
         }
     } catch {
         return $false
@@ -396,6 +362,44 @@ function Test-StoreAppDetection {
     }
 
     return $false
+}
+
+function Test-StoreAppRule {
+    <#
+    .SYNOPSIS
+        Evaluates a StoreApp rule: the Store id as a whole id, the package name as an
+        AppX package only, never as a winget id.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$App,
+
+        [Parameter()]
+        [AllowEmptyString()]
+        [string]$WingetListCache
+    )
+
+    $list = $WingetListCache
+    if (-not $list) { $list = Get-ParallelWingetList }
+
+    if (Find-WingetId -WingetList $list -Id (Get-SourceId -Application $App -Source 'Store')) {
+        return $true
+    }
+
+    $pattern = $App.Detection.PackageName
+    if ($list) {
+        return Test-WingetListAppxPackage -WingetList $list -Pattern $pattern
+    }
+
+    try {
+        $packages = @(Get-AppxPackage -Name $pattern -ErrorAction Stop)
+        return @($packages | Where-Object { $_ -and (Test-AppxPackageName -Name $_.Name -Pattern $pattern) }).Count -gt 0
+    } catch {
+        Write-Verbose "AppX lookup failed for $pattern : $($_.Exception.Message)"
+        return $false
+    }
 }
 
 # === MODULE EXPORTS ===

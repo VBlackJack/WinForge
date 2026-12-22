@@ -106,12 +106,82 @@ if (-not (Get-Command -Name Test-RegistryPathAllowed -ErrorAction SilentlyContin
     }
 }
 
+# Characters that turn a detection file path into a wildcard pattern.
+$script:WildcardPathPattern = '[\*\?]'
+
+# Exit code that proves a detection command succeeded.
+$script:SuccessExitCode = 0
+
+# Trailing character that turns an AppX package name into a prefix.
+$script:PrefixWildcard = '*'
+
+# Chocolatey keeps one folder per installed package below this directory.
+$script:ChocolateyLibraryFolder = 'lib'
+$script:ChocolateyIdPattern = '^[A-Za-z0-9][A-Za-z0-9._+-]*$'
+# Publisher.Package: the only aliases that may be compared with winget ids.
+$script:PackageIdPattern = '^[^\s\\.]+(\.[^\s\\.]+)+$'
+
+# Detection property each method cannot be evaluated without.
+$script:RequiredRuleProperties = @{
+    Registry          = @('Path', 'AlternatePaths')
+    File              = @('Path', 'AlternatePaths')
+    Command           = @('Command')
+    StoreApp          = @('PackageName')
+    WindowsFeature    = @('Feature')
+    WindowsCapability = @('Capability')
+}
+
+# Suffixes an installer appends to its uninstall name. They are removed from the
+# installed name only, never from the catalogue name.
+$script:ArchitectureToken = '(?:x64|x86|arm64|amd64|64[- ]?bit|32[- ]?bit)'
+$script:LanguageToken = '[a-z]{2}-[a-z]{2,4}'
+$script:InstalledNameSuffixPatterns = @(
+    "\s*\((?:(?:$script:ArchitectureToken|$script:LanguageToken|user|edition)[\s,]*)+\)$",
+    "\s+(?:-\s+)?$script:ArchitectureToken$",
+    "\s+-\s+$script:LanguageToken$"
+)
+$script:InstalledVersionSuffixPattern = '^(?<stem>.*?\S)(?<separator>\s+(?:-\s+)?(?:version\s+)?v?)(?<version>\d+(?:\.\d+)+)(?:[-+][0-9a-z.]+)?$'
+
+# Name index built over the last uninstall cache that was searched.
+$script:NameIndex = $null
+$script:NameIndexSource = $null
+
 # === REGISTRY-FIRST OPTIMIZATION ===
 
 # Script-level cache for registry apps (populated once per session)
 $script:RegistryAppsCache = $null
 $script:RegistryAppsCacheTime = $null
 $script:RegistryAppsCacheMaxAgeMinutes = 5
+
+function Get-OptionalPropertyValue {
+    <#
+    .SYNOPSIS
+        Returns a property value, or $null when the property does not exist.
+    .DESCRIPTION
+        Uninstall registry entries omit any of their values, and reading a missing
+        property throws under StrictMode.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [PSObject]$InputObject,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    # A rule built in code may be a hashtable, whose keys are not properties.
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        return $InputObject[$Name]
+    }
+
+    $property = $InputObject.PSObject.Properties[$Name]
+    if ($property) {
+        return $property.Value
+    }
+
+    return $null
+}
 
 function Get-RegistryInstalledApp {
     <#
@@ -121,9 +191,10 @@ function Get-RegistryInstalledApp {
         Scans Windows uninstall registry keys to find an application by DisplayName.
         This is much faster than calling winget or choco (~20ms vs ~2s).
     .PARAMETER AppName
-        The application name to search for (partial match supported).
+        The application name to search for. Suffixes such as a version or an
+        architecture are ignored on the installed name; no partial match.
     .PARAMETER ExactMatch
-        If true, requires exact DisplayName match instead of partial.
+        If true, requires the DisplayName to be equal as registered.
     .OUTPUTS
         PSCustomObject with DisplayName, Version, Publisher, InstallLocation or $null if not found.
     #>
@@ -162,12 +233,13 @@ function Get-RegistryInstalledApp {
                 try {
                     $entries = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
                     foreach ($entry in $entries) {
-                        if ($entry.DisplayName) {
+                        # Module functions are not visible in this runspace.
+                        if ($entry.PSObject.Properties['DisplayName'] -and $entry.DisplayName) {
                             $results += [PSCustomObject]@{
                                 DisplayName     = $entry.DisplayName
-                                Version         = $entry.DisplayVersion
-                                Publisher       = $entry.Publisher
-                                InstallLocation = $entry.InstallLocation
+                                Version         = if ($entry.PSObject.Properties['DisplayVersion']) { $entry.DisplayVersion } else { $null }
+                                Publisher       = if ($entry.PSObject.Properties['Publisher']) { $entry.Publisher } else { $null }
+                                InstallLocation = if ($entry.PSObject.Properties['InstallLocation']) { $entry.InstallLocation } else { $null }
                             }
                         }
                     }
@@ -191,14 +263,15 @@ function Get-RegistryInstalledApp {
                 try {
                     $entries = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
                     foreach ($entry in $entries) {
-                        if ($entry.DisplayName) {
-                            $key = $entry.DisplayName.ToLowerInvariant()
+                        $displayName = Get-OptionalPropertyValue -InputObject $entry -Name 'DisplayName'
+                        if ($displayName) {
+                            $key = $displayName.ToLowerInvariant()
                             if (-not $script:RegistryAppsCache.ContainsKey($key)) {
                                 $script:RegistryAppsCache[$key] = [PSCustomObject]@{
-                                    DisplayName     = $entry.DisplayName
-                                    Version         = $entry.DisplayVersion
-                                    Publisher       = $entry.Publisher
-                                    InstallLocation = $entry.InstallLocation
+                                    DisplayName     = $displayName
+                                    Version         = Get-OptionalPropertyValue -InputObject $entry -Name 'DisplayVersion'
+                                    Publisher       = Get-OptionalPropertyValue -InputObject $entry -Name 'Publisher'
+                                    InstallLocation = Get-OptionalPropertyValue -InputObject $entry -Name 'InstallLocation'
                                 }
                             }
                         }
@@ -223,12 +296,7 @@ function Get-RegistryInstalledApp {
             return $script:RegistryAppsCache[$nameLower]
         }
     } else {
-        # Partial match - check if any key contains the search term
-        foreach ($key in $script:RegistryAppsCache.Keys) {
-            if ($key -like "*$nameLower*" -or $nameLower -like "*$key*") {
-                return $script:RegistryAppsCache[$key]
-            }
-        }
+        return Find-UninstallEntry -RegistryApps $script:RegistryAppsCache -Names @($AppName)
     }
 
     return $null
@@ -248,10 +316,510 @@ function Clear-RegistryAppsCache {
 
     $script:RegistryAppsCache = $null
     $script:RegistryAppsCacheTime = $null
+    $script:NameIndex = $null
+    $script:NameIndexSource = $null
 
     if (Get-Command -Name 'Get-LogString' -ErrorAction SilentlyContinue) {
         Write-Verbose (Get-LogString -Key 'optimization.registry_cache_cleared')
     }
+}
+
+# === IDENTITY MATCHING ===
+
+function ConvertTo-ComparableName {
+    <#
+    .SYNOPSIS
+        Lower-cases a product name and collapses its spaces.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$Name
+    )
+
+    if (-not $Name) { return '' }
+    return ($Name -replace '\s+', ' ').Trim().ToLowerInvariant()
+}
+
+function Get-InstalledNameCandidates {
+    <#
+    .SYNOPSIS
+        Returns the forms of an installed name that a catalogue name may equal.
+    .DESCRIPTION
+        The name itself, then the name without its architecture, language and user
+        suffixes, and without its version number or with fewer version components
+        ("Python 3.12.1 (64-bit)" also reads as "Python 3.12" and "Python").
+    .PARAMETER Name
+        The name an installer registered.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Name
+    )
+
+    $current = ConvertTo-ComparableName -Name $Name
+    $candidates = New-Object 'System.Collections.Generic.List[string]'
+
+    while ($current) {
+        $candidates.Add($current)
+        $shorter = $current
+
+        foreach ($pattern in $script:InstalledNameSuffixPatterns) {
+            $shorter = $shorter -replace $pattern, ''
+            if ($shorter -ne $current) { break }
+        }
+
+        if ($shorter -eq $current -and $current -match $script:InstalledVersionSuffixPattern) {
+            $shorter = $Matches['stem']
+            $stem = $Matches['stem'] + $Matches['separator']
+            $parts = @($Matches['version'] -split '\.')
+            for ($length = $parts.Count - 1; $length -gt 0; $length--) {
+                $candidates.Add($stem + ($parts[0..($length - 1)] -join '.'))
+            }
+        }
+
+        if ($shorter -eq $current) { break }
+        $current = $shorter.TrimEnd(' ', '-')
+    }
+
+    return $candidates.ToArray()
+}
+
+function Get-DetectionAliases {
+    <#
+    .SYNOPSIS
+        Returns the other names and ids the catalogue declares for an application.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application
+    )
+
+    $detectionProperty = $Application.PSObject.Properties['Detection']
+    if (-not $detectionProperty -or -not $detectionProperty.Value) { return @() }
+
+    $aliases = Get-OptionalPropertyValue -InputObject $detectionProperty.Value -Name 'Aliases'
+    return @($aliases | Where-Object { $_ })
+}
+
+function Get-DetectionStorePackageNames {
+    <#
+    .SYNOPSIS
+        Returns the AppX package names of the Store edition of an application.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application
+    )
+
+    $detection = Get-OptionalPropertyValue -InputObject $Application -Name 'Detection'
+    if (-not $detection) { return @() }
+    return @(Get-OptionalPropertyValue -InputObject $detection -Name 'StorePackageNames' | Where-Object { $_ })
+}
+
+function Get-SourceId {
+    <#
+    .SYNOPSIS
+        Returns one package id of an application, or $null.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Winget', 'Chocolatey', 'Store')]
+        [string]$Source
+    )
+
+    $sources = $Application.PSObject.Properties['Sources']
+    if (-not $sources -or -not $sources.Value) { return $null }
+
+    return Get-OptionalPropertyValue -InputObject $sources.Value -Name $Source
+}
+
+function Test-DetectionRuleEvaluable {
+    <#
+    .SYNOPSIS
+        Returns whether an application has a detection rule that can decide presence.
+    .DESCRIPTION
+        False without a rule, with an unknown method, or without the value the method
+        reads. Only such applications are recognised by their installed name.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application
+    )
+
+    $detectionProperty = $Application.PSObject.Properties['Detection']
+    if (-not $detectionProperty -or -not $detectionProperty.Value) { return $false }
+
+    $method = Get-OptionalPropertyValue -InputObject $detectionProperty.Value -Name 'Method'
+    if (-not $method -or -not $script:RequiredRuleProperties.ContainsKey($method)) { return $false }
+
+    foreach ($name in $script:RequiredRuleProperties[$method]) {
+        if (Get-OptionalPropertyValue -InputObject $detectionProperty.Value -Name $name) { return $true }
+    }
+
+    return $false
+}
+
+function Find-WingetListId {
+    <#
+    .SYNOPSIS
+        Looks for a whole id in winget list output and returns the version beside it.
+    .OUTPUTS
+        PSCustomObject with Version, or $null when the id is not listed.
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$WingetList,
+
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$Id
+    )
+
+    if (-not $WingetList -or -not $Id) { return $null }
+
+    $pattern = '(?<!\S)' + [regex]::Escape($Id) + '(?!\S)(?:[^\S\r\n]+(\S+))?'
+    $match = [regex]::Match($WingetList, $pattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $match.Success) { return $null }
+
+    $version = $null
+    if ($match.Groups[1].Value -match '^\d[A-Za-z0-9._+-]*$') { $version = $match.Groups[1].Value }
+
+    return [PSCustomObject]@{ Version = $version }
+}
+
+function Test-WingetListName {
+    <#
+    .SYNOPSIS
+        Returns whether a row of winget list carries exactly this name.
+    .DESCRIPTION
+        The name starts its row and is followed by the next column or by a version
+        number: a part of a longer name never matches.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$WingetList,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    if (-not $WingetList) { return $false }
+
+    return $WingetList -match ('(?m)^' + [regex]::Escape($Name) + '(?=[ \t]{2,}|[ \t]+v?\d+\.\d+|[ \t]*\r?$)')
+}
+
+function Test-AppxPackageName {
+    <#
+    .SYNOPSIS
+        Compares an AppX package name with a catalogue value.
+    .DESCRIPTION
+        Names must be equal. Only a trailing '*' in the catalogue allows a prefix.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [Parameter(Mandatory)]
+        [string]$Pattern
+    )
+
+    if ($Pattern.EndsWith($script:PrefixWildcard)) {
+        return $Name.StartsWith($Pattern.TrimEnd($script:PrefixWildcard), [System.StringComparison]::OrdinalIgnoreCase)
+    }
+
+    return [string]::Equals($Name, $Pattern, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-WingetListAppxPackage {
+    <#
+    .SYNOPSIS
+        Looks for an AppX package among the MSIX\<name>_... ids of winget list output.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$WingetList,
+
+        [Parameter(Mandatory)]
+        [string]$Pattern
+    )
+
+    if (-not $WingetList) { return $false }
+
+    $tail = '_'
+    if ($Pattern.EndsWith($script:PrefixWildcard)) { $tail = '[^\s_]*_' }
+
+    $name = $Pattern.TrimEnd($script:PrefixWildcard)
+    if ($WingetList -match ('(?<!\S)MSIX\\' + [regex]::Escape($name) + $tail)) { return $true }
+
+    # A cut package name is neither listed nor absent: Windows is asked for it alone.
+    foreach ($cut in [regex]::Matches($WingetList, "(?<!\S)MSIX\\([^\s_]+?)$([char]0x2026)")) {
+        if (-not $name.StartsWith($cut.Groups[1].Value, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+
+        try {
+            $packages = @(Get-AppxPackage -Name $Pattern -ErrorAction Stop)
+        } catch {
+            Write-Verbose "AppX lookup failed for $Pattern : $($_.Exception.Message)"
+            return $false
+        }
+        return @($packages | Where-Object { $_ -and (Test-AppxPackageName -Name $_.Name -Pattern $Pattern) }).Count -gt 0
+    }
+
+    return $false
+}
+
+function Find-AppxPackage {
+    <#
+    .SYNOPSIS
+        Returns the entry of the AppX cache whose name matches, or $null.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        [hashtable]$AppxPackages,
+
+        [Parameter(Mandatory)]
+        [string]$Pattern
+    )
+
+    if (-not $AppxPackages) { return $null }
+
+    foreach ($name in @($AppxPackages.Keys | Sort-Object)) {
+        if (Test-AppxPackageName -Name $name -Pattern $Pattern) { return $AppxPackages[$name] }
+    }
+
+    return $null
+}
+
+function Test-ChocolateyPackageInstalled {
+    <#
+    .SYNOPSIS
+        Returns whether Chocolatey holds a package with exactly this id.
+    .DESCRIPTION
+        Reads the library folder, so nothing is started. A folder without its package
+        is a leftover of an uninstall.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$Id
+    )
+
+    if (-not $env:ChocolateyInstall -or $Id -notmatch $script:ChocolateyIdPattern) { return $false }
+
+    $library = Join-Path $env:ChocolateyInstall $script:ChocolateyLibraryFolder
+    return Test-Path -LiteralPath (Join-Path (Join-Path $library $Id) "$Id.nupkg") -PathType Leaf
+}
+
+function Test-WingetListTruncatedId {
+    <#
+    .SYNOPSIS
+        Returns whether winget list cut a column that may hold this id.
+    .DESCRIPTION
+        Older winget versions end a cut value with an ellipsis. The id is then neither
+        listed nor absent. A stem without a dot is taken for a cut name, not an id.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$WingetList,
+
+        [Parameter(Mandatory)]
+        [string]$Id
+    )
+
+    if (-not $WingetList) { return $false }
+
+    foreach ($cut in [regex]::Matches($WingetList, "(?<!\S)(\S+?)$([char]0x2026)")) {
+        $stem = $cut.Groups[1].Value
+        if ($stem.Contains('.') -and $Id.StartsWith($stem, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
+function Find-WingetId {
+    <#
+    .SYNOPSIS
+        Looks for an id in winget list output, asking winget for it alone when the
+        list cut it.
+    .OUTPUTS
+        PSCustomObject with Version, or $null.
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$WingetList,
+
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$Id
+    )
+
+    if (-not $Id) { return $null }
+
+    $row = Find-WingetListId -WingetList $WingetList -Id $Id
+    if ($row -or -not (Test-WingetListTruncatedId -WingetList $WingetList -Id $Id)) { return $row }
+
+    try {
+        $query = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $Id, '--exact', '--accept-source-agreements')
+    } catch {
+        Write-Verbose "Exact winget query failed for $Id : $($_.Exception.Message)"
+        return $null
+    }
+
+    if ($query.ExitCode -ne $script:SuccessExitCode) { return $null }
+
+    $row = Find-WingetListId -WingetList $query.Output -Id $Id
+    if ($row) { return $row }
+
+    return [PSCustomObject]@{ Version = $null }
+}
+
+function Find-ApplicationIdentifier {
+    <#
+    .SYNOPSIS
+        Looks for an application by its exact ids: winget, Store, Chocolatey, AppX.
+    .DESCRIPTION
+        An exact id can turn a negative rule into a positive one (portable or
+        relocated install). An AppX name is only compared with AppX packages, so an
+        alias repeating the winget id of the application proves nothing about them.
+    .OUTPUTS
+        PSCustomObject with Version, or $null.
+    #>
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application,
+
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$WingetList,
+
+        [Parameter()]
+        [AllowNull()]
+        [hashtable]$AppxPackages
+    )
+
+    $wingetId = Get-SourceId -Application $Application -Source 'Winget'
+    $ids = @($wingetId, (Get-SourceId -Application $Application -Source 'Store')) +
+        @(Get-DetectionAliases -Application $Application | Where-Object { $_ -match $script:PackageIdPattern })
+    foreach ($id in $ids) {
+        $row = Find-WingetId -WingetList $WingetList -Id $id
+        if ($row) { return $row }
+    }
+
+    # A Store package name stays an AppX name even when it repeats the winget id.
+    $packageNames = @(Get-DetectionAliases -Application $Application | Where-Object { $_ -ne $wingetId }) +
+        @(Get-DetectionStorePackageNames -Application $Application)
+    foreach ($packageName in $packageNames) {
+        $package = Find-AppxPackage -AppxPackages $AppxPackages -Pattern $packageName
+        if ($package) { return [PSCustomObject]@{ Version = $package.Version } }
+
+        if (Test-WingetListAppxPackage -WingetList $WingetList -Pattern $packageName) {
+            return [PSCustomObject]@{ Version = $null }
+        }
+    }
+
+    if (Test-ChocolateyPackageInstalled -Id (Get-SourceId -Application $Application -Source 'Chocolatey')) {
+        return [PSCustomObject]@{ Version = $null }
+    }
+
+    return $null
+}
+
+function Find-UninstallEntry {
+    <#
+    .SYNOPSIS
+        Returns the uninstall entry whose name equals one of the given names.
+    .DESCRIPTION
+        Equality only: never a prefix or a part of a name, in either direction.
+    .PARAMETER RegistryApps
+        Uninstall entries keyed by lower-cased display name.
+    .PARAMETER Names
+        Catalogue name and aliases.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        [hashtable]$RegistryApps,
+
+        [Parameter(Mandatory)]
+        [string[]]$Names
+    )
+
+    if (-not $RegistryApps -or $RegistryApps.Count -eq 0) { return $null }
+
+    if (-not [object]::ReferenceEquals($script:NameIndexSource, $RegistryApps)) {
+        $index = @{}
+        foreach ($key in @($RegistryApps.Keys | Sort-Object)) {
+            foreach ($candidate in @(Get-InstalledNameCandidates -Name $key)) {
+                # An entry carrying the name as is wins over one that needed stripping.
+                if ($candidate -eq $key -or -not $index.ContainsKey($candidate)) {
+                    $index[$candidate] = $RegistryApps[$key]
+                }
+            }
+        }
+        $script:NameIndex = $index
+        $script:NameIndexSource = $RegistryApps
+    }
+
+    foreach ($name in $Names) {
+        $comparable = ConvertTo-ComparableName -Name $name
+        if ($comparable -and $script:NameIndex.ContainsKey($comparable)) {
+            return $script:NameIndex[$comparable]
+        }
+    }
+
+    return $null
 }
 
 # === HELPER FUNCTIONS ===
@@ -334,6 +902,105 @@ function Expand-DetectionPath {
     return $expanded
 }
 
+function Resolve-DetectionPath {
+    <#
+    .SYNOPSIS
+        Returns the first detection path that exists, or $null.
+    .DESCRIPTION
+        Tries Detection.Path, then each entry of Detection.AlternatePaths in order.
+        Every candidate goes through the same security validation. A wildcard file
+        pattern resolves to the first matching file.
+    .PARAMETER Detection
+        The catalogue detection rule.
+    .PARAMETER Method
+        'File' or 'Registry'.
+    .PARAMETER RequireDriveLetter
+        Rejects file paths that do not start with a drive letter.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Detection,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('File', 'Registry')]
+        [string]$Method,
+
+        [Parameter()]
+        [switch]$RequireDriveLetter
+    )
+
+    $candidates = @()
+    foreach ($propertyName in @('Path', 'AlternatePaths')) {
+        $value = Get-OptionalPropertyValue -InputObject $Detection -Name $propertyName
+        if ($value) {
+            $candidates += @($value)
+        }
+    }
+
+    foreach ($candidate in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+
+        if ($Method -eq 'Registry') {
+            if ($candidate -notmatch '\.\.' -and (Test-RegistryKey -Path $candidate) -and
+                (Test-RegistryMinimumValue -Detection $Detection -Path $candidate)) {
+                return $candidate
+            }
+            continue
+        }
+
+        $expandedPath = Expand-DetectionPath -Path $candidate
+        if (-not $expandedPath) { continue }
+        if ($RequireDriveLetter -and $expandedPath -notmatch '^[A-Za-z]:[\\/]') { continue }
+
+        if ($expandedPath -match $script:WildcardPathPattern) {
+            $file = Get-Item -Path $expandedPath -Force -ErrorAction SilentlyContinue |
+                Where-Object { -not $_.PSIsContainer } |
+                Select-Object -First 1
+            if ($file) { return $file.FullName }
+        } elseif (Test-Path -Path $expandedPath -PathType Leaf -ErrorAction SilentlyContinue) {
+            return $expandedPath
+        }
+    }
+
+    return $null
+}
+
+function Test-RegistryMinimumValue {
+    <#
+    .SYNOPSIS
+        Returns whether a registry key satisfies the MinimumValue of a rule.
+    .DESCRIPTION
+        A rule without MinimumValue is satisfied. Otherwise the RegistryValue of the
+        key must be a whole number at least equal to it: anything else is "not found".
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Detection,
+
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $minimum = Get-OptionalPropertyValue -InputObject $Detection -Name 'MinimumValue'
+    if ($null -eq $minimum) { return $true }
+
+    $valueName = Get-OptionalPropertyValue -InputObject $Detection -Name 'RegistryValue'
+    if (-not $valueName) { return $false }
+
+    $item = Get-ItemProperty -LiteralPath $Path -Name $valueName -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $false }
+
+    [long]$required = 0
+    [long]$actual = 0
+    return [long]::TryParse([string]$minimum, [ref]$required) -and
+        [long]::TryParse([string]$item.$valueName, [ref]$actual) -and
+        $actual -ge $required
+}
+
 function Get-InstalledAppVersion {
     <#
     .SYNOPSIS
@@ -379,7 +1046,7 @@ function Get-InstalledAppVersion {
         try {
             $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments -PackageName $ChocolateyId -Exact)
             $output = $result.Output
-            if ($output -match "$ChocolateyId\s+([\d\.]+)") {
+            if ($output -match "$([regex]::Escape($ChocolateyId))\s+([\d\.]+)") {
                 return $Matches[1]
             }
         } catch {
@@ -490,11 +1157,13 @@ function Test-ApplicationByName {
         [string]$Name
     )
 
+    if (Get-RegistryInstalledApp -AppName $Name) {
+        return $true
+    }
+
     try {
         if (Test-CommandExists -Name 'winget') {
-            # Use cached winget list for performance
-            $wingetList = Get-CachedWingetList
-            if ($wingetList -match [regex]::Escape($Name)) {
+            if (Test-WingetListName -WingetList (Get-CachedWingetList) -Name $Name) {
                 return $true
             }
         }
@@ -506,7 +1175,8 @@ function Test-ApplicationByName {
         if (Test-CommandExists -Name 'choco') {
             $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments -PackageName $Name -Exact)
             $chocoList = $result.Output
-            if ($chocoList -match $Name -and $chocoList -notmatch '0 packages installed') {
+            $chocoRow = '(?m)^' + [regex]::Escape($Name) + '(?!\S)'
+            if ($chocoList -match $chocoRow -and $chocoList -notmatch '\b0 packages installed') {
                 return $true
             }
         }
@@ -538,17 +1208,7 @@ function Test-ApplicationInstalled {
     )
 
     $appName = $Application.Name
-
-    # === REGISTRY-FIRST OPTIMIZATION ===
-    # Check registry first - this is ~100x faster than winget/choco CLI calls (~20ms vs ~2s)
-    $registryApp = Get-RegistryInstalledApp -AppName $appName
-    if ($registryApp) {
-        # App found in registry - return immediately
-        if (Get-Command -Name 'Get-LogString' -ErrorAction SilentlyContinue) {
-            Write-Verbose (Get-LogString -Key 'optimization.registry_hit' -Parameters @{ AppName = $appName; Version = $registryApp.Version })
-        }
-        return $true
-    }
+    $ruleEvaluated = Test-DetectionRuleEvaluable -Application $Application
 
     # Special case: PowerToys - Check multiple paths
     if ($appName -eq 'Microsoft PowerToys') {
@@ -569,33 +1229,17 @@ function Test-ApplicationInstalled {
         }
     }
 
-    # Special case: Quick Assist - Store App (use winget to avoid Appx module conflicts)
-    if ($appName -eq 'Microsoft Quick Assist') {
-        if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
-            $wingetList = Get-CachedWingetList
-            if ($wingetList -match 'MicrosoftCorporationII') {
-                return $true
-            }
-        }
-    }
-
-    if (-not $Application.Detection) {
-        $detected = Test-ApplicationByName -Name $appName
-    } else {
+    $detected = $false
+    if ($ruleEvaluated) {
         $method = $Application.Detection.Method
         $detected = $false
 
         switch ($method) {
             'Registry' {
-                if ($Application.Detection.PSObject.Properties['Path'] -and $Application.Detection.Path) {
-                    $detected = Test-RegistryKey -Path $Application.Detection.Path
-                }
+                $detected = [bool](Resolve-DetectionPath -Detection $Application.Detection -Method 'Registry')
             }
             'File' {
-                if ($Application.Detection.PSObject.Properties['Path'] -and $Application.Detection.Path) {
-                    $expandedPath = Expand-DetectionPath -Path $Application.Detection.Path
-                    $detected = Test-Path -Path $expandedPath -PathType Leaf
-                }
+                $detected = [bool](Resolve-DetectionPath -Detection $Application.Detection -Method 'File')
             }
             'Command' {
                 try {
@@ -632,17 +1276,13 @@ function Test-ApplicationInstalled {
                             $output = $commandResult.Output
                             $detected = $output -match [regex]::Escape($expectedPattern)
                         } else {
-                            # Execute securely with Start-Process for simple exit code check
-                            $process = if ($argArray.Count -gt 0) {
-                                Start-Process -FilePath $executable -ArgumentList $argArray -Wait -WindowStyle Hidden -PassThru -ErrorAction Stop
-                            } else {
-                                Start-Process -FilePath $executable -Wait -WindowStyle Hidden -PassThru -ErrorAction Stop
-                            }
-                            $detected = $process.ExitCode -eq 0
+                            # Only the exit code proves presence here.
+                            # Start-Process would open a script such as codex.ps1 in its editor.
+                            $detected = (Invoke-NativeCommandUtf8 -FilePath $executable -ArgumentList $argArray).ExitCode -eq $script:SuccessExitCode
                         }
                     }
                 } catch {
-                    $detected = $false
+                    $ruleEvaluated = $false
                 }
             }
             'WindowsFeature' {
@@ -650,7 +1290,7 @@ function Test-ApplicationInstalled {
                     $feature = Get-WindowsOptionalFeature -Online -FeatureName $Application.Detection.Feature -ErrorAction SilentlyContinue
                     $detected = $feature -and $feature.State -eq 'Enabled'
                 } catch {
-                    $detected = $false
+                    $ruleEvaluated = $false
                 }
             }
             'WindowsCapability' {
@@ -658,56 +1298,58 @@ function Test-ApplicationInstalled {
                     $capability = Get-WindowsCapability -Online -Name "*$($Application.Detection.Capability)*" -ErrorAction SilentlyContinue
                     $detected = $capability -and $capability.State -eq 'Installed'
                 } catch {
-                    $detected = $false
+                    $ruleEvaluated = $false
                 }
             }
             'StoreApp' {
-                # Use cached winget list instead of Get-AppxPackage to avoid Appx module conflicts in PowerShell 7
-                if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
-                    try {
+                # The winget list is preferred to Get-AppxPackage, which conflicts with
+                # the Appx module under PowerShell 7.
+                $pattern = $Application.Detection.PackageName
+                try {
+                    $wingetList = ''
+                    if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
                         $wingetList = Get-CachedWingetList
-
-                        # Try 1: Match by Store ID (most specific)
-                        if ($Application.Sources -and $Application.Sources.Store) {
-                            if ($wingetList -match [regex]::Escape($Application.Sources.Store) -and $wingetList -notmatch "No installed package") {
-                                $detected = $true
-                            }
-                        }
-
-                        # Try 2: Match by full PackageName (specific, avoids false positives from vendor prefix)
-                        if (-not $detected -and $Application.Detection.PackageName) {
-                            if ($wingetList -match [regex]::Escape($Application.Detection.PackageName)) {
-                                $detected = $true
-                            }
-                        }
-                    } catch {
-                        $detected = $false
                     }
-                } else {
-                    # Fallback to Get-AppxPackage if winget not available (PowerShell 5.1)
-                    try {
-                        $package = Get-AppxPackage -Name "*$($Application.Detection.PackageName)*" -ErrorAction SilentlyContinue
-                        $detected = $null -ne $package
-                    } catch {
-                        $detected = $false
+                    if ($wingetList) {
+                        $detected = Test-WingetListAppxPackage -WingetList $wingetList -Pattern $pattern
+                    } else {
+                        $packages = @(Get-AppxPackage -Name $pattern -ErrorAction Stop)
+                        $detected = @($packages | Where-Object { $_ -and (Test-AppxPackageName -Name $_.Name -Pattern $pattern) }).Count -gt 0
                     }
+                } catch {
+                    $ruleEvaluated = $false
                 }
-            }
-            default {
-                $detected = Test-ApplicationByName -Name $appName
             }
         }
     }
 
+    if ($detected) { return $true }
+
+    # Exact identifiers. Only the sources that need it read the winget list.
+    $wingetList = ''
+    $hasListedId = (Get-SourceId -Application $Application -Source 'Store') -or
+        @(Get-DetectionAliases -Application $Application).Count -gt 0 -or
+        @(Get-DetectionStorePackageNames -Application $Application).Count -gt 0
+    if ($hasListedId -and (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
+        try {
+            $wingetList = Get-CachedWingetList
+        } catch {
+            Write-Verbose "Winget list unavailable for $appName : $($_.Exception.Message)"
+        }
+    }
+    if (Find-ApplicationIdentifier -Application $Application -WingetList $wingetList) { return $true }
+
     # Winget-based fallback detection if primary method failed
-    if (-not $detected -and $Application.Sources -and $Application.Sources.Winget) {
+    $wingetId = Get-SourceId -Application $Application -Source 'Winget'
+    # A cut id was already asked for by the identifier step.
+    if ($wingetId -and -not (Test-WingetListTruncatedId -WingetList $wingetList -Id $wingetId)) {
         if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
             try {
-                $wingetId = $Application.Sources.Winget
-                $wingetCommand = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $wingetId, '--accept-source-agreements')
+                $wingetCommand = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $wingetId, '--exact', '--accept-source-agreements')
                 $wingetResult = $wingetCommand.Output
-                if ($wingetResult -match [regex]::Escape($wingetId) -and $wingetResult -notmatch "No installed package") {
-                    $detected = $true
+                if ((Find-WingetListId -WingetList $wingetResult -Id $wingetId) -or
+                    (Test-WingetListTruncatedId -WingetList $wingetResult -Id $wingetId)) {
+                    return $true
                 }
             } catch {
                 # Winget fallback detection failed silently - keep original detection result
@@ -716,7 +1358,14 @@ function Test-ApplicationInstalled {
         }
     }
 
-    return $detected
+    # Without a rule that can decide, the installed name has to be equal.
+    if ($ruleEvaluated) { return $false }
+
+    foreach ($alias in @(Get-DetectionAliases -Application $Application)) {
+        if (Get-RegistryInstalledApp -AppName $alias) { return $true }
+    }
+
+    return Test-ApplicationByName -Name $appName
 }
 
 # === CACHE-BASED FAST DETECTION ===
@@ -759,15 +1408,16 @@ function Get-InstalledApplicationsCache {
         try {
             $entries = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
             foreach ($entry in $entries) {
-                if ($entry.DisplayName) {
-                    $key = $entry.DisplayName.ToLowerInvariant()
+                $displayName = Get-OptionalPropertyValue -InputObject $entry -Name 'DisplayName'
+                if ($displayName) {
+                    $key = $displayName.ToLowerInvariant()
                     if (-not $registryApps.ContainsKey($key)) {
                         $registryApps[$key] = [PSCustomObject]@{
-                            DisplayName     = $entry.DisplayName
-                            Version         = $entry.DisplayVersion
-                            Publisher       = $entry.Publisher
-                            InstallLocation = $entry.InstallLocation
-                            UninstallString = $entry.UninstallString
+                            DisplayName     = $displayName
+                            Version         = Get-OptionalPropertyValue -InputObject $entry -Name 'DisplayVersion'
+                            Publisher       = Get-OptionalPropertyValue -InputObject $entry -Name 'Publisher'
+                            InstallLocation = Get-OptionalPropertyValue -InputObject $entry -Name 'InstallLocation'
+                            UninstallString = Get-OptionalPropertyValue -InputObject $entry -Name 'UninstallString'
                         }
                     }
                 }
@@ -813,6 +1463,7 @@ function Get-InstalledApplicationsCache {
 
     # 4. Pre-cache common command outputs (for Command detection method)
     $commandOutputs = @{}
+    $commandExitCodes = @{}
 
     $commandCacheDefinitions = @(
         @{ Name = 'dotnet'; Commands = @(
@@ -843,6 +1494,7 @@ function Get-InstalledApplicationsCache {
             try {
                 $commandResult = Invoke-NativeCommandUtf8 -FilePath $executable -ArgumentList @($command.Args)
                 $commandOutputs[$command.Key] = $commandResult.Output
+                $commandExitCodes[$command.Key] = $commandResult.ExitCode
             } catch {
                 Write-Verbose "Failed to cache $executable info: $($_.Exception.Message)"
             }
@@ -859,6 +1511,7 @@ function Get-InstalledApplicationsCache {
         WingetOutput    = $wingetOutput
         AppxPackages    = $appxPackages
         CommandOutputs  = $commandOutputs
+        CommandExitCodes = $commandExitCodes
         CacheBuiltAt    = [DateTime]::Now
     }
 }
@@ -895,73 +1548,61 @@ function Test-ApplicationInstalledFast {
     $detected = $false
     $version = $null
 
-    # Method 1: Check by detection configuration
-    if ($Application.Detection) {
+    $ruleEvaluated = Test-DetectionRuleEvaluable -Application $Application
+
+    # 1. The application's own rule decides.
+    if ($ruleEvaluated) {
         $method = $Application.Detection.Method
 
         switch ($method) {
             'Registry' {
-                # Check if registry path exists (with null-safe property check)
-                if ($Application.Detection.PSObject.Properties['Path'] -and $Application.Detection.Path) {
-                    # Gate the path through the shared registry policy (I5 parity with the
-                    # sequential gold path and the parallel runspace). Test-RegistryKey
-                    # validates via Test-RegistryPathAllowed before testing existence, so a
-                    # sensitive or non-allowlisted hive is never probed.
-                    $detected = Test-RegistryKey -Path $Application.Detection.Path
-                    # Try to get version from registry using VersionKey if specified
-                    if ($detected) {
-                        try {
-                            $regEntry = Get-ItemProperty -Path $Application.Detection.Path -ErrorAction SilentlyContinue
-                            # STRICT: read only the explicitly configured VersionKey. No lenient
-                            # fallback to DisplayVersion/Version/CurrentVersion, which could read an
-                            # unrelated product's value from a shared registry key (I1).
-                            $versionKey = if ($Application.Detection.PSObject.Properties['VersionKey']) {
-                                $Application.Detection.VersionKey
-                            } else {
-                                $null
-                            }
-                            if ($versionKey -and $regEntry.PSObject.Properties[$versionKey]) {
-                                $version = $regEntry.$versionKey
-                            }
-                        } catch {
-                            Write-Verbose "Failed to get registry version for $($Application.Name): $($_.Exception.Message)"
+                # The shared policy gates every candidate, so a sensitive or
+                # non-allowlisted hive is never probed (I5).
+                $matchedPath = Resolve-DetectionPath -Detection $Application.Detection -Method 'Registry'
+                $detected = [bool]$matchedPath
+                # Try to get version from registry using VersionKey if specified
+                if ($detected) {
+                    try {
+                        $regEntry = Get-ItemProperty -Path $matchedPath -ErrorAction SilentlyContinue
+                        # STRICT: read only the explicitly configured VersionKey. No lenient
+                        # fallback to DisplayVersion/Version/CurrentVersion, which could read an
+                        # unrelated product's value from a shared registry key (I1).
+                        $versionKey = if ($Application.Detection.PSObject.Properties['VersionKey']) {
+                            $Application.Detection.VersionKey
+                        } else {
+                            $null
                         }
+                        if ($versionKey -and $regEntry.PSObject.Properties[$versionKey]) {
+                            $version = $regEntry.$versionKey
+                        }
+                    } catch {
+                        Write-Verbose "Failed to get registry version for $($Application.Name): $($_.Exception.Message)"
                     }
                 }
             }
             'File' {
-                # Check if file exists (with null-safe property check)
-                if ($Application.Detection.PSObject.Properties['Path'] -and $Application.Detection.Path) {
-                    $expandedPath = Expand-DetectionPath -Path $Application.Detection.Path
-                    $detected = Test-Path -Path $expandedPath -PathType Leaf -ErrorAction SilentlyContinue
-                    # Try to get version from file
-                    if ($detected) {
-                        try {
-                            $fileInfo = Get-Item -Path $expandedPath -ErrorAction SilentlyContinue
-                            if ($fileInfo.VersionInfo.FileVersion) {
-                                $version = $fileInfo.VersionInfo.FileVersion
-                            }
-                        } catch {
-                            Write-Verbose "Failed to get file version for $($Application.Name): $($_.Exception.Message)"
+                $matchedPath = Resolve-DetectionPath -Detection $Application.Detection -Method 'File'
+                $detected = [bool]$matchedPath
+                # Try to get version from the file that matched
+                if ($detected) {
+                    try {
+                        $fileInfo = Get-Item -LiteralPath $matchedPath -Force -ErrorAction SilentlyContinue
+                        if ($fileInfo.VersionInfo.FileVersion) {
+                            $version = $fileInfo.VersionInfo.FileVersion
                         }
+                    } catch {
+                        Write-Verbose "Failed to get file version for $($Application.Name): $($_.Exception.Message)"
                     }
                 }
             }
             'StoreApp' {
-                # Check in AppX cache by package name prefix
-                $packageName = $Application.Detection.PackageName
-                if ($packageName) {
-                    foreach ($key in $Cache.AppxPackages.Keys) {
-                        if ($key -like "$packageName*" -or $key -eq $packageName) {
-                            $detected = $true
-                            $version = $Cache.AppxPackages[$key].Version
-                            break
-                        }
-                    }
-                }
-                # Also check winget output for Store ID
-                if (-not $detected -and $Application.Sources -and $Application.Sources.Store -and $Cache.WingetOutput) {
-                    $detected = $Cache.WingetOutput -match [regex]::Escape($Application.Sources.Store)
+                $pattern = $Application.Detection.PackageName
+                $package = Find-AppxPackage -AppxPackages $Cache.AppxPackages -Pattern $pattern
+                if ($package) {
+                    $detected = $true
+                    $version = $package.Version
+                } else {
+                    $detected = Test-WingetListAppxPackage -WingetList (Get-OptionalPropertyValue -InputObject $Cache -Name 'WingetOutput') -Pattern $pattern
                 }
             }
             'Command' {
@@ -1008,9 +1649,16 @@ function Test-ApplicationInstalledFast {
                                     $version = $matches[1]
                                 }
                             } else {
-                                $detected = $true
+                                # Without an expected pattern only a successful exit proves presence.
+                                # A cache without recorded exit codes is treated as successful.
+                                $exitCode = $script:SuccessExitCode
+                                if ($Cache.PSObject.Properties['CommandExitCodes'] -and
+                                    $Cache.CommandExitCodes.ContainsKey($fullCommand)) {
+                                    $exitCode = $Cache.CommandExitCodes[$fullCommand]
+                                }
+                                $detected = $exitCode -eq $script:SuccessExitCode
                                 # Extract version even without expected pattern
-                                if ($versionOutput -match $versionRegex) {
+                                if ($detected -and $versionOutput -match $versionRegex) {
                                     $version = $matches[1]
                                 }
                             }
@@ -1026,7 +1674,7 @@ function Test-ApplicationInstalledFast {
                             if ($expectedPattern) {
                                 $detected = $output -match [regex]::Escape($expectedPattern)
                             } else {
-                                $detected = $true
+                                $detected = $commandResult.ExitCode -eq $script:SuccessExitCode
                             }
                             # Extract version using custom regex
                             if ($detected -and $versionOutput -match $versionRegex) {
@@ -1035,53 +1683,50 @@ function Test-ApplicationInstalledFast {
                         }
                     }
                 } catch {
-                    $detected = $false
+                    $ruleEvaluated = $false
                 }
             }
             'WindowsFeature' {
-                $feature = Get-WindowsOptionalFeature -Online -FeatureName $Application.Detection.Feature -ErrorAction SilentlyContinue
-                $detected = $feature -and $feature.State -eq 'Enabled'
-            }
-            'WindowsCapability' {
-                $capability = Get-WindowsCapability -Online -Name "*$($Application.Detection.Capability)*" -ErrorAction SilentlyContinue
-                $detected = $capability -and $capability.State -eq 'Installed'
-            }
-        }
-    }
-
-    # Method 2: Check by Winget ID in cached output (also extract version)
-    if (-not $detected -and $Application.Sources -and $Application.Sources.Winget -and $Cache.WingetOutput) {
-        $wingetId = $Application.Sources.Winget
-        # Match the complete ID column, then its version column. A number in the
-        # display name (for example a runtime family) is not the installed version.
-        $identityPattern = '(?:^|\s)' + [regex]::Escape($wingetId) + '\s+(\S+)'
-        foreach ($line in ($Cache.WingetOutput -split "`n")) {
-            if ($line -match $identityPattern) {
-                $detected = $true
-                $candidate = $matches[1]
-                if ($candidate -match '^\d[A-Za-z0-9._+-]*$') { $version = $candidate }
-                break
-            }
-        }
-    }
-
-    # Method 3: Check by app name in Registry cache
-    if (-not $detected -and $Cache.RegistryApps) {
-        $nameLower = $appName.ToLowerInvariant()
-        # Exact match
-        if ($Cache.RegistryApps.ContainsKey($nameLower)) {
-            $detected = $true
-            $version = $Cache.RegistryApps[$nameLower].Version
-        }
-        # Partial match
-        if (-not $detected) {
-            foreach ($key in $Cache.RegistryApps.Keys) {
-                if ($key -like "*$nameLower*" -or $nameLower -like "*$key*") {
-                    $detected = $true
-                    $version = $Cache.RegistryApps[$key].Version
-                    break
+                try {
+                    $feature = Get-WindowsOptionalFeature -Online -FeatureName $Application.Detection.Feature -ErrorAction SilentlyContinue
+                    $detected = $feature -and $feature.State -eq 'Enabled'
+                } catch {
+                    $ruleEvaluated = $false
                 }
             }
+            'WindowsCapability' {
+                try {
+                    $capability = Get-WindowsCapability -Online -Name "*$($Application.Detection.Capability)*" -ErrorAction SilentlyContinue
+                    $detected = $capability -and $capability.State -eq 'Installed'
+                } catch {
+                    $ruleEvaluated = $false
+                }
+            }
+        }
+    }
+
+    # 2. An exact id finds a portable or relocated install the rule misses, and supplies
+    # the version of one the rule found without.
+    if (-not $detected -or -not $version) {
+        $identity = Find-ApplicationIdentifier -Application $Application `
+            -WingetList (Get-OptionalPropertyValue -InputObject $Cache -Name 'WingetOutput') `
+            -AppxPackages (Get-OptionalPropertyValue -InputObject $Cache -Name 'AppxPackages')
+        if ($identity) {
+            $detected = $true
+            if (-not $version) { $version = $identity.Version }
+        }
+    }
+
+    # 3. An equal name, only when no rule can decide or to supply a missing version.
+    if (($detected -and -not $version) -or (-not $detected -and -not $ruleEvaluated)) {
+        $names = @($appName) + @(Get-DetectionAliases -Application $Application)
+        $entry = Find-UninstallEntry -RegistryApps (Get-OptionalPropertyValue -InputObject $Cache -Name 'RegistryApps') -Names $names
+        if ($entry) {
+            $detected = $true
+            if (-not $version) { $version = $entry.Version }
+        } elseif (-not $detected) {
+            $wingetList = Get-OptionalPropertyValue -InputObject $Cache -Name 'WingetOutput'
+            $detected = @($names | Where-Object { Test-WingetListName -WingetList $wingetList -Name $_ }).Count -gt 0
         }
     }
 
@@ -1146,6 +1791,24 @@ Export-ModuleMember -Function @(
     # Helper functions
     'Test-RegistryKey',
     'Expand-DetectionPath',
+    'Resolve-DetectionPath',
+    # Identity matching, shared with the parallel detection
+    'ConvertTo-ComparableName',
+    'Get-InstalledNameCandidates',
+    'Get-DetectionAliases',
+    'Get-SourceId',
+    'Test-DetectionRuleEvaluable',
+    'Find-WingetListId',
+    'Find-WingetId',
+    'Test-WingetListTruncatedId',
+    'Get-DetectionStorePackageNames',
+    'Test-WingetListName',
+    'Test-AppxPackageName',
+    'Test-WingetListAppxPackage',
+    'Find-AppxPackage',
+    'Test-ChocolateyPackageInstalled',
+    'Find-ApplicationIdentifier',
+    'Find-UninstallEntry',
     # Re-exported from WingetCache for the other package manager callers
     'Get-ChocolateyListArguments',
     'Get-InstalledAppVersion',

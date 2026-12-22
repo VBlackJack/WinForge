@@ -550,3 +550,421 @@ Describe 'Command version row identity' {
         $actual.Version | Should -Be '8.0.30'
     }
 }
+
+Describe 'ApplicationDetection - alternate detection paths' {
+    BeforeAll {
+        $script:AltFile = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $script:AltKey = "HKCU:\Software\WinForge\Tests\AlternatePaths\$([guid]::NewGuid().ToString('N'))"
+        New-Item -Path $script:AltKey -Force | Out-Null
+        New-ItemProperty -Path $script:AltKey -Name 'ProductVersion' -Value '4.5.6' -PropertyType String -Force | Out-Null
+        $script:AltCache = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = ''; AppxPackages = @{}; CommandOutputs = @{} }
+        $script:AltFileApp = [PSCustomObject]@{ Name = 'WinForgeAltFixture-7f3a'; Sources = $null; Detection = [PSCustomObject]@{
+            Method = 'File'; Path = 'C:\NonExistent\primary.exe'
+            AlternatePaths = @('C:\NonExistent\other.exe', '%SystemRoot%\System32\cmd.exe') } }
+        $script:AltRegistryApp = [PSCustomObject]@{ Name = 'WinForgeAltFixture-7f3a'; Sources = $null; Detection = [PSCustomObject]@{
+            Method = 'Registry'; Path = 'HKCU:\Software\WinForge\Tests\Missing-7f3a'
+            AlternatePaths = @($script:AltKey); VersionKey = 'ProductVersion' } }
+    }
+
+    AfterAll {
+        Remove-Item -Path $script:AltKey -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'returns the primary path when it exists, ignoring the alternates' {
+        $detection = [PSCustomObject]@{ Path = $script:AltFile; AlternatePaths = @("$env:SystemRoot\System32\notepad.exe") }
+        Resolve-DetectionPath -Detection $detection -Method 'File' | Should -Be $script:AltFile
+    }
+
+    It 'resolves a wildcard alternate to a concrete file' {
+        $detection = [PSCustomObject]@{ Path = 'C:\NonExistent\primary.exe'; AlternatePaths = @("$env:SystemRoot\System32\cmd*.exe") }
+        Resolve-DetectionPath -Detection $detection -Method 'File' | Should -Match 'cmd[^\\*]*\.exe$'
+    }
+
+    It 'applies the security validation to every alternate' {
+        $file = [PSCustomObject]@{ Path = 'C:\NonExistent\primary.exe'; AlternatePaths = @("$env:SystemRoot\..\Windows\System32\cmd.exe") }
+        Resolve-DetectionPath -Detection $file -Method 'File' | Should -BeNullOrEmpty
+        $registry = [PSCustomObject]@{ Path = 'HKCU:\Software\WinForge\Tests\Missing-7f3a'; AlternatePaths = @('HKLM:\SYSTEM\CurrentControlSet') }
+        Resolve-DetectionPath -Detection $registry -Method 'Registry' | Should -BeNullOrEmpty
+    }
+
+    It 'detects a File alternate in the sequential reader' {
+        Test-ApplicationInstalled -Application $script:AltFileApp | Should -BeTrue
+    }
+
+    It 'detects a File alternate in the fast reader and reads its version' {
+        $actual = Test-ApplicationInstalledFast -Application $script:AltFileApp -Cache $script:AltCache
+        $actual.IsInstalled | Should -BeTrue
+        $actual.Version | Should -Be (Get-Item -LiteralPath $script:AltFile).VersionInfo.FileVersion
+    }
+
+    It 'detects a Registry alternate and reads the version from the matched key' {
+        Test-ApplicationInstalled -Application $script:AltRegistryApp | Should -BeTrue
+        $actual = Test-ApplicationInstalledFast -Application $script:AltRegistryApp -Cache $script:AltCache
+        $actual.IsInstalled | Should -BeTrue
+        $actual.Version | Should -Be '4.5.6'
+    }
+}
+
+Describe 'ApplicationDetection - uninstall entries without DisplayName' {
+    BeforeAll {
+        Mock Get-ItemProperty -ModuleName ApplicationDetection {
+            [PSCustomObject]@{ PSChildName = 'NoName' }
+            [PSCustomObject]@{ DisplayName = 'WinForge Strict Fixture 7f3a' }
+        }
+        Mock Get-CachedWingetList -ModuleName ApplicationDetection { '' }
+        Mock Get-AppxPackage -ModuleName ApplicationDetection { }
+    }
+
+    AfterAll {
+        Clear-RegistryAppsCache
+    }
+
+    It 'keeps the following entries in the installed applications cache' {
+        $cache = Get-InstalledApplicationsCache
+        $cache.RegistryApps.ContainsKey('winforge strict fixture 7f3a') | Should -BeTrue
+        $cache.RegistryApps['winforge strict fixture 7f3a'].Version | Should -BeNullOrEmpty
+    }
+
+    # PowerShell 7 scans in separate runspaces, which mocks cannot reach.
+    It 'keeps the following entries in the registry lookup' -Skip:($PSVersionTable.PSVersion.Major -ge 7) {
+        Clear-RegistryAppsCache
+        (Get-RegistryInstalledApp -AppName 'WinForge Strict Fixture 7f3a' -ExactMatch).DisplayName |
+            Should -Be 'WinForge Strict Fixture 7f3a'
+    }
+}
+
+Describe 'ApplicationDetection - package manager queries' {
+    BeforeAll {
+        Mock Get-RegistryInstalledApp -ModuleName ApplicationDetection { $null }
+        Mock Get-Command -ModuleName ApplicationDetection -ParameterFilter { $Name -in @('winget', 'choco') } {
+            [PSCustomObject]@{ Name = 'fixture' }
+        }
+    }
+
+    It 'queries the winget fallback with an exact id' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'No installed package'; ExitCode = 1 } }
+        $app = [PSCustomObject]@{ Name = 'WinForgeExactFixture'; Sources = [PSCustomObject]@{ Winget = 'Vendor.App' }
+            Detection = [PSCustomObject]@{ Method = 'File'; Path = 'C:\NonExistent\app.exe' } }
+        Test-ApplicationInstalled -Application $app | Should -BeFalse
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -contains '--exact'
+        }
+    }
+
+    It 'does not report Quick Assist installed because another MicrosoftCorporationII package exists' {
+        Mock Get-CachedWingetList -ModuleName ApplicationDetection { 'Dev Home  MSIX\MicrosoftCorporationII.WinAppRuntime_1.0  1.0' }
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'No installed package'; ExitCode = 1 } }
+        $app = [PSCustomObject]@{ Name = 'Microsoft Quick Assist'; Sources = [PSCustomObject]@{ Winget = '9P7BP5VNWKX5'; Store = '9P7BP5VNWKX5' }
+            Detection = [PSCustomObject]@{ Method = 'StoreApp'; PackageName = 'MicrosoftCorporationII.QuickAssist' } }
+        Test-ApplicationInstalled -Application $app | Should -BeFalse
+    }
+
+    It 'lists Chocolatey packages with the version dependent arguments' {
+        Mock Get-ChocolateyListArguments -ModuleName ApplicationDetection { @('list', '--exact', 'fixture') }
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'fixture 1.2.3'; ExitCode = 0 } }
+        Get-InstalledAppVersion -ChocolateyId 'fixture' | Should -Be '1.2.3'
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -notcontains '--local-only'
+        }
+    }
+
+    It 'matches the Chocolatey package name literally' {
+        Mock Test-CommandExists -ModuleName ApplicationDetection { $Name -eq 'choco' }
+        Mock Get-ChocolateyListArguments -ModuleName ApplicationDetection { @('list') }
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = "winforgeXfixture 1.0`n1 packages installed."; ExitCode = 0 } }
+        Test-ApplicationByName -Name 'winforge.fixture' | Should -BeFalse
+    }
+}
+
+Describe 'ApplicationDetection - command exit code' {
+    BeforeAll {
+        Mock Get-Command -ModuleName ApplicationDetection -ParameterFilter { $Name -eq 'git' } {
+            [PSCustomObject]@{ Name = 'git' }
+        }
+        $script:ExitApp = [PSCustomObject]@{ Name = 'WinForgeExitFixture'; Sources = $null
+            Detection = [PSCustomObject]@{ Method = 'Command'; Command = 'git --version' } }
+    }
+
+    It 'rejects a live command that printed output but failed' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'error 9.9.9'; ExitCode = 1 } }
+        $cache = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = ''; AppxPackages = @{}; CommandOutputs = @{} }
+        $actual = Test-ApplicationInstalledFast -Application $script:ExitApp -Cache $cache
+        $actual.IsInstalled | Should -BeFalse
+        $actual.Version | Should -BeNullOrEmpty
+    }
+
+    It 'applies the cached exit code' -ForEach @(
+        @{ ExitCode = 1; Expected = $false }
+        @{ ExitCode = 0; Expected = $true }
+    ) {
+        $cache = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = ''; AppxPackages = @{}
+            CommandOutputs = @{ 'git --version' = 'git version 2.50.0' }
+            CommandExitCodes = @{ 'git --version' = $ExitCode } }
+        (Test-ApplicationInstalledFast -Application $script:ExitApp -Cache $cache).IsInstalled | Should -Be $Expected
+    }
+
+    It 'records the exit code in the applications cache' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'x'; ExitCode = 3 } }
+        Mock Get-CachedWingetList -ModuleName ApplicationDetection { '' }
+        Mock Get-AppxPackage -ModuleName ApplicationDetection { }
+        (Get-InstalledApplicationsCache).CommandExitCodes['git --version'] | Should -Be 3
+    }
+}
+
+Describe 'ApplicationDetection - names are compared for equality' {
+    BeforeAll {
+        $script:SavedChocolatey = $env:ChocolateyInstall
+        $env:ChocolateyInstall = Join-Path $TestDrive 'choco'
+        $null = New-Item -ItemType Directory -Path (Join-Path $env:ChocolateyInstall 'lib\acme-portable') -Force
+        $null = New-Item -ItemType File -Path (Join-Path $env:ChocolateyInstall 'lib\acme-portable\acme-portable.nupkg') -Force
+
+        function New-FixtureApp {
+            param([string]$Name, [hashtable]$Sources = @{}, [hashtable]$Detection)
+            $rule = $null
+            if ($Detection) { $rule = [PSCustomObject]$Detection }
+            $all = @{ Winget = $null; Chocolatey = $null; Store = $null }
+            foreach ($key in $Sources.Keys) { $all[$key] = $Sources[$key] }
+            [PSCustomObject]@{ Name = $Name; Sources = [PSCustomObject]$all; Detection = $rule }
+        }
+
+        function New-FixtureCache {
+            param([string[]]$Installed = @(), [string]$Winget = '', [hashtable]$Appx = @{})
+            $entries = @{}
+            foreach ($name in $Installed) {
+                $entries[$name.ToLowerInvariant()] = [PSCustomObject]@{ DisplayName = $name; Version = '9.9' }
+            }
+            [PSCustomObject]@{ RegistryApps = $entries; WingetOutput = $Winget; AppxPackages = $Appx; CommandOutputs = @{} }
+        }
+
+        $script:AbsentRule = @{ Method = 'File'; Path = (Join-Path $TestDrive 'absent\app.exe') }
+    }
+
+    AfterAll {
+        $env:ChocolateyInstall = $script:SavedChocolatey
+    }
+
+    It 'does not recognise <Name> in <Installed>' -ForEach @(
+        @{ Name = 'Git'; Installed = 'Logitech G HUB' }
+        @{ Name = 'GitHub Desktop'; Installed = 'Git' }
+        @{ Name = 'Zoom'; Installed = 'ZoomIt' }
+        @{ Name = 'R'; Installed = 'Rufus' }
+        @{ Name = 'R'; Installed = 'R for Windows 4.3.1' }
+        @{ Name = 'KeePass'; Installed = 'KeePassXC' }
+        @{ Name = 'Malwarebytes'; Installed = 'Malwarebytes Windows Firewall Control' }
+        @{ Name = 'Acme Tool 2.5'; Installed = 'Acme Tool' }
+        @{ Name = 'Acme Tool 2.5'; Installed = 'Acme Tool 3.0' }
+        @{ Name = 'Acme 3.1'; Installed = 'Acme 3.12.1' }
+    ) {
+        $cache = New-FixtureCache -Installed $Installed
+        (Test-ApplicationInstalledFast -Application (New-FixtureApp -Name $Name) -Cache $cache).IsInstalled | Should -BeFalse
+    }
+
+    It 'recognises <Name> in <Installed>' -ForEach @(
+        @{ Name = 'Python 3.12'; Installed = 'Python 3.12.1 (64-bit)' }
+        @{ Name = 'Mozilla Firefox'; Installed = 'Mozilla Firefox (x64 en-US)' }
+        @{ Name = 'Acme Tool'; Installed = 'Acme  Tool 24.08 (x64)' }
+        @{ Name = 'Acme Editor'; Installed = 'Acme Editor (User)' }
+        @{ Name = 'Acme Suite 2024'; Installed = 'Acme Suite 2024' }
+        @{ Name = 'R'; Installed = 'R 4.3.1' }
+    ) {
+        $cache = New-FixtureCache -Installed $Installed
+        $actual = Test-ApplicationInstalledFast -Application (New-FixtureApp -Name $Name) -Cache $cache
+        $actual.IsInstalled | Should -BeTrue
+        $actual.Version | Should -Be '9.9'
+    }
+
+    It 'keeps the answer of a negative rule when an equal name is installed' {
+        $cache = New-FixtureCache -Installed 'Acme Tool'
+        $app = New-FixtureApp -Name 'Acme Tool' -Detection $script:AbsentRule
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeFalse
+    }
+
+    It 'falls back to the name when the rule cannot be evaluated' {
+        $cache = New-FixtureCache -Installed 'Acme Tool'
+        $app = New-FixtureApp -Name 'Acme Tool' -Detection @{ Method = 'File' }
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeTrue
+    }
+
+    It 'overrides a negative rule with the exact <Kind>' -ForEach @(
+        @{ Kind = 'winget id'; Sources = @{ Winget = 'Acme.Tool' }; Aliases = @(); Winget = 'Acme Tool  Acme.Tool  1.2.3  winget'; Appx = @{} }
+        @{ Kind = 'Chocolatey id'; Sources = @{ Chocolatey = 'acme-portable' }; Aliases = @(); Winget = ''; Appx = @{} }
+        @{ Kind = 'AppX alias'; Sources = @{}; Aliases = @('Acme'); Winget = ''; Appx = @{ Acme = [PSCustomObject]@{ Version = '1.0' } } }
+    ) {
+        $rule = $script:AbsentRule.Clone()
+        $rule['Aliases'] = $Aliases
+        $app = New-FixtureApp -Name 'Acme Tool' -Sources $Sources -Detection $rule
+        $cache = New-FixtureCache -Winget $Winget -Appx $Appx
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeTrue
+    }
+
+    It 'does not let an alias repeating the winget id match an AppX package' {
+        $rule = $script:AbsentRule.Clone()
+        $rule['Aliases'] = @('Vendor.Cli')
+        $app = New-FixtureApp -Name 'Acme CLI' -Sources @{ Winget = 'Vendor.Cli' } -Detection $rule
+        $cache = New-FixtureCache -Appx @{ 'Vendor.Cli' = [PSCustomObject]@{ Version = '1.0' } }
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeFalse
+    }
+
+    It 'matches the AppX name <Pattern> with <Package>: <Expected>' -ForEach @(
+        @{ Pattern = 'Vendor.Terminal'; Package = 'Vendor.Terminal'; Expected = $true }
+        @{ Pattern = 'Vendor.Terminal'; Package = 'Vendor.TerminalPreview'; Expected = $false }
+        @{ Pattern = 'Vendor.App'; Package = 'Vendor.AppPrimaryRuntime.v26-1'; Expected = $false }
+        @{ Pattern = 'Vendor.Runtime.*'; Package = 'Vendor.Runtime.2'; Expected = $true }
+    ) {
+        $app = New-FixtureApp -Name 'Acme' -Detection @{ Method = 'StoreApp'; PackageName = $Pattern }
+        $fromAppx = New-FixtureCache -Appx @{ $Package = [PSCustomObject]@{ Version = '1.0' } }
+        $fromList = New-FixtureCache -Winget "Acme  MSIX\$($Package)_1.0.0.0_x64__abc  1.0.0.0"
+        (Test-ApplicationInstalledFast -Application $app -Cache $fromAppx).IsInstalled | Should -Be $Expected
+        (Test-ApplicationInstalledFast -Application $app -Cache $fromList).IsInstalled | Should -Be $Expected
+    }
+
+    It 'does not take a winget id for the AppX package of the same name' {
+        $app = New-FixtureApp -Name 'ChatGPT' -Sources @{ Winget = 'OpenAI.ChatGPT' } -Detection @{ Method = 'StoreApp'; PackageName = 'OpenAI.Codex' }
+        $cache = New-FixtureCache -Winget 'Codex CLI  OpenAI.Codex  0.9.0  winget'
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeFalse
+    }
+
+    Context 'sequential detection' {
+        BeforeEach {
+            Mock Get-CachedWingetList -ModuleName ApplicationDetection { 'Codex CLI  OpenAI.Codex  0.9.0  winget' }
+            Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'No installed package'; ExitCode = 0 } }
+            Mock Get-AppxPackage -ModuleName ApplicationDetection { }
+            Mock Test-CommandExists -ModuleName ApplicationDetection { $false }
+            # The registry scan runs in other runspaces under PowerShell 7, out of reach
+            # of a mock: the scanned cache is supplied instead.
+            & (Get-Module ApplicationDetection) {
+                $script:RegistryAppsCache = @{
+                    'logiwinforge hub'      = [PSCustomObject]@{ DisplayName = 'Logiwinforge HUB'; Version = '1.0' }
+                    'winforge fixture tool' = [PSCustomObject]@{ DisplayName = 'Winforge Fixture Tool'; Version = '1.0' }
+                }
+                $script:RegistryAppsCacheTime = Get-Date
+            }
+        }
+
+        AfterAll {
+            Clear-RegistryAppsCache
+        }
+
+        It 'does not recognise <Name> without a rule' -ForEach @(
+            @{ Name = 'Winforge' }
+            @{ Name = 'Winforge Fixture' }
+        ) {
+            Test-ApplicationInstalled -Application (New-FixtureApp -Name $Name) | Should -BeFalse
+        }
+
+        It 'recognises an equal name without a rule' {
+            Test-ApplicationInstalled -Application (New-FixtureApp -Name 'Winforge Fixture Tool') | Should -BeTrue
+        }
+
+        It 'keeps the answer of a negative rule when an equal name is installed' {
+            $app = New-FixtureApp -Name 'Winforge Fixture Tool' -Detection $script:AbsentRule
+            Test-ApplicationInstalled -Application $app | Should -BeFalse
+        }
+
+        It 'does not take a winget id for the AppX package of the same name' {
+            $app = New-FixtureApp -Name 'ChatGPT' -Sources @{ Winget = 'OpenAI.ChatGPT' } -Detection @{ Method = 'StoreApp'; PackageName = 'OpenAI.Codex' }
+            Test-ApplicationInstalled -Application $app | Should -BeFalse
+        }
+
+        It 'reads a command rule from the exit code without starting a window' {
+            Mock Get-Command -ModuleName ApplicationDetection -ParameterFilter { $Name -eq 'git' } { $true }
+            Mock Start-Process -ModuleName ApplicationDetection { throw 'no process window expected' }
+            $app = New-FixtureApp -Name 'Acme' -Detection @{ Method = 'Command'; Command = 'git --version' }
+            Test-ApplicationInstalled -Application $app | Should -BeTrue
+            Should -Invoke Start-Process -ModuleName ApplicationDetection -Times 0 -Exactly
+        }
+    }
+}
+
+Describe 'ApplicationDetection - registry minimum value' {
+    It '<Case>: <Expected>' -ForEach @(
+        @{ Case = 'equal'; Value = 'CurrentMajorVersionNumber'; Minimum = 10; Expected = $true }
+        @{ Case = 'higher'; Value = 'CurrentMajorVersionNumber'; Minimum = 9; Expected = $true }
+        @{ Case = 'lower'; Value = 'CurrentMajorVersionNumber'; Minimum = 11; Expected = $false }
+        @{ Case = 'value that is not a number'; Value = 'ProductName'; Minimum = 1; Expected = $false }
+        @{ Case = 'minimum that is not a number'; Value = 'CurrentMajorVersionNumber'; Minimum = 'ten'; Expected = $false }
+        @{ Case = 'missing value'; Value = 'WinforgeAbsent'; Minimum = 1; Expected = $false }
+    ) {
+        $rule = [PSCustomObject]@{
+            Method = 'Registry'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+            RegistryValue = $Value; MinimumValue = $Minimum
+        }
+        $app = [PSCustomObject]@{ Name = 'Winforge Fixture'; Sources = $null; Detection = $rule }
+        $cache = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = ''; AppxPackages = @{}; CommandOutputs = @{} }
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -Be $Expected
+        Test-ApplicationInstalled -Application $app | Should -Be $Expected
+    }
+}
+
+Describe 'ApplicationDetection - installed applications stay visible' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1') -Force
+        $script:Ellipsis = [string][char]0x2026
+        $script:SavedChocolatey = $env:ChocolateyInstall
+        $env:ChocolateyInstall = Join-Path $TestDrive 'choco'
+        $null = New-Item -ItemType Directory -Path (Join-Path $env:ChocolateyInstall 'lib\acme-leftover') -Force
+
+        function New-ReviewApp {
+            param([hashtable]$Sources = @{}, [hashtable]$Extra = @{})
+            $all = @{ Winget = $null; Chocolatey = $null; Store = $null }
+            foreach ($key in $Sources.Keys) { $all[$key] = $Sources[$key] }
+            $rule = @{ Method = 'File'; Path = 'C:\NonExistent\winforge-review.exe' }
+            foreach ($key in $Extra.Keys) { $rule[$key] = $Extra[$key] }
+            [PSCustomObject]@{ Name = 'Winforge Review'; Sources = [PSCustomObject]$all; Detection = [PSCustomObject]$rule }
+        }
+
+        function New-ReviewCache {
+            param([string]$Winget = '')
+            [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = $Winget; AppxPackages = @{}; CommandOutputs = @{} }
+        }
+    }
+
+    AfterAll {
+        $env:ChocolateyInstall = $script:SavedChocolatey
+    }
+
+    It 'accepts a Store package name equal to the winget id' {
+        $app = New-ReviewApp -Sources @{ Winget = 'Vendor.Player' } -Extra @{ StorePackageNames = @('Vendor.Player') }
+        $cache = New-ReviewCache -Winget 'Player  MSIX\Vendor.Player_1.0_x64__abc  1.0'
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeTrue
+    }
+
+    It 'compares a package id alias with the winget list' {
+        $app = New-ReviewApp -Extra @{ Aliases = @('Vendor.Other.Edition') }
+        $cache = New-ReviewCache -Winget 'Edition  Vendor.Other.Edition  2.0  winget'
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeTrue
+    }
+
+    It 'does not take a plain alias for an id' {
+        $app = New-ReviewApp -Extra @{ Aliases = @('Claude') }
+        $cache = New-ReviewCache -Winget 'Claude Code  Anthropic.ClaudeCode  2.0  winget'
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeFalse
+    }
+
+    It 'does not count a Chocolatey folder without its package' {
+        $app = New-ReviewApp -Sources @{ Chocolatey = 'acme-leftover' }
+        (Test-ApplicationInstalledFast -Application $app -Cache (New-ReviewCache)).IsInstalled | Should -BeFalse
+    }
+
+    It 'settles a truncated id with one exact query: exit code <Exit>' -ForEach @(
+        @{ Exit = 0; Expected = $true }
+        @{ Exit = 20; Expected = $false }
+    ) {
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
+            $text = if ($Exit -eq 0) { 'Tool  Vendor.Very.LongIdentifier  4.2' } else { 'No package' }
+            [PSCustomObject]@{ Output = $text; ExitCode = $Exit }
+        }
+        $app = New-ReviewApp -Sources @{ Winget = 'Vendor.Very.LongIdentifier' }
+        $cache = New-ReviewCache -Winget "Tool  Vendor.Very.Long$($script:Ellipsis)  4.2  winget"
+
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -Be $Expected
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 1 -Exactly
+    }
+
+    It 'asks Windows when the winget list truncates a package name' {
+        Mock Get-AppxPackage -ModuleName ApplicationDetection { [PSCustomObject]@{ Name = 'Vendor.LongPackage'; Version = '1.0' } }
+        & (Get-Module ApplicationDetection) {
+            param($list) Test-WingetListAppxPackage -WingetList $list -Pattern 'Vendor.LongPackage'
+        } "Tool  MSIX\Vendor.Long$($script:Ellipsis)  1.0" | Should -BeTrue
+    }
+}

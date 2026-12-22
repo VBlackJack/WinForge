@@ -257,6 +257,11 @@ function Get-CachedWingetList {
     try {
         $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--accept-source-agreements')
         $output = $result.Output
+        # A failed or interrupted list says nothing: caching it would mean "nothing installed".
+        if ($result.PSObject.Properties['ExitCode'] -and $result.ExitCode -ne 0) {
+            Write-Verbose "winget list failed with exit code $($result.ExitCode)"
+            return ""
+        }
         $script:WingetCache.ListCache = $output
         $script:WingetCache.ListCacheTime = Get-Date
         Write-Verbose "Cached winget list output ($($output.Length) chars)"

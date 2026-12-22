@@ -287,7 +287,11 @@ try {{
             foreach (ApplicationModel app in apps)
             {
                 string appId = app.AppId;
-                InstalledPackageInfo? packageInfo = PackageMatcher.FindDetectedPackage(app, detectionResult);
+                CatalogueIdentity? identity =
+                    _cacheService.ApplicationsCache?.TryGetValue(appId, out JsonElement entry) == true
+                        ? CatalogueIdentity.FromJson(entry)
+                        : null;
+                InstalledPackageInfo? packageInfo = PackageMatcher.FindDetectedPackage(app, detectionResult, identity);
 
                 if (packageInfo != null)
                 {
@@ -739,10 +743,13 @@ try {{
 
                     if (wingetResult.Success)
                     {
+                        bool stillListed = await ForgetChocolateyLeftoverAsync(app, appData, chocoPackage, logBuilder);
                         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Uninstalled), app.Name));
                         logBuilder.AppendLine("Winget uninstallation succeeded");
                         return InstallResult.Successful(
-                            string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_Succeeded, app.Name),
+                            stillListed
+                                ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_ChocolateyStillListed, app.Name, chocoPackage)
+                                : string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_Succeeded, app.Name),
                             logBuilder.ToString(),
                             "Winget",
                             alreadyInstalled: false);
@@ -1410,6 +1417,85 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     {
         VendorCommandResult result = await _commandRunner.RunDetectionAsync(commandLine, logBuilder);
         return (result.Success, result.ExitCode, result.Output);
+    }
+
+    internal virtual bool IsChocolateyPackageRegistered(string package)
+    {
+        return ChocolateyLibrary.IsRegistered(package);
+    }
+
+    /// <summary>
+    /// WinGet removed the application, but Chocolatey may still list it. The registration
+    /// is only forgotten when that cannot cost a program: a portable package is the
+    /// program, and a package may follow another version than the one removed.
+    /// </summary>
+    /// <returns>Whether Chocolatey is left listing the package, or may be.</returns>
+    private async Task<bool> ForgetChocolateyLeftoverAsync(
+        ApplicationModel app,
+        JsonElement entry,
+        string? package,
+        StringBuilder logBuilder)
+    {
+        if (string.IsNullOrEmpty(package))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!IsChocolateyPackageRegistered(package))
+            {
+                return false;
+            }
+
+            string? reason = await FindRemainingPresenceAsync(app, entry) ?? ChocolateyLibrary.FindRemovalBlocker(package);
+            if (reason == null)
+            {
+                logBuilder.AppendLine($"Removing the remaining Chocolatey registration: {package}");
+                (bool Success, int ExitCode, string Output) result = await ExecuteUninstallCommandAsync(
+                    "choco",
+                    $"uninstall {package} -y --skip-autouninstaller --skip-powershell",
+                    logBuilder);
+                if (result.Success)
+                {
+                    return false;
+                }
+
+                reason = $"choco exited with code {result.ExitCode}";
+            }
+
+            logBuilder.AppendLine($"Chocolatey still lists {package}, left unchanged: {reason}");
+        }
+        catch (Exception ex)
+        {
+            // The application is gone: nothing here may turn that into a failure.
+            logBuilder.AppendLine($"Chocolatey registration of {package} not checked: {ex.Message}");
+            _logger.LogWarning($"Chocolatey registration check failed: {ex.Message}");
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Scans again and returns why the application cannot be held for gone, or null.
+    /// </summary>
+    private async Task<string?> FindRemainingPresenceAsync(ApplicationModel app, JsonElement entry)
+    {
+        _detectionService.InvalidateAllCache(CacheInvalidationReason.UserRequested);
+        BatchDetectionResult scan = await _detectionService.GetInstalledPackagesAsync(forceRefresh: true);
+        if (!scan.IsComplete)
+        {
+            return "the detection scan was incomplete";
+        }
+
+        if (!scan.RuleResults.ContainsKey(app.AppId))
+        {
+            return "its detection rule could not be decided";
+        }
+
+        return PackageMatcher.IsStillPresent(app, scan, CatalogueIdentity.FromJson(entry))
+            ? "the application is still detected"
+            : null;
     }
 
     /// <summary>

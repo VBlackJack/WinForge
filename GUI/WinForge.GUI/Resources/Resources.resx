@@ -3466,10 +3466,6 @@ This action cannot be undone.</value>
     <value>Windows Feature detection requires PowerShell</value>
     <comment>Feature check not supported message</comment>
   </data>
-  <data name="Detection_StoreAppCheckNotSupported" xml:space="preserve">
-    <value>Store App detection requires PowerShell</value>
-    <comment>Store app check not supported message</comment>
-  </data>
   <!-- UX Improvements - Deployment Result Banner -->
   <data name="Deployment_Result_Success" xml:space="preserve">
     <value>Deployment completed successfully</value>
@@ -3640,7 +3636,7 @@ This action cannot be undone.</value>
     <comment>EditableApplicationModel Description length validation</comment>
   </data>
   <data name="Validation_EditApp_Priority_Range" xml:space="preserve">
-    <value>Priority must be between 1 and 100</value>
+    <value>Priority must be between {1} and {2}</value>
     <comment>EditableApplicationModel Priority range validation</comment>
   </data>
   <data name="Validation_EditApp_Homepage_InvalidUrl" xml:space="preserve">
@@ -3661,7 +3657,7 @@ This action cannot be undone.</value>
     <comment>ApplicationSourcesModel Chocolatey length validation</comment>
   </data>
   <data name="Validation_Sources_Store_Pattern" xml:space="preserve">
-    <value>Store ID must be 12 alphanumeric characters</value>
+    <value>Store ID must be 12 alphanumeric characters, optionally prefixed with XP</value>
     <comment>ApplicationSourcesModel Store ID pattern validation</comment>
   </data>
   <data name="Validation_Sources_DirectUrl_InvalidUrl" xml:space="preserve">
@@ -4370,6 +4366,9 @@ This action cannot be undone.</value>
   <data name="UninstallResult_Succeeded" xml:space="preserve">
     <value>Successfully uninstalled {0}</value>
   </data>
+  <data name="UninstallResult_ChocolateyStillListed" xml:space="preserve">
+    <value>{0} was uninstalled. Chocolatey still lists the package {1}. To remove it, run: choco uninstall {1}</value>
+  </data>
   <data name="UninstallResult_NoSources" xml:space="preserve">
     <value>No uninstall sources available for this application</value>
   </data>
@@ -4408,5 +4407,9 @@ This action cannot be undone.</value>
   </data>
   <data name="Preflight_UpdateUnavailable" xml:space="preserve">
     <value>Cannot be updated by WinForge</value>
+  </data>
+  <data name="Profile_App_NotInCatalog" xml:space="preserve">
+    <value>No longer in the catalogue</value>
+    <comment>Profile entry whose application left the catalogue</comment>
   </data>
 </root>

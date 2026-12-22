@@ -35,6 +35,27 @@ public interface IDetectionProbe
 }
 
 /// <summary>
+/// One AppX package of the current user.
+/// </summary>
+public sealed record AppxPackageEntry(
+    string Name,
+    string? Version,
+    string? Publisher = null,
+    string? InstallLocation = null);
+
+/// <summary>
+/// Supplies the AppX packages that StoreApp rules are evaluated against.
+/// </summary>
+public interface IAppxPackageProvider
+{
+    /// <summary>Returns the packages, from cache when the last read is recent.</summary>
+    Task<IReadOnlyList<AppxPackageEntry>> GetPackagesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Forces the next call to read the packages again.</summary>
+    void Invalidate();
+}
+
+/// <summary>
 /// Result category returned by a detection probe.
 /// </summary>
 public enum DetectionOutcome
