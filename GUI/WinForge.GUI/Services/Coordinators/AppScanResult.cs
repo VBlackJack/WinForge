@@ -27,4 +27,11 @@ public sealed record AppScanResult(
     int Total,
     int InstalledCount,
     int UpdatesAvailableCount,
-    bool WasCancelled);
+    bool WasCancelled)
+{
+    /// <summary>The update check gave no answer: no application is proven up to date.</summary>
+    public bool UpdateCheckFailed { get; init; }
+
+    /// <summary>The applications whose update check gave no answer; null means all of them.</summary>
+    public IReadOnlyCollection<string>? UncheckedIds { get; init; }
+}

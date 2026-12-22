@@ -52,6 +52,7 @@ public class ReviewSafetyTests
         Assert.True(result.Success);
         Assert.Equal([Cleanup], fixture.ChocolateyCalls);
         Assert.DoesNotContain("choco uninstall", result.Message, StringComparison.Ordinal);
+        Assert.Null(result.Notice);
     }
 
     [Theory]
@@ -101,6 +102,7 @@ public class ReviewSafetyTests
         Assert.Equal(
             string.Format(System.Globalization.CultureInfo.CurrentCulture, Loc.UninstallResult_ChocolateyStillListed, "Acme", "acme"),
             result.Message);
+        Assert.Equal(result.Message, result.Notice);
     }
 
     [Fact]

@@ -21,6 +21,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
+using WinForge.GUI.Services.Coordinators;
 
 namespace WinForge.GUI.ViewModels;
 
@@ -281,16 +282,12 @@ public partial class AppsViewModel
         // Filter by installation status
         return SelectedStatusFilter switch
         {
-            StatusFilterOption.Installed =>
-                app.Status == ApplicationStatus.Installed ||
-                app.Status == ApplicationStatus.AlreadyInstalled,
-            StatusFilterOption.NotInstalled =>
-                app.Status != ApplicationStatus.Installed &&
-                app.Status != ApplicationStatus.AlreadyInstalled,
+            StatusFilterOption.Installed => InstalledState.IsInstalled(app.Status),
+            StatusFilterOption.NotInstalled => !InstalledState.IsInstalled(app.Status),
             StatusFilterOption.Selected => app.IsSelected,
             StatusFilterOption.Favorites => app.IsFavorite,
-            StatusFilterOption.HasUpdates =>
-                app.Status == ApplicationStatus.UpdateAvailable,
+            StatusFilterOption.HasUpdates => InstalledState.IsUpdatable(app),
+            StatusFilterOption.Failed => app.Status == ApplicationStatus.Failed,
             _ => true // All
         };
     }

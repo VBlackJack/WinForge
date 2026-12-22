@@ -80,7 +80,10 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
             return new AppUpdateScanResult(
                 apps.Count,
                 itemResults.Count(result => result.HasUpdate),
-                cancellationToken.IsCancellationRequested);
+                cancellationToken.IsCancellationRequested)
+            {
+                FailedCount = itemResults.Count(result => result.CheckFailed)
+            };
         }
         catch (OperationCanceledException)
         {
@@ -217,6 +220,7 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        bool hadUpdate = app.Status == ApplicationStatus.UpdateAvailable;
         app.StatusMessage = Resources.Resources.Common_Loading;
         UpdateCheckResult result = await _powerShellBridge.CheckApplicationUpdateAsync(app).ConfigureAwait(false);
 
@@ -227,6 +231,16 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
             app.AvailableVersion = result.AvailableVersion;
             app.StatusMessage = Resources.Resources.Status_UpdateAvailable;
             return new AppUpdateScanItemResult(HasUpdate: true);
+        }
+
+        // No answer (an error, or no version for an application known to be outdated)
+        // proves nothing: what was known stays.
+        if (result.ErrorMessage is not null || (hadUpdate && string.IsNullOrEmpty(result.CurrentVersion)))
+        {
+            app.StatusMessage = hadUpdate
+                ? Resources.Resources.Status_UpdateAvailable
+                : Resources.Resources.Status_Installed;
+            return new AppUpdateScanItemResult(HasUpdate: hadUpdate) { CheckFailed = true };
         }
 
         app.Status = ApplicationStatus.Installed;
@@ -340,7 +354,10 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         }
     }
 
-    private sealed record AppUpdateScanItemResult(bool HasUpdate);
+    private sealed record AppUpdateScanItemResult(bool HasUpdate)
+    {
+        public bool CheckFailed { get; init; }
+    }
 
     private enum AppUpdateItemStatus
     {

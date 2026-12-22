@@ -220,12 +220,14 @@ public partial class AppsViewModel
 
         UpdateImportedState(target);
 
-        StatusMessage = string.Format(
+        string summary = string.Format(
             CultureInfo.CurrentCulture,
             GetImportStatusMessage(target),
             matchedApps.Count,
             missingCount,
             CountCurrentState(target));
+        StatusMessage = summary;
+        _toastService?.Show(summary, missingCount > 0 ? ToastLevel.Warning : ToastLevel.Success);
     }
 
     private static HashSet<string> NormalizeImportedIds(IEnumerable<string>? importedIds)

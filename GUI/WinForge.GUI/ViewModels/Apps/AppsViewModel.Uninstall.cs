@@ -14,10 +14,13 @@
  * limitations under the License.
  */
 
+using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services;
 using WinForge.GUI.Services.Coordinators;
+using WinForge.GUI.Services.Resume;
 
 namespace WinForge.GUI.ViewModels;
 
@@ -26,22 +29,34 @@ public partial class AppsViewModel
     /// <summary>
     /// Uninstalls a single application.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunOnOneApplication))]
     private async Task UninstallAppAsync(ApplicationModel? app)
     {
-        if (app == null) return;
+        if (app == null || IsBusy || RefuseWhileScanning()) return;
 
         bool confirmed = await ConfirmUninstallAsync([app]);
-        if (!confirmed)
+        if (!confirmed || IsBusy || RefuseWhileScanning())
         {
             return;
         }
 
+        SingleOperation = RunningOperation.Uninstall;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        bool hadUpdate = InstalledState.IsUpdatable(app);
+        bool wasPresent = InstalledState.IsStillInstalled(app);
+        bool cancelled = false;
+        AppUninstallResult? result = null;
         try
         {
-            AppUninstallResult result = await _uninstallCoordinator.UninstallAsync([app]);
+            result = await _uninstallCoordinator.UninstallAsync([app]);
             InstalledCount = Math.Max(0, InstalledCount - result.UninstalledCount);
+            ForgetRemovedUpdates(hadUpdate && IsUpdateGone(app) ? 1 : 0);
             RefreshSelectionActionState();
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+            throw;
         }
         catch (Exception ex)
         {
@@ -54,12 +69,24 @@ public partial class AppsViewModel
                 app.Name,
                 ex.Message);
         }
+        finally
+        {
+            KeepFailedRemovalsInstalled(wasPresent ? [app] : []);
+            RecordUninstall([app], result, cancelled, startTimestamp);
+            SingleOperation = RunningOperation.None;
+        }
+
+        // One application has no summary: a dialog keeps the command readable.
+        if (result?.Notices is { Count: > 0 } notices)
+        {
+            await _dialogService.ShowInfoAsync(app.Name, string.Join(Environment.NewLine, notices));
+        }
     }
 
     /// <summary>
     /// Whether the UninstallSelected command can execute.
     /// </summary>
-    private bool CanUninstallSelected => SelectedCount > 0 && !IsUninstalling && !IsInstalling;
+    private bool CanUninstallSelected => SelectedCount > 0 && !IsBusy;
 
     /// <summary>
     /// Uninstalls all selected applications.
@@ -69,24 +96,29 @@ public partial class AppsViewModel
     private async Task UninstallSelectedAsync()
     {
         List<ApplicationModel> selectedApps = _allApplications
-            .Where(a => a.IsSelected &&
-                (a.Status == ApplicationStatus.Installed ||
-                 a.Status == ApplicationStatus.AlreadyInstalled))
+            .Where(a => a.IsSelected && InstalledState.IsStillInstalled(a))
             .ToList();
 
-        if (selectedApps.Count == 0) return;
+        if (selectedApps.Count == 0 || RefuseWhileScanning()) return;
 
         bool confirmed = await ConfirmUninstallAsync(selectedApps);
-        if (!confirmed)
+        if (!confirmed || IsBusy || RefuseWhileScanning())
         {
             return;
         }
 
         _lastOperationType = "uninstall";
+        await RunUninstallBatchAsync(selectedApps, CancellationToken.None);
+    }
+
+    private async Task RunUninstallBatchAsync(
+        List<ApplicationModel> selectedApps,
+        CancellationToken externalCancellation)
+    {
         IsUninstalling = true;
         IsPaused = false;
         _pauseGate.Resume();
-        _batchCancellationTokenSource = new CancellationTokenSource();
+        _batchCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(externalCancellation);
 
         ResetBatchProgress(selectedApps.Count);
         SuccessCount = 0;
@@ -96,15 +128,23 @@ public partial class AppsViewModel
 
         _progressEstimator.Start(selectedApps.Count);
 
+        long startTimestamp = Stopwatch.GetTimestamp();
+        List<ApplicationModel> appsWithUpdates = selectedApps
+            .Where(InstalledState.IsUpdatable)
+            .ToList();
+        List<ApplicationModel> presentApps = selectedApps.Where(InstalledState.IsStillInstalled).ToList();
+        bool cancelled = false;
+        AppUninstallResult? result = null;
         try
         {
-            AppUninstallResult result = await _uninstallCoordinator.UninstallAsync(
+            result = await _uninstallCoordinator.UninstallAsync(
                 selectedApps,
                 new Progress<AppOperationProgress>(ApplyUninstallProgress),
                 _batchCancellationTokenSource.Token);
 
             CompleteUninstallProgress(new AppOperationProgress(result.Total, result.Total, Current: null));
             InstalledCount = Math.Max(0, InstalledCount - result.UninstalledCount);
+            ForgetRemovedUpdates(appsWithUpdates.Count(IsUpdateGone));
             SuccessCount = result.UninstalledCount;
             FailedCount = result.FailedCount;
             SkippedCount = result.SkippedCount;
@@ -126,8 +166,20 @@ public partial class AppsViewModel
                 LastDeploymentResult = DeploymentResult.Failed;
             }
 
+            SetBatchFailures(selectedApps, retried => RunUninstallBatchAsync(retried, CancellationToken.None));
             IsSummaryDialogOpen = true;
+            if (result.Notices is { Count: > 0 } notices)
+            {
+                BatchNotice = string.Join(Environment.NewLine, notices);
+                _toastService?.ShowWarning(BatchNotice);
+            }
+
             _lastOperationType = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+            throw;
         }
         finally
         {
@@ -135,8 +187,47 @@ public partial class AppsViewModel
             IsPaused = false;
             _batchCancellationTokenSource?.Dispose();
             _batchCancellationTokenSource = null;
+            KeepFailedRemovalsInstalled(presentApps);
+            RecordUninstall(selectedApps, result, cancelled, startTimestamp);
             RefreshSelectionActionState();
+            ApplyFilter();
         }
+    }
+
+    private static void KeepFailedRemovalsInstalled(IEnumerable<ApplicationModel> presentApps)
+    {
+        foreach (ApplicationModel app in presentApps.Where(app => app.Status == ApplicationStatus.Failed))
+        {
+            app.IsPresentAfterFailedUninstall = true;
+        }
+    }
+
+    private static bool IsUpdateGone(ApplicationModel app) =>
+        !InstalledState.IsInstalled(app.Status) && !InstalledState.IsUpdatable(app);
+
+    private void ForgetRemovedUpdates(int removedCount) =>
+        UpdatesAvailableCount = Math.Max(0, UpdatesAvailableCount - removedCount);
+
+    /// <summary>Writes the history entry of an uninstall, also when it ended on an error.</summary>
+    private void RecordUninstall(
+        IReadOnlyList<ApplicationModel> apps,
+        AppUninstallResult? result,
+        bool cancelled,
+        long startTimestamp)
+    {
+        int succeeded = result?.UninstalledCount ?? apps.Count(app => app.Status == ApplicationStatus.Uninstalled);
+        // Without a result and without a cancellation, what was not removed has failed.
+        int failed = result?.FailedCount ?? (cancelled
+            ? apps.Count(app => app.Status == ApplicationStatus.Failed)
+            : apps.Count - succeeded);
+        _deploymentStateService.RecordBatch(new BatchSummary(
+            BatchOperationKind.Uninstall,
+            apps.Count,
+            succeeded,
+            failed,
+            result?.SkippedCount ?? Math.Max(0, apps.Count - succeeded - failed),
+            result?.WasCancelled ?? cancelled,
+            Stopwatch.GetElapsedTime(startTimestamp)));
     }
 
     private void ApplyUninstallProgress(AppOperationProgress progress)

@@ -125,8 +125,8 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             if (result.Success)
             {
                 app.Status = ApplicationStatus.Uninstalled;
-                app.StatusMessage = Resources.Resources.Status_Uninstalled;
-                return AppUninstallItemResult.Uninstalled();
+                app.StatusMessage = result.Notice ?? Resources.Resources.Status_Uninstalled;
+                return AppUninstallItemResult.Uninstalled(result.Notice);
             }
 
             app.Status = ApplicationStatus.Failed;
@@ -181,7 +181,8 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             itemResults.Count(result => result.Status == AppUninstallItemStatus.Uninstalled),
             itemResults.Count(result => result.Status == AppUninstallItemStatus.Failed),
             itemResults.Count(result => result.Status == AppUninstallItemStatus.Skipped),
-            WasCancelled);
+            WasCancelled,
+            itemResults.Select(result => result.Notice).OfType<string>().ToList());
     }
 
     private static AppUninstallResult BuildResultFromCurrentState(
@@ -203,9 +204,9 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
         Skipped
     }
 
-    private sealed record AppUninstallItemResult(AppUninstallItemStatus Status)
+    private sealed record AppUninstallItemResult(AppUninstallItemStatus Status, string? Notice = null)
     {
-        public static AppUninstallItemResult Uninstalled() => new(AppUninstallItemStatus.Uninstalled);
+        public static AppUninstallItemResult Uninstalled(string? notice) => new(AppUninstallItemStatus.Uninstalled, notice);
         public static AppUninstallItemResult Failed() => new(AppUninstallItemStatus.Failed);
         public static AppUninstallItemResult Skipped() => new(AppUninstallItemStatus.Skipped);
     }

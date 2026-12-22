@@ -25,7 +25,7 @@ public partial class AppsViewModel
     [RelayCommand]
     private async Task ReviewDeploymentAsync()
     {
-        if (IsInstalling || IsUninstalling) { return; }
+        if (IsBusy) { return; }
         string? path = await _fileDialogService.ShowOpenAsync(new FileDialogOptions(
             PreflightText("History"), FileDialogFilters.JsonOnly,
             InitialDirectory: _pathService.GetUserDataPath("state")));
@@ -58,7 +58,6 @@ public partial class AppsViewModel
             IReadOnlyList<string> retry = checkpoint.GetRetryAppIds();
             if (retry.Count == 0 || !await _dialogService.ShowConfirmAsync(PreflightText("Retry"),
                 PreflightText("RetryExplanation") + Environment.NewLine + string.Join(Environment.NewLine, retry))) { return; }
-            IsInstalling = true;
             // Keep the original receipt. Recovery creates its own execution record.
             await ResumeBatchAsync(checkpoint with { Plan = retry, Completed = Array.Empty<BatchCompletedItem>() });
         }
@@ -67,6 +66,5 @@ public partial class AppsViewModel
             _logger.LogError("Deployment recovery failed; original receipt retained.", ex);
             ErrorMessage = ex.Message;
         }
-        finally { IsInstalling = false; }
     }
 }

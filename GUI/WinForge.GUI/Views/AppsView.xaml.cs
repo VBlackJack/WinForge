@@ -21,6 +21,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.Coordinators;
 using WinForge.GUI.ViewModels;
 
 namespace WinForge.GUI.Views;
@@ -160,7 +161,7 @@ public partial class AppsView : UserControl
             case Key.F:
                 viewModel.ToggleFavoriteCommand.Execute(app);
                 break;
-            case Key.Delete when app.Status is ApplicationStatus.Installed or ApplicationStatus.AlreadyInstalled:
+            case Key.Delete when InstalledState.IsInstalled(app.Status):
                 viewModel.UninstallAppCommand.Execute(app);
                 break;
             case Key.Enter when !app.ManualInstallOnly:

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+using System.Collections.Concurrent;
+using System.Text;
 using WinForge.GUI.Models;
 using WinForge.GUI.Resources;
 using WinForge.GUI.Services.Coordinators.Internal;
@@ -48,6 +50,17 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         _logger = _loggerFactory.CreateLogger<AppScanCoordinator>();
     }
 
+    private volatile bool _updateCheckFailed;
+
+    private volatile bool _batchCheckFailed;
+    private readonly ConcurrentDictionary<string, byte> _uncheckedIds = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <inheritdoc/>
+    public bool LastUpdateCheckFailed => _updateCheckFailed;
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string>? LastUncheckedIds => _batchCheckFailed ? null : _uncheckedIds.Keys.ToList();
+
     /// <inheritdoc/>
     public async Task<AppScanResult> ScanAsync(
         IReadOnlyCollection<ApplicationModel> applications,
@@ -62,6 +75,9 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         }
 
         List<ApplicationModel> apps = applications.ToList();
+        _updateCheckFailed = false;
+        _batchCheckFailed = false;
+        _uncheckedIds.Clear();
 
         try
         {
@@ -84,7 +100,11 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
                 progress,
                 cancellationToken).ConfigureAwait(false);
 
-            return BuildResult(apps.Count, itemResults, WasCancelled: false);
+            return BuildResult(apps.Count, itemResults, WasCancelled: false) with
+            {
+                UpdateCheckFailed = _updateCheckFailed,
+                UncheckedIds = LastUncheckedIds
+            };
         }
         catch (OperationCanceledException)
         {
@@ -109,7 +129,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             if (batchResults.TryGetValue(app.AppId, out BatchAppStatus? batchStatus))
             {
                 app.Status = batchStatus.Status;
-                if (IsInstalledStatus(batchStatus.Status))
+                if (InstalledState.IsInstalled(batchStatus.Status))
                 {
                     app.StatusMessage = Resources.Resources.Status_Installed;
                     if (!string.IsNullOrEmpty(batchStatus.Version))
@@ -139,7 +159,11 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             ? await CheckBatchUpdatesAsync(installedApps, cancellationToken).ConfigureAwait(false)
             : 0;
 
-        return new AppScanResult(apps.Count, installedCount, updatesCount, WasCancelled: false);
+        return new AppScanResult(apps.Count, installedCount, updatesCount, WasCancelled: false)
+        {
+            UpdateCheckFailed = _updateCheckFailed,
+            UncheckedIds = LastUncheckedIds
+        };
     }
 
     private async Task<int> CheckBatchUpdatesAsync(
@@ -149,6 +173,12 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         try
         {
             IReadOnlyList<UpdateInfo> batchUpdates = await _detectionService.GetAvailableUpdatesAsync().ConfigureAwait(false);
+            if (_detectionService is IUpdateCheckStatus { LastUpdateCheckFailed: true })
+            {
+                _updateCheckFailed = true;
+                _batchCheckFailed = true;
+            }
+
             if (batchUpdates.Count > 0)
             {
                 int matchedUpdates = ApplyBatchUpdates(installedApps, batchUpdates, cancellationToken);
@@ -159,6 +189,8 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _updateCheckFailed = true;
+            _batchCheckFailed = true;
             _logger.LogWarning($"Batch update detection failed, falling back to individual checks: {ex.Message}");
         }
 
@@ -224,10 +256,14 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         IReadOnlyList<UpdateInfo> batchUpdates,
         CancellationToken cancellationToken)
     {
-        Dictionary<string, UpdateInfo> updateLookup = batchUpdates.ToDictionary(
-            u => u.Id,
-            u => u,
-            StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, UpdateInfo> updateLookup = new Dictionary<string, UpdateInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (UpdateInfo update in batchUpdates)
+        {
+            if (!updateLookup.TryAdd(update.Id, update))
+            {
+                _logger.LogWarning($"Duplicate update id ignored: {update.Id}");
+            }
+        }
         int matchedUpdates = 0;
 
         foreach (ApplicationModel app in installedApps)
@@ -295,6 +331,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         cancellationToken.ThrowIfCancellationRequested();
 
         UpdateCheckResult updateResult = await _powerShellBridge.CheckApplicationUpdateAsync(app).ConfigureAwait(false);
+        NoteCheckFailure(app, updateResult);
         if (updateResult.HasUpdate)
         {
             app.Status = ApplicationStatus.UpdateAvailable;
@@ -315,11 +352,12 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         cancellationToken.ThrowIfCancellationRequested();
 
         ApplicationStatus status = await _powerShellBridge.GetApplicationStatusAsync(app.AppId).ConfigureAwait(false);
-        if (IsInstalledStatus(status))
+        if (InstalledState.IsInstalled(status))
         {
             app.Status = status;
 
             UpdateCheckResult updateResult = await _powerShellBridge.CheckApplicationUpdateAsync(app).ConfigureAwait(false);
+            NoteCheckFailure(app, updateResult);
             if (updateResult.HasUpdate)
             {
                 app.Status = ApplicationStatus.UpdateAvailable;
@@ -363,15 +401,18 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
     {
         return new AppScanResult(
             apps.Count,
-            apps.Count(app => IsInstalledStatus(app.Status) || app.Status == ApplicationStatus.UpdateAvailable),
+            apps.Count(app => InstalledState.IsInstalled(app.Status) || app.Status == ApplicationStatus.UpdateAvailable),
             apps.Count(app => app.Status == ApplicationStatus.UpdateAvailable),
             WasCancelled);
     }
 
-    private static bool IsInstalledStatus(ApplicationStatus status)
+    private void NoteCheckFailure(ApplicationModel app, UpdateCheckResult result)
     {
-        return status == ApplicationStatus.Installed ||
-               status == ApplicationStatus.AlreadyInstalled;
+        if (result.ErrorMessage is not null)
+        {
+            _updateCheckFailed = true;
+            _uncheckedIds.TryAdd(app.AppId, 0);
+        }
     }
 
     private sealed record AppScanItemResult(bool IsInstalled, bool HasUpdate);

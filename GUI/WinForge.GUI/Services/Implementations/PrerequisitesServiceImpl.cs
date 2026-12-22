@@ -232,10 +232,10 @@ $result | ConvertTo-Json -Compress
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string prerequisitesModule = _pathService.GetPathForPowerShell("Modules", "Prerequisites.psm1");
-        string corePath = _pathService.GetPathForPowerShell("Core", "Core.psm1");
-        string localizationPath = _pathService.GetPathForPowerShell("Core", "Localization.psm1");
-        string moduleLoaderPath = _pathService.GetPathForPowerShell("Core", "ModuleLoader.psm1");
+        string prerequisitesModule = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "Prerequisites.psm1"));
+        string corePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "Core.psm1"));
+        string localizationPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "Localization.psm1"));
+        string moduleLoaderPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "ModuleLoader.psm1"));
         string powerShellLocale = ResolvePowerShellLocaleCode(GetConfiguredLanguageCode());
 
         progressCallback?.Invoke(Loc.Prerequisites_Starting);

@@ -38,10 +38,9 @@ public sealed class ScheduledDeploymentService : IScheduledDeploymentService
 
     public async Task<ScheduledDeploymentAvailability> GetAvailabilityAsync(CancellationToken cancellationToken = default)
     {
-        string result = await _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        string result = await RunAsync($@"
 @{{
-    TaskSchedulerAvailable = Test-ScheduledTasksAvailable
+    TaskSchedulerAvailable = Test-ScheduledTasksAvailable 6>$null
     IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }} | ConvertTo-Json -Compress
 ", cancellationToken);
@@ -57,9 +56,8 @@ public sealed class ScheduledDeploymentService : IScheduledDeploymentService
 
     public async Task<IReadOnlyList<ScheduledDeploymentModel>> GetScheduledDeploymentsAsync(CancellationToken cancellationToken = default)
     {
-        string result = await _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
-Get-ScheduledDeployment | ForEach-Object {{
+        string result = await RunAsync($@"
+Get-ScheduledDeployment 6>$null | ForEach-Object {{
     @{{
         Id = $_.Id
         ProfileName = $_.ProfileName
@@ -70,6 +68,8 @@ Get-ScheduledDeployment | ForEach-Object {{
         CreatedAt = $_.CreatedAt.ToString('o')
         LastRunTime = if ($_.LastRunTime -and $_.LastRunTime -ne [datetime]::MinValue) {{ $_.LastRunTime.ToString('o') }} else {{ $null }}
         LastRunResult = $_.LastRunResult
+        NeedsRecreation = [bool]$_.NeedsRecreation
+        DaysOfWeek = @($_.Options.DaysOfWeek | Where-Object {{ $_ }})
     }}
 }} | ConvertTo-Json -Compress
 ", cancellationToken);
@@ -93,15 +93,19 @@ Get-ScheduledDeployment | ForEach-Object {{
         ScheduledTriggerType triggerType,
         CancellationToken cancellationToken = default)
     {
-        string escapedProfile = EscapePowerShellSingleQuotedString(profileName);
-        string triggerTypeText = EscapePowerShellSingleQuotedString(triggerType.ToString());
-        string scheduledTimeText = EscapePowerShellSingleQuotedString(scheduledTime.ToString("o"));
-        string userProfiles = EscapePowerShellSingleQuotedString(_pathService.UserProfilesDirectory);
-        string defaults = EscapePowerShellSingleQuotedString(_pathService.DefaultProfilesDirectory);
+        string escapedProfile = PowerShellValidation.EscapeSingleQuoted(profileName);
+        string triggerTypeText = PowerShellValidation.EscapeSingleQuoted(triggerType.ToString());
+        string scheduledTimeText = PowerShellValidation.EscapeSingleQuoted(scheduledTime.ToString("o"));
+        string userProfiles = PowerShellValidation.EscapeSingleQuoted(_pathService.UserProfilesDirectory);
+        string defaults = PowerShellValidation.EscapeSingleQuoted(_pathService.DefaultProfilesDirectory);
 
-        string result = await _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
-$deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDirectories @('{userProfiles}', '{defaults}') -ScheduledTime ([datetime]'{scheduledTimeText}') -TriggerType '{triggerTypeText}'
+        // Without a day the engine takes Monday
+        string daysArgument = triggerType == ScheduledTriggerType.Weekly
+            ? $" -DaysOfWeek '{scheduledTime.DayOfWeek}'"
+            : string.Empty;
+
+        string result = await RunAsync($@"
+$deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDirectories @('{userProfiles}', '{defaults}') -ScheduledTime ([datetime]'{scheduledTimeText}') -TriggerType '{triggerTypeText}'{daysArgument} 6>$null
 @{{
     Success = $true
     Id = $deployment.Id
@@ -123,31 +127,62 @@ $deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDi
 
     public Task RemoveScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
     {
-        string escapedId = EscapePowerShellSingleQuotedString(id);
-        return _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        string escapedId = PowerShellValidation.EscapeSingleQuoted(id);
+        return RunAsync($@"
 Remove-ScheduledDeployment -Id '{escapedId}' -Force
 ", cancellationToken);
     }
 
     public Task StartScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
     {
-        string escapedId = EscapePowerShellSingleQuotedString(id);
-        return _powerShellBridge.ExecuteCommandAsync($@"
-{GetModuleImportScript()}
+        string escapedId = PowerShellValidation.EscapeSingleQuoted(id);
+        return RunAsync($@"
 Start-ScheduledDeployment -Id '{escapedId}'
 ", cancellationToken);
     }
 
-    private string GetModuleImportScript()
+    /// <summary>
+    /// Runs engine commands and returns their JSON answer, without any progress text.
+    /// A refusal of the engine comes back as an exception that carries its message.
+    /// </summary>
+    private async Task<string> RunAsync(string body, CancellationToken cancellationToken)
     {
-        string repoRoot = EscapePowerShellSingleQuotedString(_powerShellBridge.RepositoryRoot);
-        return $"Import-Module (Join-Path '{repoRoot}' 'Modules\\ScheduledDeployment.psm1') -Force -ErrorAction Stop";
+        // Left to itself, PowerShell reports an error as serialized XML on the error stream.
+        string output = await _powerShellBridge.ExecuteCommandAsync($@"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {{
+    {GetModuleImportScript()}
+{body}
+}} catch {{
+    if ({PowerShellExecutionPolicy.BlockedCondition}) {{ throw }}
+    @{{ Success = $false; Error = $_.Exception.Message }} | ConvertTo-Json -Compress
+}}
+", cancellationToken) ?? string.Empty;
+
+        string answer = output.Split('\n', StringSplitOptions.TrimEntries)
+            .LastOrDefault(line => line.StartsWith('{') || line.StartsWith('[')) ?? string.Empty;
+        ThrowIfRefused(answer);
+        return answer;
     }
 
-    private static string EscapePowerShellSingleQuotedString(string value)
+    private static void ThrowIfRefused(string answer)
     {
-        return value.Replace("'", "''", StringComparison.Ordinal);
+        if (!answer.StartsWith('{'))
+        {
+            return;
+        }
+
+        using JsonDocument document = JsonDocument.Parse(answer);
+        if (document.RootElement.TryGetProperty("Error", out JsonElement error))
+        {
+            throw new InvalidOperationException(error.GetString());
+        }
+    }
+
+    private string GetModuleImportScript()
+    {
+        string repoRoot = PowerShellValidation.EscapeSingleQuoted(_powerShellBridge.RepositoryRoot);
+        return $"Import-Module (Join-Path '{repoRoot}' 'Modules\\ScheduledDeployment.psm1') -Force -ErrorAction Stop 6>$null";
     }
 
     private static List<ScheduledDeploymentJson>? DeserializeSingleDeployment(string json)
@@ -188,8 +223,21 @@ Start-ScheduledDeployment -Id '{escapedId}'
             CreatedBy = json.CreatedBy ?? string.Empty,
             CreatedAt = DateTime.TryParse(json.CreatedAt, out DateTime createdAt) ? createdAt : DateTime.Now,
             LastRunTime = DateTime.TryParse(json.LastRunTime, out DateTime lastRunTime) ? lastRunTime : null,
-            LastRunResult = json.LastRunResult
+            LastRunResult = json.LastRunResult,
+            NeedsRecreation = json.NeedsRecreation,
+            DaysOfWeek = triggerType == ScheduledTriggerType.Weekly ? ParseDays(json.DaysOfWeek) : []
         };
+    }
+
+    // A schedule saved without a day was registered for Monday by the engine
+    private static DayOfWeek[] ParseDays(IReadOnlyList<string>? names)
+    {
+        DayOfWeek[] days = (names ?? [])
+            .Select(name => Enum.TryParse(name, ignoreCase: true, out DayOfWeek day) ? day : (DayOfWeek?)null)
+            .OfType<DayOfWeek>()
+            .ToArray();
+
+        return days.Length > 0 ? days : [DayOfWeek.Monday];
     }
 
     private sealed class ScheduledDeploymentJson
@@ -203,5 +251,7 @@ Start-ScheduledDeployment -Id '{escapedId}'
         public string? CreatedAt { get; set; }
         public string? LastRunTime { get; set; }
         public string? LastRunResult { get; set; }
+        public bool NeedsRecreation { get; set; }
+        public List<string>? DaysOfWeek { get; set; }
     }
 }

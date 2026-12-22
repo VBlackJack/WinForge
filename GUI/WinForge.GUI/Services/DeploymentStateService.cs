@@ -15,8 +15,12 @@
  */
 
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.PowerShell;
+using WinForge.GUI.Services.Resume;
 
 namespace WinForge.GUI.Services;
 
@@ -106,6 +110,16 @@ public interface IDeploymentStateService : IDisposable
     void StartDeployment(IEnumerable<ApplicationModel> apps);
 
     /// <summary>
+    /// Starts a deployment session unless one is running. Null means refused: run nothing.
+    /// Disposing the handle ends that session and no other; a second dispose does nothing.
+    /// </summary>
+    IDisposable? TryStartDeployment(IEnumerable<ApplicationModel> apps)
+    {
+        StartDeployment(apps);
+        return new DeploymentHandle(EndDeployment);
+    }
+
+    /// <summary>
     /// Updates the current deployment progress.
     /// </summary>
     void UpdateProgress(string? currentAppName, int completed, int total, string? statusMessage);
@@ -124,6 +138,22 @@ public interface IDeploymentStateService : IDisposable
     /// Ends the deployment session.
     /// </summary>
     void EndDeployment();
+
+    /// <summary>
+    /// Records that the running batch is being cancelled, without raising CancelRequested.
+    /// </summary>
+    void NotifyCancelled() { }
+
+    /// <summary>
+    /// Writes the history entry of a batch that is not tracked by StartDeployment and
+    /// EndDeployment. Tracked batches are written by EndDeployment.
+    /// </summary>
+    void RecordBatch(BatchSummary summary) { }
+
+    /// <summary>
+    /// Applications of the last session that were installed before it started.
+    /// </summary>
+    IReadOnlySet<ApplicationModel> InstalledBefore => new HashSet<ApplicationModel>();
 
     /// <summary>
     /// Clears application logs and resets state after successful deployment.
@@ -148,6 +178,21 @@ public interface IDeploymentStateService : IDisposable
 }
 
 /// <summary>
+/// Ends one deployment session, once.
+/// </summary>
+internal sealed class DeploymentHandle : IDisposable
+{
+    private Action? _end;
+
+    public DeploymentHandle(Action end)
+    {
+        _end = end;
+    }
+
+    public void Dispose() => Interlocked.Exchange(ref _end, null)?.Invoke();
+}
+
+/// <summary>
 /// Implementation of the deployment state service.
 /// </summary>
 public partial class DeploymentStateService : ObservableObject, IDeploymentStateService
@@ -163,12 +208,27 @@ public partial class DeploymentStateService : ObservableObject, IDeploymentState
     private double _progressPercentage;
     private string? _elapsedTime;
     private string? _estimatedTimeRemaining;
+    private BatchOperationKind _operation;
+    private long _startTimestamp;
+    private readonly HashSet<ApplicationModel> _installedBefore = [];
+    private int _session;
+
+    // The session opened by StartDeployment: the only one EndDeployment() may end
+    private IDisposable? _ownSession;
+    private readonly IDeploymentHistoryService? _historyService;
+    private readonly ILoggingService _logger;
 
     /// <summary>
     /// Initializes a new instance with thread-safe collection support.
     /// </summary>
-    public DeploymentStateService()
+    /// <param name="historyService">Where finished batches are written. None: no history.</param>
+    public DeploymentStateService(
+        IDeploymentHistoryService? historyService = null,
+        ILoggerFactory? loggerFactory = null)
     {
+        _historyService = historyService;
+        _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<DeploymentStateService>();
+
         // Enable cross-thread access to the ObservableCollection
         System.Windows.Data.BindingOperations.EnableCollectionSynchronization(Applications, _applicationsLock);
     }
@@ -240,10 +300,31 @@ public partial class DeploymentStateService : ObservableObject, IDeploymentState
     public event EventHandler? ResumeRequested;
     public event EventHandler? CancelRequested;
 
+    public IReadOnlySet<ApplicationModel> InstalledBefore => _installedBefore;
+
+    /// <summary>
+    /// Starts a session that <see cref="EndDeployment"/> ends. Refused while one is running.
+    /// </summary>
     public void StartDeployment(IEnumerable<ApplicationModel> apps)
     {
+        IDisposable? session = TryStartDeployment(apps);
+        if (session is not null)
+        {
+            _ownSession = session;
+        }
+    }
+
+    public IDisposable? TryStartDeployment(IEnumerable<ApplicationModel> apps)
+    {
+        int session;
         lock (_applicationsLock)
         {
+            if (IsDeploying)
+            {
+                _logger.LogWarning("A deployment is running: the second start is refused and will not be monitored.");
+                return null;
+            }
+
             // Clear logs from previous deployment to free memory
             foreach (ApplicationModel existingApp in Applications)
             {
@@ -257,6 +338,17 @@ public partial class DeploymentStateService : ObservableObject, IDeploymentState
                 app.LogOutput = string.Empty;
                 Applications.Add(app);
             }
+
+            _installedBefore.Clear();
+            _installedBefore.UnionWith(Applications.Where(app => app.Status == ApplicationStatus.Installed));
+
+            _operation = Applications.Count > 0
+                && Applications.All(app => app.Status == ApplicationStatus.UpdateAvailable)
+                    ? BatchOperationKind.Update
+                    : BatchOperationKind.Install;
+            _startTimestamp = Stopwatch.GetTimestamp();
+            session = ++_session;
+            _ownSession = null;
 
             // Thread-safety: Update all state properties inside the lock
             // to prevent race conditions with UI thread reading inconsistent state
@@ -272,7 +364,18 @@ public partial class DeploymentStateService : ObservableObject, IDeploymentState
             EstimatedTimeRemaining = null;
         }
 
-        RaiseStateChanged();
+        try
+        {
+            RaiseStateChanged();
+        }
+        catch
+        {
+            // The caller gets no handle: nothing may stay running
+            IsDeploying = false;
+            throw;
+        }
+
+        return new DeploymentHandle(() => End(session));
     }
 
     public void UpdateProgress(string? currentAppName, int completed, int total, string? statusMessage)
@@ -304,15 +407,90 @@ public partial class DeploymentStateService : ObservableObject, IDeploymentState
         RaiseStateChanged();
     }
 
-    public void EndDeployment()
+    public void EndDeployment() => _ownSession?.Dispose();
+
+    private void End(int session)
     {
+        BatchSummary summary;
+        lock (_applicationsLock)
+        {
+            // An old handle must not end the session that followed
+            if (session != _session || !IsDeploying)
+            {
+                return;
+            }
+
+            summary = BatchSummary.FromApplications(
+                _operation,
+                Applications,
+                IsCancelled,
+                Stopwatch.GetElapsedTime(_startTimestamp),
+                _installedBefore);
+        }
+
         IsDeploying = false;
         IsPaused = false;
-        StatusMessage = Resources.Resources.Progress_Complete;
+        StatusMessage = DescribeResult(summary);
         CurrentAppName = null;
 
         RaiseStateChanged();
+        RecordBatch(summary);
     }
+
+    public void NotifyCancelled()
+    {
+        IsCancelled = true;
+    }
+
+    public void RecordBatch(BatchSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        if (_historyService is null || summary.Total == 0)
+        {
+            return;
+        }
+
+        _ = WriteHistoryAsync(new DeploymentHistoryEntry
+        {
+            ProfileName = summary.Operation switch
+            {
+                BatchOperationKind.Update => Resources.Resources.History_Operation_Update,
+                BatchOperationKind.Uninstall => Resources.Resources.History_Operation_Uninstall,
+                _ => Resources.Resources.History_Operation_Install
+            },
+            Result = summary.Result,
+            TotalApps = summary.Total,
+            SuccessfulApps = summary.Succeeded,
+            FailedApps = summary.Failed,
+            SkippedApps = summary.Skipped,
+            DurationSeconds = Math.Clamp(
+                summary.Duration.TotalSeconds, 0, DeploymentHistoryEntry.MaxDeploymentDurationSeconds)
+        });
+    }
+
+    /// <summary>
+    /// A history that cannot be written must neither block nor fail the batch.
+    /// </summary>
+    private async Task WriteHistoryAsync(DeploymentHistoryEntry entry)
+    {
+        try
+        {
+            await _historyService!.AddEntryAsync(entry);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("Failed to write the deployment history", ex);
+        }
+    }
+
+    private static string DescribeResult(BatchSummary summary) => summary.Result switch
+    {
+        DeploymentResult.Cancelled => Resources.Resources.Progress_Cancelled,
+        DeploymentResult.Failed => Resources.Resources.Deployment_Result_Failed,
+        DeploymentResult.PartialSuccess => string.Format(
+            CultureInfo.CurrentCulture, Resources.Resources.Deployment_Result_Partial, summary.Failed),
+        _ => Resources.Resources.Progress_Complete
+    };
 
     public void ClearApplicationLogs()
     {

@@ -27,13 +27,21 @@ public sealed class UpdateScanStateService : IUpdateScanStateService
     public event EventHandler<UpdateScanCompletedEventArgs>? UpdateScanCompleted;
 
     /// <inheritdoc/>
+    public event EventHandler? UpdateScanStarted;
+
+    /// <inheritdoc/>
+    public void PublishUpdateScanStarted() => UpdateScanStarted?.Invoke(this, EventArgs.Empty);
+
+    /// <inheritdoc/>
+    public UpdateScanCompletedEventArgs? LastScan { get; private set; }
+
+    /// <inheritdoc/>
     public void PublishUpdateScanCompleted(
         IReadOnlyCollection<ApplicationModel> applications,
         int updatesAvailableCount)
     {
         ArgumentNullException.ThrowIfNull(applications);
-        UpdateScanCompleted?.Invoke(
-            this,
-            new UpdateScanCompletedEventArgs(applications, updatesAvailableCount));
+        LastScan = new UpdateScanCompletedEventArgs(applications, updatesAvailableCount);
+        UpdateScanCompleted?.Invoke(this, LastScan);
     }
 }

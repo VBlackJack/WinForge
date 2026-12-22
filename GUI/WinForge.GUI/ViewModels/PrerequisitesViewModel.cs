@@ -15,7 +15,6 @@
  */
 
 using System;
-using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
@@ -33,6 +32,8 @@ public partial class PrerequisitesViewModel : ViewModelBase
     private readonly IDialogService _dialogService;
     private readonly IApplicationLifetimeService _applicationLifetimeService;
     private readonly IProcessLauncher _processLauncher;
+    private readonly ICloseGuard? _closeGuard;
+    private readonly OperationGate _operationGate;
 
     /// <summary>
     /// Prerequisites status.
@@ -71,12 +72,16 @@ public partial class PrerequisitesViewModel : ViewModelBase
         IPowerShellBridge powerShellBridge,
         IDialogService dialogService,
         IApplicationLifetimeService? applicationLifetimeService = null,
-        IProcessLauncher? processLauncher = null)
+        IProcessLauncher? processLauncher = null,
+        ICloseGuard? closeGuard = null,
+        OperationGate? operationGate = null)
     {
         _powerShellBridge = powerShellBridge;
         _dialogService = dialogService;
         _applicationLifetimeService = applicationLifetimeService ?? new ApplicationLifetimeService();
         _processLauncher = processLauncher ?? new ProcessLauncher();
+        _closeGuard = closeGuard;
+        _operationGate = operationGate ?? new OperationGate();
     }
 
     /// <inheritdoc/>
@@ -126,6 +131,15 @@ public partial class PrerequisitesViewModel : ViewModelBase
     [RelayCommand]
     private async Task InstallPrerequisitesAsync()
     {
+        if (!_operationGate.TryEnter(this))
+        {
+            // The page has no error banner: only a dialog reaches the user.
+            await _dialogService.ShowInfoAsync(
+                Resources.Resources.Prerequisites_Title,
+                Resources.Resources.Apps_Error_OperationRunning);
+            return;
+        }
+
         IsInstalling = true;
         ProgressMessage = Resources.Resources.Prerequisites_Starting;
         LogOutput = string.Empty;
@@ -149,6 +163,10 @@ public partial class PrerequisitesViewModel : ViewModelBase
                 // This happens because the current process doesn't have the updated PATH
                 LogOutput += Environment.NewLine + Resources.Resources.Prerequisites_RestartRequired + Environment.NewLine;
 
+                // The work is over: the question must not count as a running installation
+                IsInstalling = false;
+                _operationGate.Exit(this);
+
                 bool shouldRestart = await _dialogService.ShowConfirmAsync(
                     Resources.Resources.Prerequisites_Complete,
                     Resources.Resources.Prerequisites_RestartRequired,
@@ -169,6 +187,7 @@ public partial class PrerequisitesViewModel : ViewModelBase
         finally
         {
             IsInstalling = false;
+            _operationGate.Exit(this);
         }
     }
 
@@ -188,21 +207,7 @@ public partial class PrerequisitesViewModel : ViewModelBase
     {
         try
         {
-            string? exePath = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(exePath))
-            {
-                // Start new instance
-                ProcessStartInfo startInfo = new ProcessStartInfo
-                {
-                    FileName = exePath,
-                    UseShellExecute = true,
-                    Verb = "runas" // Run as admin
-                };
-                _processLauncher.Start(startInfo);
-
-                // Shutdown current instance
-                _applicationLifetimeService.RequestShutdown();
-            }
+            ApplicationRestart.TryRestart(_closeGuard, _processLauncher, _applicationLifetimeService);
         }
         catch (Exception ex)
         {

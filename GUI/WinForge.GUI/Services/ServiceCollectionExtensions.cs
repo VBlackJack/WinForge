@@ -107,6 +107,7 @@ public static class ServiceCollectionExtensions
         // Register ViewModels as transient (new instance per request)
         services.AddTransient<DashboardViewModel>();
         services.AddTransient<DeploymentViewModel>();
+        services.AddSingleton<OperationGate>();
         services.AddTransient<AppsViewModel>();
         services.AddTransient<AppCatalogViewModel>();
         services.AddTransient<LogsViewModel>();

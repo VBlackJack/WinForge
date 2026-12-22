@@ -66,8 +66,8 @@ public partial class AppsViewModel
                 GetLocalizedString("Apps_CancelBatch_Message", "Cancel the current operation? {0} of {1} items have completed."),
                 BatchProgressCurrent,
                 BatchProgressTotal),
-            Resources.Resources.Btn_CancelBatch,
-            Resources.Resources.Common_Cancel);
+            Resources.Resources.Dialog_StopOperation,
+            Resources.Resources.Dialog_ContinueOperation);
 
         if (confirmed)
         {
@@ -78,6 +78,8 @@ public partial class AppsViewModel
     private void RequestBatchCancellation()
     {
         StatusMessage = GetLocalizedString("Cancel_InProgress", "Cancelling operation...");
+        // The history must record a cancelled batch as cancelled.
+        _deploymentStateService.NotifyCancelled();
         _batchCancellationTokenSource?.Cancel();
         // Resume if paused to allow cancellation to propagate
         if (IsPaused)

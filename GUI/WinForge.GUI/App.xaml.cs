@@ -42,6 +42,7 @@ public partial class App : Application
     private const int AnimationMicroMs = 50;
 
     private static IRepositoryPathService? _bootstrapPathService;
+    private ISingleInstanceLock? _instanceLock;
     private static bool? _reducedMotionOverride;
     private static readonly UTF8Encoding StartupLogEncoding = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -97,6 +98,8 @@ public partial class App : Application
     {
         ServiceCollection services = new ServiceCollection();
         services.AddWinForgeServices();
+        services.AddSingleton<ICloseGuard, CloseGuard>();
+
         return services.BuildServiceProvider();
     }
 
@@ -107,6 +110,15 @@ public partial class App : Application
     /// </summary>
     protected override void OnStartup(StartupEventArgs e)
     {
+        _instanceLock = new SingleInstanceLock();
+        if (!SingleInstanceStartup.TryEnter(_instanceLock, e.Args))
+        {
+            Shutdown();
+            return;
+        }
+
+        _instanceLock.ListenForActivation(() => Dispatcher.BeginInvoke(BringMainWindowToFront));
+
         // Global exception handlers (registered synchronously, active ASAP).
         AppDomain.CurrentDomain.UnhandledException += (s, args) =>
             LogError("UnhandledException", args.ExceptionObject as Exception);
@@ -123,6 +135,30 @@ public partial class App : Application
         // before the splash closes, matching OnMainWindowClose shutdown mode.
         InitializeStartupAsync(e).SafeFireAndForget(
             ex => LogError("InitializeStartupAsync", ex));
+    }
+
+    private void BringMainWindowToFront()
+    {
+        Window? window = MainWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        if (window.WindowState == WindowState.Minimized)
+        {
+            SystemCommands.RestoreWindow(window);
+        }
+
+        window.Show();
+        window.Activate();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        _services?.GetService<ICloseGuard>()?.NotifySessionEnding();
+        base.OnSessionEnding(e);
     }
 
     private async Task InitializeStartupAsync(StartupEventArgs e)
@@ -664,8 +700,9 @@ public partial class App : Application
         {
             Log("Application exiting, disposing services...");
 
-            // Dispose the service provider which will dispose all IDisposable services
-            if (Services is IDisposable disposableServices)
+            // Dispose the service provider which will dispose all IDisposable services.
+            // A second instance leaves before any service exists.
+            if (_services is IDisposable disposableServices)
             {
                 disposableServices.Dispose();
             }
@@ -676,6 +713,9 @@ public partial class App : Application
         {
             LogError("OnExit", ex);
         }
+
+        // Last: a restarted process waits for this release
+        _instanceLock?.Dispose();
 
         base.OnExit(e);
     }

@@ -899,7 +899,7 @@ public sealed class DetectionProbe : IDetectionProbe
             if (run.TimedOut)
             {
                 _logger.LogWarning("Windows feature detection timed out");
-                return DetectionProbeResult.NotFound("Windows feature detection timed out.");
+                return DetectionProbeResult.Error("Windows feature detection timed out.");
             }
 
             string output = run.Output;
