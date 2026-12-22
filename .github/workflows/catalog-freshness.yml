@@ -7,16 +7,17 @@ name: Catalog Freshness Check
 # (see TODO at the bottom of this file).
 #
 # Cache strategy:
-#   The cache key embeds the ISO week, so every Monday the schedule run forces
-#   a full re-probe. Within the same week, a workflow_dispatch run reuses the
-#   cache (TTL = 168h) unless the operator ticks `bypass_cache` below. A bypass
+#   A schedule run always ignores cached results, so it re-probes everything, and
+#   it stores the snapshot of its ISO week. Within the same week, a
+#   workflow_dispatch run reuses the cache (TTL = 168h) unless the operator ticks
+#   `bypass_cache` below. A bypass
 #   run only refreshes the local cache file for that job - the cache key already
-#   exists, so actions/cache@v5 will NOT overwrite the weekly cache. This means
+#   exists, so actions/cache will NOT overwrite the weekly cache. This means
 #   a mid-week manual bypass cannot corrupt the canonical weekly snapshot.
 
 on:
   schedule:
-    # Mondays 05:00 UTC (offset from the existing CodeQL Sunday 02:00 schedule).
+    # Mondays 05:00 UTC (offset from the Sunday 02:00 weekly checks).
     # Schedule runs always do a full-catalog probe (no inputs, defaults apply).
     - cron: '0 5 * * 1'
   workflow_dispatch:
@@ -57,7 +58,8 @@ jobs:
           "value=$year-W$('{0:00}' -f $week)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Restore freshness cache
-        uses: actions/cache@v5
+        id: cache
+        uses: actions/cache/restore@v5
         with:
           path: Tools/.cache/freshness-cache.json
           key: freshness-${{ hashFiles('Apps/Database/applications.json') }}-${{ steps.week.outputs.value }}
@@ -82,8 +84,7 @@ jobs:
       - name: Run catalog freshness check
         shell: pwsh
         env:
-          # Inputs are empty strings on schedule events - the script falls back
-          # to its defaults (full catalog, TTL 168h) in that case.
+          # Inputs are empty strings on schedule events: the full catalog is probed.
           APP_IDS_INPUT: ${{ github.event.inputs.app_ids }}
           BYPASS_CACHE_INPUT: ${{ github.event.inputs.bypass_cache }}
         run: |
@@ -109,7 +110,23 @@ jobs:
             Write-Host '::warning::Cache bypass enabled - every probe is re-run; weekly cache snapshot is NOT modified.'
           }
 
+          # Scheduled runs start at irregular times, sometimes less than a TTL after the
+          # previous one, and must never report last week's results.
+          if ($env:GITHUB_EVENT_NAME -eq 'schedule') {
+            $scriptArgs.CacheTtlHours = 0
+          }
+
           ./Tools/Test-CatalogFreshness.ps1 @scriptArgs
+
+      # Saved in its own step: the combined cache action skips its save when the job
+      # fails, which is exactly what happens when broken entries are found. Filtered
+      # runs are not saved, so they cannot become the weekly snapshot.
+      - name: Save freshness cache
+        if: always() && steps.cache.outputs.cache-hit != 'true' && !github.event.inputs.app_ids
+        uses: actions/cache/save@v5
+        with:
+          path: Tools/.cache/freshness-cache.json
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Upload freshness report
         if: always()

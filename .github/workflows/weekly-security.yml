@@ -1,0 +1,19 @@
+name: WinForge Weekly Checks
+
+# Weekly run of the full CI, including the CodeQL security analysis. It is kept apart
+# from ci.yml because GitHub disables a scheduled workflow after 60 days without
+# repository activity; only this weekly run is affected when that happens.
+
+on:
+  schedule:
+    # Sundays at 2am UTC
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      actions: read
+      contents: read
+      security-events: write

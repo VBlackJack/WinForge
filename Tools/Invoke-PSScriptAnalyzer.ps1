@@ -9,6 +9,9 @@
 .PARAMETER Severity
     Minimum severity level: Error, Warning, Information (default: Warning)
 
+.PARAMETER RequiredVersion
+    Exact PSScriptAnalyzer version to load. Default: the highest installed one.
+
 .PARAMETER Fix
     Automatically fix issues where possible
 
@@ -28,6 +31,8 @@
     .\Invoke-PSScriptAnalyzer.ps1 -Report
 
 .NOTES
+    Exit codes: 0 no errors (warnings allowed), 1 errors found, a file could not be
+    analyzed, or PSScriptAnalyzer is missing.
     Author: Julien Bombled
     Version: 3.7.2
     Requires: PSScriptAnalyzer
@@ -56,7 +61,9 @@ param(
 
     [switch]$Fix,
 
-    [switch]$Report
+    [switch]$Report,
+
+    [version]$RequiredVersion
 )
 
 Set-StrictMode -Version Latest
@@ -83,7 +90,10 @@ Write-Host "══════════════════════�
 Write-Host ""
 
 # Check PSScriptAnalyzer installation
-$pssa = Get-Module -Name PSScriptAnalyzer -ListAvailable | Sort-Object Version -Descending | Select-Object -First 1
+$pssa = Get-Module -Name PSScriptAnalyzer -ListAvailable |
+    Where-Object { -not $RequiredVersion -or $_.Version -eq $RequiredVersion } |
+    Sort-Object Version -Descending |
+    Select-Object -First 1
 
 if (-not $pssa) {
     Write-Host "❌ PSScriptAnalyzer not found!" -ForegroundColor Red
@@ -96,7 +106,7 @@ if (-not $pssa) {
 Write-Host "✅ PSScriptAnalyzer v$($pssa.Version) found" -ForegroundColor Green
 Write-Host ""
 
-Import-Module PSScriptAnalyzer -ErrorAction Stop
+Import-Module PSScriptAnalyzer -RequiredVersion $pssa.Version -ErrorAction Stop
 
 # === CONFIGURATION ===
 $RootPath = Split-Path $PSScriptRoot -Parent
@@ -161,6 +171,19 @@ Write-Host ""
 
 $allIssues = @()
 $fileResults = @()
+$failedFiles = @()
+
+# -Severity is a minimum level here, while Invoke-ScriptAnalyzer treats it as an exact
+# filter: without a settings file, passing 'Warning' alone hides errors.
+$severityByMinimum = @{
+    Error       = @('ParseError', 'Error')
+    Warning     = @('ParseError', 'Error', 'Warning')
+    Information = @('ParseError', 'Error', 'Warning', 'Information')
+}
+$errorSeverities = $severityByMinimum['Error']
+
+# PSScriptAnalyzer can fail intermittently on a healthy file; retry before failing.
+$maxAnalysisAttempts = 3
 
 foreach ($file in $filesToAnalyze) {
     $fileName = Split-Path $file -Leaf
@@ -170,18 +193,27 @@ foreach ($file in $filesToAnalyze) {
         $settingsPath = Join-Path $RootPath 'PSScriptAnalyzerSettings.psd1'
         $invokeParams = @{
             Path = $file
-            Severity = $Severity
+            Severity = $severityByMinimum[$Severity]
         }
         if (Test-Path $settingsPath) {
             $invokeParams['Settings'] = $settingsPath
         }
-        $issues = @(Invoke-ScriptAnalyzer @invokeParams)
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $issues = @(Invoke-ScriptAnalyzer @invokeParams)
+                break
+            } catch {
+                if ($attempt -ge $maxAnalysisAttempts) {
+                    throw
+                }
+            }
+        }
 
         if ($issues) {
             $allIssues += $issues
 
             # Group by severity
-            $errors = @($issues | Where-Object { $_.Severity -eq 'Error' })
+            $errors = @($issues | Where-Object { "$($_.Severity)" -in $errorSeverities })
             $warnings = @($issues | Where-Object { $_.Severity -eq 'Warning' })
             $information = @($issues | Where-Object { $_.Severity -eq 'Information' })
 
@@ -219,6 +251,7 @@ foreach ($file in $filesToAnalyze) {
         Write-Host ""
 
         # Add to file results as failure
+        $failedFiles += $fileName
         $fileResults += [PSCustomObject]@{
             File = $fileName
             Errors = 0
@@ -235,7 +268,7 @@ Write-Host "  Analysis Summary" -ForegroundColor Cyan
 Write-Host "══════════════════════════════════════════════════" -ForegroundColor Cyan
 Write-Host ""
 
-$totalErrors = @($allIssues | Where-Object { $_.Severity -eq 'Error' }).Count
+$totalErrors = @($allIssues | Where-Object { "$($_.Severity)" -in $errorSeverities }).Count
 $totalWarnings = @($allIssues | Where-Object { $_.Severity -eq 'Warning' }).Count
 $totalInformation = @($allIssues | Where-Object { $_.Severity -eq 'Information' }).Count
 
@@ -259,15 +292,16 @@ if ($allIssues.Count -gt 0) {
     foreach ($group in $issuesByRule) {
         $ruleName = $group.Name
         $count = $group.Count
-        $severity = $group.Group[0].Severity
+        $ruleSeverity = $group.Group[0].Severity
 
-        $color = switch ($severity) {
+        $color = switch ($ruleSeverity) {
+            'ParseError' { 'Red' }
             'Error' { 'Red' }
             'Warning' { 'Yellow' }
             'Information' { 'Cyan' }
         }
 
-        Write-Host "[$severity] $ruleName ($count occurrences)" -ForegroundColor $color
+        Write-Host "[$ruleSeverity] $ruleName ($count occurrences)" -ForegroundColor $color
 
         # Show first 3 examples
         $examples = $group.Group | Select-Object -First 3
@@ -411,15 +445,15 @@ if ($Report) {
     foreach ($group in $issuesByRule) {
         $ruleName = $group.Name
         $count = $group.Count
-        $severity = $group.Group[0].Severity
+        $ruleSeverity = $group.Group[0].Severity
         $message = $group.Group[0].Message
 
-        $severityClass = $severity.ToLower()
+        $severityClass = "$ruleSeverity".ToLower()
 
         $html += @"
         <tr>
             <td>$ruleName</td>
-            <td class="$severityClass">$severity</td>
+            <td class="$severityClass">$ruleSeverity</td>
             <td>$count</td>
             <td>$message</td>
         </tr>
@@ -438,7 +472,10 @@ if ($Report) {
 }
 
 # === EXIT CODE ===
-if ($totalErrors -gt 0) {
+if ($failedFiles.Count -gt 0) {
+    Write-Host "[FAIL] Analysis FAILED (not analyzed: $($failedFiles -join ', '))" -ForegroundColor Red
+    exit 1
+} elseif ($totalErrors -gt 0) {
     Write-Host "❌ Analysis FAILED (errors found)" -ForegroundColor Red
     exit 1
 } elseif ($totalWarnings -gt 0) {

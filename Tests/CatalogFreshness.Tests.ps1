@@ -403,3 +403,53 @@ Describe 'Invoke-CatalogFreshness -AppIdFilter end-to-end' {
         ($warnings | Out-String) | Should -Match 'DoesNotExist'
     }
 }
+
+Describe 'Sources declared unavailable by the catalogue' {
+    BeforeAll {
+        $script:App = [pscustomobject]@{
+            AppId = 'Gone'
+            Sources = [pscustomobject]@{ Winget = 'Contoso.Gone'; Store = $null; Chocolatey = 'gone'; DirectUrl = $null }
+            SourceEvidence = [pscustomobject]@{
+                Winget = [pscustomobject]@{ Identifier = 'Contoso.Gone'; Availability = 'Unavailable'; Reason = 'not-found' }
+                Chocolatey = [pscustomobject]@{ Identifier = 'previous-id'; Availability = 'Unavailable'; Reason = 'not-found' }
+            }
+        }
+    }
+
+    It 'skips the declared source with its reason' {
+        $plan = @(Get-FreshnessCheckPlan -Applications @($script:App) -Selected @('All'))
+        $entry = $plan | Where-Object Source -eq 'Winget'
+        $entry.Action | Should -Be 'Skip'
+        $entry.Reason | Should -Be 'declared-unavailable: not-found'
+    }
+
+    It 'still probes a source whose evidence names another identifier' {
+        $plan = @(Get-FreshnessCheckPlan -Applications @($script:App) -Selected @('All'))
+        ($plan | Where-Object Source -eq 'Chocolatey').Action | Should -Be 'Probe'
+    }
+}
+
+Describe 'Store product identifier in the Winget field' {
+    BeforeAll {
+        function script:New-WingetApp {
+            param([string]$Identifier)
+            [pscustomobject]@{
+                AppId = 'App'; InstallMethod = 'Winget'
+                Sources = [pscustomobject]@{ Winget = $Identifier; Store = $null; Chocolatey = $null; DirectUrl = $null }
+            }
+        }
+    }
+
+    It 'flags <_> as Suspect and does not probe it' -ForEach @('9P7BP5VNWKX5', 'XP8BT8DW290MPQ') {
+        $app = script:New-WingetApp -Identifier $_
+        $finding = @(Invoke-SchemaLint -Applications @($app) | Where-Object Reason -eq 'store-id-in-winget-field')
+        $finding.Count | Should -Be 1
+        $finding[0].Status | Should -Be 'Suspect'
+        (@(Get-FreshnessCheckPlan -Applications @($app) -Selected @('Winget'))[0]).Action | Should -Be 'Skip'
+    }
+
+    It 'does not flag the community identifier <_>' -ForEach @('Contoso.App', 'Xampp.Server12') {
+        $app = script:New-WingetApp -Identifier $_
+        @(Invoke-SchemaLint -Applications @($app) | Where-Object Reason -eq 'store-id-in-winget-field').Count | Should -Be 0
+    }
+}

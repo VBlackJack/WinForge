@@ -13,7 +13,8 @@
       Ok      - source verified healthy (winget/choco package found, HTTP reachable)
       Broken  - source clearly broken (package not found, HTTP 404/410)
       Suspect - indeterminate; needs review (HTTP 4xx CDN-protected, exit non-zero, network errors)
-      Skipped - not probed in v1 (Microsoft Store, Windows Features, missing CLI on runner)
+      Skipped - not probed (Microsoft Store, Windows Features, missing CLI on runner,
+                or source declared Unavailable in the catalogue's SourceEvidence)
 
     Microsoft Store IDs are always reported as Skipped in v1 (no clean public API).
     Apps relying on Windows Features (no external sources) are also Skipped.
@@ -114,6 +115,11 @@ $Script:HttpTimeoutSeconds = 15
 # Emitted when --exact matches nothing - distinct from transient failures.
 $Script:WingetExitNoMatch = -1978335212
 
+# Microsoft Store product ID, in upper case: 9 plus 11 characters, or XP plus 12.
+# Matched case-sensitively; winget community IDs contain a dot and never match.
+$Script:StoreProductIdPattern = '^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$'
+$Script:AvailabilityUnavailable = 'Unavailable'
+
 # --- Helpers -----------------------------------------------------------------
 
 function Get-PropertyValueOrNull {
@@ -126,6 +132,31 @@ function Get-PropertyValueOrNull {
     $prop = $InputObject.PSObject.Properties[$PropertyName]
     if ($null -eq $prop) { return $null }
     return $prop.Value
+}
+
+function Get-DeclaredUnavailableReason {
+    <#
+    .SYNOPSIS
+        Returns why the catalogue declares a source unavailable, or $null when it does not.
+    #>
+    param(
+        [Parameter(Mandatory)] [object] $Application,
+        [Parameter(Mandatory)] [string] $Source,
+        [Parameter(Mandatory)] [string] $Identifier
+    )
+
+    $allEvidence = Get-PropertyValueOrNull -InputObject $Application -PropertyName 'SourceEvidence'
+    $evidence = Get-PropertyValueOrNull -InputObject $allEvidence -PropertyName $Source
+    $availability = Get-PropertyValueOrNull -InputObject $evidence -PropertyName 'Availability'
+    if ($availability -ne $Script:AvailabilityUnavailable) { return $null }
+
+    # Evidence gathered for a previous identifier says nothing about the current one.
+    $checked = Get-PropertyValueOrNull -InputObject $evidence -PropertyName 'Identifier'
+    if ($checked -and $checked -ne $Identifier) { return $null }
+
+    $reason = Get-PropertyValueOrNull -InputObject $evidence -PropertyName 'Reason'
+    if ($reason) { return "declared-unavailable: $reason" }
+    return 'declared-unavailable'
 }
 
 function Get-IsoTimestamp {
@@ -190,7 +221,7 @@ function Get-FreshnessCheckPlan {
         if ($winget -and (Test-CheckSelected -Selected $Selected -Source $Script:SourceWinget)) {
             # Store product IDs sometimes also appear in Sources.Winget. They do not
             # belong to the community source; skip before cache lookup, just like Store.
-            $isStoreProduct = ($store -and $winget -eq $store) -or $winget -match '^9[A-Z0-9]{11}$'
+            $isStoreProduct = ($store -and $winget -eq $store) -or $winget -cmatch $Script:StoreProductIdPattern
             [void]$plan.Add([PSCustomObject]@{
                 AppId      = $app.AppId
                 Source     = $Script:SourceWinget
@@ -226,6 +257,16 @@ function Get-FreshnessCheckPlan {
                 Action     = 'Probe'
                 Reason     = $null
             })
+        }
+    }
+
+    foreach ($item in $plan) {
+        if ($item.Action -ne 'Probe') { continue }
+        $application = $Applications | Where-Object { $_.AppId -eq $item.AppId } | Select-Object -First 1
+        $unavailable = Get-DeclaredUnavailableReason -Application $application -Source $item.Source -Identifier $item.Identifier
+        if ($unavailable) {
+            $item.Action = 'Skip'
+            $item.Reason = $unavailable
         }
     }
 
@@ -574,7 +615,18 @@ function Invoke-SchemaLint {
             })
         }
 
-        # Rule 3: Verified=true with stale or missing LastVerified
+        # Rule 3: Store product ID declared as a winget community package ID
+        if ($winget -cmatch $Script:StoreProductIdPattern) {
+            [void]$findings.Add([PSCustomObject]@{
+                AppId  = $app.AppId
+                Source = $Script:SourceSchemaLint
+                Status = $Script:StatusSuspect
+                Reason = 'store-id-in-winget-field'
+                Detail = "Sources.Winget '$winget' is a Microsoft Store product ID"
+            })
+        }
+
+        # Rule 4: Verified=true with stale or missing LastVerified
         if ($verified -eq $true) {
             if ([string]::IsNullOrWhiteSpace([string]$lastVerified)) {
                 [void]$findings.Add([PSCustomObject]@{

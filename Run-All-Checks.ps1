@@ -74,7 +74,7 @@ if (Test-Path $verScript) {
 # 2) PSScriptAnalyzer
 $analyze = Join-Path $root 'Tools/Invoke-PSScriptAnalyzer.ps1'
 if (Test-Path $analyze) {
-  Invoke-Step 'Static analysis (PSScriptAnalyzer)' { & $analyze }
+  Invoke-Step 'Static analysis (PSScriptAnalyzer)' { & $analyze; if ($LASTEXITCODE -ne 0) { throw 'Static analysis failed' } }
 } else { Write-Host "[SKIP] $analyze not found" -ForegroundColor DarkYellow }
 
 # 3) Framework validation
