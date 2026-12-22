@@ -59,6 +59,13 @@ $script:CommandToModuleMap = @{
     'Get-LocalizedString'    = 'Core\Localization.psm1'
     'Get-LogString'          = 'Core\Localization.psm1'
 
+    # ChocolateyTrust.psm1 exports
+    'Get-RunnableChocolatey'                = 'Core\ChocolateyTrust.psm1'
+    'Resolve-DetectionProgram'              = 'Core\ChocolateyTrust.psm1'
+    'Assert-ChocolateyDirectoryTrusted'     = 'Core\ChocolateyTrust.psm1'
+    'Assert-ChocolateyItemTrusted'          = 'Core\ChocolateyTrust.psm1'
+    'Test-ChocolateyInstalled'              = 'Core\ChocolateyTrust.psm1'
+
     # DirectoryConstants.psm1 exports
     'Get-WinForgePath'     = 'Core\DirectoryConstants.psm1'
 

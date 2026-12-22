@@ -44,6 +44,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ILoggingService>((IServiceProvider serviceProvider) => new LoggingService(
             serviceProvider.GetRequiredService<IFileLogWriter>()));
 
+        // The only way the application learns which Chocolatey it may run
+        services.AddSingleton<IChocolateyProgramService, ChocolateyProgramService>();
+
         // Register detection service (used by application management)
         services.AddSingleton<IDetectionProbe, DetectionProbe>();
         services.AddSingleton<RegistryDetectionService>();

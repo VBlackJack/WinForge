@@ -97,6 +97,16 @@ public class PrerequisitesStatus
     public string ChocolateyVersion { get; set; } = string.Empty;
 
     /// <summary>
+    /// Why the installed Chocolatey is not run, or null.
+    /// </summary>
+    public string? ChocolateyRefusal { get; set; }
+
+    /// <summary>
+    /// Whether Chocolatey is installed and may be run.
+    /// </summary>
+    public bool ChocolateyUsable => ChocolateyInstalled && ChocolateyRefusal is null;
+
+    /// <summary>
     /// Whether Winget is installed.
     /// </summary>
     public bool WingetInstalled { get; set; }
@@ -156,12 +166,12 @@ public class PrerequisitesStatus
     /// <summary>
     /// Whether all required prerequisites are met (package managers + PS7).
     /// </summary>
-    public bool AllPrerequisitesMet => PowerShell7Installed && ChocolateyInstalled && WingetInstalled;
+    public bool AllPrerequisitesMet => PowerShell7Installed && ChocolateyUsable && WingetInstalled;
 
     /// <summary>
     /// Whether all prerequisites including optional ones are met.
     /// </summary>
-    public bool AllInstalled => PowerShell7Installed && ChocolateyInstalled && WingetInstalled &&
+    public bool AllInstalled => PowerShell7Installed && ChocolateyUsable && WingetInstalled &&
                                  DotNetInstalled && DotNetFrameworkInstalled && VCRedistInstalled && JavaInstalled;
 
     /// <summary>
@@ -170,7 +180,7 @@ public class PrerequisitesStatus
     private bool[] RequiredPrerequisiteStatuses => new[]
     {
         PowerShell7Installed,
-        ChocolateyInstalled,
+        ChocolateyUsable,
         WingetInstalled
     };
 
@@ -195,7 +205,7 @@ public class PrerequisitesStatus
     private bool[] AllPrerequisiteStatuses => new[]
     {
         PowerShell7Installed,
-        ChocolateyInstalled,
+        ChocolateyUsable,
         WingetInstalled,
         DotNetInstalled,
         DotNetFrameworkInstalled,

@@ -95,6 +95,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# Only a judged choco is run
+Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+
 # --- Constants ---------------------------------------------------------------
 
 $Script:StatusOk      = 'Ok'
@@ -104,6 +107,8 @@ $Script:StatusSkipped = 'Skipped'
 
 $Script:SourceWinget       = 'Winget'
 $Script:SourceChocolatey   = 'Chocolatey'
+$Script:ReasonChocoMissing = 'choco-cli-missing'
+$Script:ReasonChocoRefused = 'choco-cli-refused'
 $Script:SourceStore        = 'Store'
 $Script:SourceDirectUrl    = 'DirectUrl'
 $Script:SourceSchemaLint   = 'SchemaLint'
@@ -427,16 +432,24 @@ function Test-ChocolateyIdentifier {
     #>
     param([Parameter(Mandatory)] [string] $Identifier)
 
-    if (-not (Get-Command -Name choco -ErrorAction SilentlyContinue)) {
+    $choco = Get-RunnableChocolatey
+    if ($choco.Refusal) {
         return [PSCustomObject]@{
             Status = $Script:StatusSkipped
-            Reason = 'choco-cli-missing'
+            Reason = $Script:ReasonChocoRefused
+            Detail = $choco.Refusal
+        }
+    }
+    if (-not $choco.Program) {
+        return [PSCustomObject]@{
+            Status = $Script:StatusSkipped
+            Reason = $Script:ReasonChocoMissing
             Detail = 'choco CLI not found on PATH'
         }
     }
 
     try {
-        $output = choco search $Identifier --exact --limit-output --no-color 2>&1 | Out-String
+        $output = & $choco.Program search $Identifier --exact --limit-output --no-color 2>&1 | Out-String
         $code = $LASTEXITCODE
 
         $hasIdLine = $false
@@ -704,10 +717,12 @@ function Get-ProbeEnvironment {
     <#
     .SYNOPSIS
         Snapshot of which probe CLIs are available on this runner.
+    .DESCRIPTION
+        Chocolatey is available when there is a program that may be run.
     #>
     return [PSCustomObject]@{
         WingetAvailable     = [bool](Get-Command -Name winget -ErrorAction SilentlyContinue)
-        ChocolateyAvailable = [bool](Get-Command -Name choco  -ErrorAction SilentlyContinue)
+        ChocolateyAvailable = [bool](Get-RunnableChocolatey).Program
     }
 }
 
@@ -732,13 +747,16 @@ function Get-CoverageGap {
         })
     }
 
-    $chocoMissing = @($Results | Where-Object { $_.Source -eq $Script:SourceChocolatey -and $_.Reason -eq 'choco-cli-missing' })
-    if ($chocoMissing.Count -gt 0) {
-        [void]$gaps.Add([PSCustomObject]@{
-            Source       = $Script:SourceChocolatey
-            Reason       = 'choco-cli-missing'
-            SkippedCount = $chocoMissing.Count
-        })
+    # A refused choco checked nothing either
+    foreach ($reason in $Script:ReasonChocoMissing, $Script:ReasonChocoRefused) {
+        $unchecked = @($Results | Where-Object { $_.Source -eq $Script:SourceChocolatey -and $_.Reason -eq $reason })
+        if ($unchecked.Count -gt 0) {
+            [void]$gaps.Add([PSCustomObject]@{
+                Source       = $Script:SourceChocolatey
+                Reason       = $reason
+                SkippedCount = $unchecked.Count
+            })
+        }
     }
 
     return ,$gaps.ToArray()
@@ -1061,11 +1079,14 @@ function Invoke-CatalogFreshness {
             CheckedAt  = $checkedAt
         })
 
-        $newCache[$key] = [PSCustomObject]@{
-            Status    = $probe.Status
-            Reason    = $probe.Reason
-            Detail    = $probe.Detail
-            CheckedAt = $checkedAt
+        # A repaired folder is judged again at the next run
+        if ($probe.Reason -ne $Script:ReasonChocoRefused) {
+            $newCache[$key] = [PSCustomObject]@{
+                Status    = $probe.Status
+                Reason    = $probe.Reason
+                Detail    = $probe.Detail
+                CheckedAt = $checkedAt
+            }
         }
 
         if ($ThrottleMs -gt 0) {

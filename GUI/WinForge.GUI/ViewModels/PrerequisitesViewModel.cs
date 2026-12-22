@@ -120,7 +120,9 @@ public partial class PrerequisitesViewModel : ViewModelBase
     public string WingetVersionText => VersionText(Status?.WingetInstalled, Status?.WingetVersion);
 
     /// <summary>The Chocolatey version, or words saying that there is none.</summary>
-    public string ChocolateyVersionText => VersionText(Status?.ChocolateyInstalled, Status?.ChocolateyVersion);
+    public string ChocolateyVersionText => Status?.ChocolateyRefusal is null
+        ? VersionText(Status?.ChocolateyInstalled, Status?.ChocolateyVersion)
+        : Loc.Status_Refused;
 
     // The status script reports an absent tool in English: the page words it itself.
     private static string VersionText(bool? installed, string? version)
@@ -333,7 +335,7 @@ public partial class PrerequisitesViewModel : ViewModelBase
             notices.Add(string.Format(CultureInfo.CurrentCulture, Loc.Prerequisites_Runtime_Failures, string.Join(", ", failed)));
         }
 
-        if (failed.Count > 0 && Status is { CheckFailed: false, WingetInstalled: false, ChocolateyInstalled: false })
+        if (failed.Count > 0 && Status is { CheckFailed: false, WingetInstalled: false, ChocolateyUsable: false })
         {
             notices.Add(Loc.Prerequisites_NoPackageManager);
         }

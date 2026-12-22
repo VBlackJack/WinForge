@@ -122,6 +122,12 @@ public class Resources
     public static string Col_Actions => ResourceManager.GetString("Col_Actions", resourceCulture);
     public static string Status_Checking => ResourceManager.GetString("Status_Checking", resourceCulture);
     public static string Status_Missing => ResourceManager.GetString("Status_Missing", resourceCulture);
+    public static string Status_Refused => ResourceManager.GetString("Status_Refused", resourceCulture);
+    public static string Chocolatey_Refused => ResourceManager.GetString("Chocolatey_Refused", resourceCulture);
+    public static string Chocolatey_Refused_Changeable => ResourceManager.GetString("Chocolatey_Refused_Changeable", resourceCulture);
+    public static string Chocolatey_Refused_Parent => ResourceManager.GetString("Chocolatey_Refused_Parent", resourceCulture);
+    public static string Chocolatey_Refused_Link => ResourceManager.GetString("Chocolatey_Refused_Link", resourceCulture);
+    public static string Chocolatey_Refused_NotLocal => ResourceManager.GetString("Chocolatey_Refused_NotLocal", resourceCulture);
 
     // Deployment Execution
     public static string Btn_Deploy => ResourceManager.GetString("Btn_Deploy", resourceCulture);

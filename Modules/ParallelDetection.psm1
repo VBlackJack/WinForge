@@ -38,6 +38,7 @@ $script:RepositoryRoot = Split-Path $script:ModuleRoot -Parent
 # elsewhere may disappear later, and -Force would take the module away from others.
 $script:DependencyPaths = @(
     Join-Path $script:RepositoryRoot 'Core\Core.psm1'
+    Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1'
     Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
     Join-Path $script:ModuleRoot 'DetectionArgumentGuard.psm1'
     Join-Path $script:ModuleRoot 'DetectionRegistryGuard.psm1'
@@ -60,6 +61,7 @@ $script:RequiredFunctions = @(
     'Get-RegistryInstalledApp'
     'Get-SourceId'
     'Invoke-NativeCommandUtf8'
+    'Resolve-DetectionProgram'
     'Resolve-DetectionPath'
     'Test-AppxPackageName'
     'Test-DetectionArgumentAllowed'
@@ -258,10 +260,17 @@ function Test-CommandDetection {
             return $false
         }
 
+        # A rule that runs choco gets the judged program; a refused one is there
+        $target = Resolve-DetectionProgram -FilePath $exe
+        if ($target.Refusal) {
+            return $true
+        }
+
         # Verify command exists
-        if (-not (Get-Command -Name $exe -ErrorAction SilentlyContinue)) {
+        if (-not $target.Program -or -not (Get-Command -Name $target.Program -ErrorAction SilentlyContinue)) {
             return $false
         }
+        $exe = $target.Program
 
         # Check with expected pattern if provided
         $expectedPattern = if ($Detection.PSObject.Properties['Arguments']) { $Detection.Arguments } else { $null }

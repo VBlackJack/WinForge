@@ -100,6 +100,9 @@ if (-not (Get-Command -Name Get-InstalledAppVersion -ErrorAction SilentlyContinu
     }
 }
 
+# Only a judged choco is run
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+
 # === TIMEOUT CONFIGURATION ===
 # A retry after a busy installer needs at least this long, or it is only killed.
 $script:MinimumRetrySeconds = 60
@@ -1261,12 +1264,16 @@ function Get-ChocolateyInstalledVersion {
         [string]$PackageName,
 
         [Parameter(Mandatory)]
-        [int]$TimeoutSeconds
+        [int]$TimeoutSeconds,
+
+        # The judged choco
+        [Parameter(Mandatory)]
+        [string]$Program
     )
 
     try {
         $listArguments = @(Get-ChocolateyListArguments -PackageName $PackageName -Exact)
-        $list = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $listArguments -TimeoutSeconds $TimeoutSeconds
+        $list = Invoke-NativeCommandUtf8 -FilePath $Program -ArgumentList $listArguments -TimeoutSeconds $TimeoutSeconds
         $packageLine = '(?im)^\s*' + [regex]::Escape($PackageName) + '[\s|]+(\d[^\s|]*)'
         if ($list.Output -match $packageLine) {
             return $Matches[1]
@@ -1557,6 +1564,16 @@ function Install-ViaChocolatey {
         return $false
     }
 
+    $choco = Get-RunnableChocolatey
+    if ($choco.Refusal) {
+        Write-InstallFailure -Message $choco.Refusal
+        return $false
+    }
+    if (-not $choco.Program) {
+        Write-Status -Message (Get-LogString -Key 'install.method.choco_unavailable') -Level 'Verbose'
+        return $false
+    }
+
     $arguments = @(
         'install', $PackageName,
         '-y',
@@ -1569,7 +1586,7 @@ function Install-ViaChocolatey {
     $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
 
     # A package Chocolatey already has was not installed by this run: rollback must not remove it.
-    $wasPresent = [bool](Get-ChocolateyInstalledVersion -PackageName $PackageName -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline))
+    $wasPresent = [bool](Get-ChocolateyInstalledVersion -Program $choco.Program -PackageName $PackageName -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline))
 
     # Retry logic with exponential backoff
     for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
@@ -1583,7 +1600,7 @@ function Install-ViaChocolatey {
             }
 
             $chocoResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:InstallerBusyExitCodes -RetryDeadline $deadline -Command {
-                Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             }
             $exitCode = $chocoResult.ExitCode
             $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
@@ -1599,7 +1616,7 @@ function Install-ViaChocolatey {
                 Save-InstallOutcome -ExitCode $exitCode -RestartRequired:$restartRequired -AlreadyInstalled:$wasPresent
                 $observedVersion = Get-InstalledAppVersion -ChocolateyId $PackageName
                 if ($wasPresent -and $Version) {
-                    $presentVersion = Get-ChocolateyInstalledVersion -PackageName $PackageName -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                    $presentVersion = Get-ChocolateyInstalledVersion -Program $choco.Program -PackageName $PackageName -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
                     if ($presentVersion -cne $Version) {
                         Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.locked_version_mismatch' -Parameters @{ PackageId = $PackageName; Required = $Version; Installed = $(if ($presentVersion) { $presentVersion } else { '?' }) })
                         return $false
@@ -1631,7 +1648,7 @@ function Install-ViaChocolatey {
             # Chocolatey may return non-zero codes even when installation succeeded
             Write-Output "[INFO] $(Get-LogString -Key 'install.method.verifying')"
             $listArguments = @(Get-ChocolateyListArguments -PackageName $PackageName -Exact)
-            $chocoListResult = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            $chocoListResult = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             $chocoList = $chocoListResult.Output
             if ($chocoList -match [regex]::Escape($PackageName) -and $chocoList -notmatch "\b0 packages installed") {
                 Save-InstallOutcome -ExitCode $exitCode

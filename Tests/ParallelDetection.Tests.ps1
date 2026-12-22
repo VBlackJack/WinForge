@@ -528,3 +528,27 @@ Describe 'ParallelDetection - installed applications stay visible' {
         Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 1 -Exactly
     }
 }
+
+Describe 'ParallelDetection and the Chocolatey rule' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ParallelDetection.psm1') -Force
+    }
+
+    BeforeEach {
+        Mock Invoke-NativeCommandUtf8 { [pscustomobject]@{ Output = ''; ExitCode = 0 } } -ModuleName ParallelDetection
+    }
+
+    It 'is <Expected> when choco is <Name>' -ForEach @(
+        @{ Name = 'refused'; Program = $null; Refusal = 'refused: fixture'; Expected = $true; Runs = 0 }
+        @{ Name = 'absent'; Program = $null; Refusal = $null; Expected = $false; Runs = 0 }
+        @{ Name = 'judged'; Program = 'host'; Refusal = $null; Expected = $true; Runs = 1 }
+    ) {
+        $script:Answer = [pscustomobject]@{ Program = $(if ($Program) { (Get-Process -Id $PID).Path }); Refusal = $Refusal }
+        Mock Get-RunnableChocolatey { $script:Answer } -ModuleName ChocolateyTrust
+
+        InModuleScope ParallelDetection {
+            Test-CommandDetection -Detection ([PSCustomObject]@{ Command = 'choco --version' })
+        } | Should -Be $Expected
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ParallelDetection -Times $Runs -Exactly
+    }
+}

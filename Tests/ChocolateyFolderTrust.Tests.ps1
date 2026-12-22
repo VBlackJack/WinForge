@@ -29,6 +29,8 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '..\Core\Localization.psm1') -Force
     Initialize-Localization -Locale 'en'
     Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+    # The instance Prerequisites uses, made visible to the tests
+    Import-Module (Join-Path $PSScriptRoot '..\Core\ChocolateyTrust.psm1')
 
     $script:Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     # SYSTEM, Administrators, TrustedInstaller
@@ -41,12 +43,24 @@ BeforeAll {
     while ($folder) {
         $bytes = (Get-Acl -LiteralPath $folder).GetSecurityDescriptorBinaryForm()
         $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
-        $script:Ambient += @(& (Get-Module Prerequisites) {
+        $script:Ambient += @(& (Get-Module ChocolateyTrust) {
             param($Descriptor, $Trusted) Get-DirectoryTrustViolation -Descriptor $Descriptor -TrustedSid $Trusted
         } $descriptor $script:Defaults)
         $folder = Split-Path $folder -Parent
     }
     $script:Ambient = @($script:Ambient | Where-Object { @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', $script:Me) -notcontains $_ } | Select-Object -Unique)
+
+    # Tests add accounts to the trusted ones and elevated runs rewrite ChocolateyInstall:
+    # both outlive the reimport of Prerequisites
+    $script:SavedTrustedSids = InModuleScope ChocolateyTrust { $script:ChocolateyTrustedSids }
+    $script:SavedChocolateyInstall = $env:ChocolateyInstall
+    function script:Restore-ChocolateyState {
+        InModuleScope ChocolateyTrust -Parameters @{ Saved = $script:SavedTrustedSids } {
+            param($Saved)
+            $script:ChocolateyTrustedSids = $Saved
+        }
+        $env:ChocolateyInstall = $script:SavedChocolateyInstall
+    }
 
     # Owned by the current user, with a protected list: that user, SYSTEM and Administrators,
     # then what the test adds
@@ -342,7 +356,7 @@ Describe 'Install-Chocolatey checks what it is about to use' {
     BeforeAll {
         $script:SavedInstall = $env:ChocolateyInstall
         # The check inside Install-Chocolatey has no parameter: trust this machine's accounts
-        InModuleScope Prerequisites -Parameters @{ Extra = @($script:Ambient) + $script:Me } {
+        InModuleScope ChocolateyTrust -Parameters @{ Extra = @($script:Ambient) + $script:Me } {
             param($Extra)
             $script:ChocolateyTrustedSids += $Extra
         }
@@ -351,13 +365,14 @@ Describe 'Install-Chocolatey checks what it is about to use' {
     AfterAll {
         $env:ChocolateyInstall = $script:SavedInstall
         Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+        script:Restore-ChocolateyState
     }
 
     BeforeEach {
         # The current user stands for a standard account unless a test says otherwise
         Mock Get-AdministratorSid {} -ModuleName DirectoryTrust
         # The choco of this machine is not judged here, whatever the session
-        Mock Test-ElevatedProcess { $false } -ModuleName Prerequisites
+        Mock Test-ElevatedProcess { $false } -ModuleName ChocolateyTrust
         Mock Write-Status {} -ModuleName Prerequisites
         Mock Set-ExecutionPolicy {} -ModuleName Prerequisites
         Mock Get-DownloadSources { [pscustomobject]@{ prerequisites = [pscustomobject]@{ chocolatey = [pscustomobject]@{ downloadUrl = 'http://localhost.invalid/choco'; expectedPublisher = 'none' } } } } -ModuleName Prerequisites
@@ -398,7 +413,7 @@ Describe 'Install-Chocolatey checks what it is about to use' {
 
 Describe 'Install-Chocolatey and a choco already on the PATH' {
     BeforeAll {
-        InModuleScope Prerequisites -Parameters @{ Extra = @($script:Ambient) + $script:Me } {
+        InModuleScope ChocolateyTrust -Parameters @{ Extra = @($script:Ambient) + $script:Me } {
             param($Extra)
             $script:ChocolateyTrustedSids += $Extra
         }
@@ -406,6 +421,7 @@ Describe 'Install-Chocolatey and a choco already on the PATH' {
 
     AfterAll {
         Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+        script:Restore-ChocolateyState
     }
 
     BeforeEach {
@@ -419,8 +435,8 @@ Describe 'Install-Chocolatey and a choco already on the PATH' {
         $folder = script:New-TestFolder -Name 'per user' -Grant '*S-1-5-32-545:(OI)(CI)M'
         $script:Found = Join-Path $folder 'choco.exe'
         'program' | Set-Content $script:Found
-        Mock Test-ElevatedProcess { $true } -ModuleName Prerequisites
-        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName Prerequisites
+        Mock Test-ElevatedProcess { $true } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName ChocolateyTrust
 
         { Install-Chocolatey } | Should -Throw "*$folder can be changed by*"
     }
@@ -429,8 +445,8 @@ Describe 'Install-Chocolatey and a choco already on the PATH' {
         $folder = script:New-TestFolder -Name 'machine wide'
         $script:Found = Join-Path $folder 'choco.exe'
         'program' | Set-Content $script:Found
-        Mock Test-ElevatedProcess { $true } -ModuleName Prerequisites
-        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName Prerequisites
+        Mock Test-ElevatedProcess { $true } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName ChocolateyTrust
 
         Install-Chocolatey | Should -BeTrue
     }
@@ -439,8 +455,8 @@ Describe 'Install-Chocolatey and a choco already on the PATH' {
         $folder = script:New-TestFolder -Name 'not elevated' -Grant '*S-1-5-32-545:(OI)(CI)M'
         $script:Found = Join-Path $folder 'choco.cmd'
         '@echo 1.0' | Set-Content $script:Found
-        Mock Test-ElevatedProcess { $false } -ModuleName Prerequisites
-        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName Prerequisites
+        Mock Test-ElevatedProcess { $false } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName ChocolateyTrust
 
         Install-Chocolatey | Should -BeTrue
     }
@@ -448,7 +464,7 @@ Describe 'Install-Chocolatey and a choco already on the PATH' {
 
 Describe 'Chocolatey refused is never run' {
     BeforeAll {
-        InModuleScope Prerequisites -Parameters @{ Extra = @($script:Ambient) + $script:Me } {
+        InModuleScope ChocolateyTrust -Parameters @{ Extra = @($script:Ambient) + $script:Me } {
             param($Extra)
             $script:ChocolateyTrustedSids += $Extra
         }
@@ -464,15 +480,17 @@ Describe 'Chocolatey refused is never run' {
 
     AfterAll {
         Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+        script:Restore-ChocolateyState
     }
 
     BeforeEach {
         Mock Get-AdministratorSid {} -ModuleName DirectoryTrust
         Mock Write-Status {} -ModuleName Prerequisites
+        Mock Write-Status {} -ModuleName ChocolateyTrust
         Mock Invoke-EnvironmentRefresh {} -ModuleName Prerequisites
         Mock Test-CommandAvailable { $Name -eq 'choco' } -ModuleName Prerequisites
-        Mock Test-ElevatedProcess { $true } -ModuleName Prerequisites
-        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName Prerequisites
+        Mock Test-ElevatedProcess { $true } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName ChocolateyTrust
         Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
         Mock Invoke-WebRequest { throw 'no download in tests' } -ModuleName Prerequisites
         Mock Get-DownloadSources { [pscustomobject]@{ prerequisites = [pscustomobject]@{ java = $null; powershell7 = [pscustomobject]@{ downloadUrl = 'http://localhost.invalid/x.msi'; sha256 = '0' } } } } -ModuleName Prerequisites
@@ -486,7 +504,7 @@ Describe 'Chocolatey refused is never run' {
         $result.Chocolatey['Refused'] | Should -BeTrue
         $result.Chocolatey.Installed | Should -BeTrue
         $folder = Split-Path $script:Found -Parent
-        Should -Invoke Write-Status -ModuleName Prerequisites -ParameterFilter { $Message -like "*$folder can be changed by*" }
+        Should -Invoke Write-Status -ModuleName ChocolateyTrust -ParameterFilter { $Message -like "*$folder can be changed by*" }
         $script:Marker | Should -Not -Exist
     }
 

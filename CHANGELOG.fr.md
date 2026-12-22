@@ -19,6 +19,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Les fichiers d'un déploiement planifié appartiennent aux administrateurs, et la planification est refusée sinon.
 - Une exécution élevée contrôle aussi un Chocolatey déjà installé trouvé par PATH, et l'application de bureau ne garde plus une valeur utilisateur de son dossier d'installation.
 - Un Chocolatey dont les fichiers appartiennent à un compte administrateur est accepté, et un Chocolatey refusé est signalé comme tel et n'est pas exécuté pendant l'installation des prérequis.
+- Les exécutions élevées de l'application, du moteur et des outils contrôlent Chocolatey à chaque fois avant de l'exécuter. Elles refusent un programme qu'un utilisateur standard pourrait modifier ou remplacer, qui n'est pas sur un disque fixe du PC, ou auquel on accède par un lien. Le programme que lance son raccourci est contrôlé aussi, et une valeur utilisateur de son dossier de réglages est ignorée.
+- Un Chocolatey refusé est signalé avec la raison, jamais comme non installé. Les installations continuent avec les autres sources, une mise à jour ou une désinstallation dit pourquoi elle n'a pas été lancée, et WinGet fonctionne comme avant.
 
 ### Corrigé
 

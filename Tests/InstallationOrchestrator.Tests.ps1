@@ -662,3 +662,83 @@ Describe 'Module Export Completeness' {
         }
     }
 }
+
+Describe 'Orchestrator with a refused choco' {
+    BeforeAll {
+        Get-Module InstallationOrchestrator, InstallationMethods -All | Remove-Module -Force
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationOrchestrator.psm1') -Force
+        $script:RefusedApp = [PSCustomObject]@{
+            Name = 'Fixture'; AppId = 'Fixture'; EnvironmentRestrictions = @(); Detection = $null
+            Sources = [PSCustomObject]@{ Winget = 'Fixture.Id'; Chocolatey = 'fixture'; Store = $null; DirectUrl = $null }
+        }
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName InstallationOrchestrator
+        Mock Write-Status { } -ModuleName InstallationMethods
+        Mock Test-CommandExists { $true } -ModuleName InstallationOrchestrator
+        Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName InstallationOrchestrator
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName InstallationMethods
+        # Winget does not know the package
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = -1978335212; Output = '' } } -ModuleName InstallationOrchestrator
+    }
+
+    It 'keeps the refusal as a failure reason and tries the next sources' {
+        Mock Install-ViaDirectDownload { $false } -ModuleName InstallationOrchestrator
+        $app = [PSCustomObject]@{
+            Name = 'Fixture'; AppId = 'Fixture'; EnvironmentRestrictions = @(); Detection = $null
+            Sources = [PSCustomObject]@{ Winget = $null; Chocolatey = 'fixture'; Store = $null; DirectUrl = 'https://example.invalid/a.exe' }
+        }
+
+        $result = Invoke-InstallationMethodSequence -Application $app
+
+        $result.AttemptedMethods | Should -Be @('Chocolatey', 'DirectDownload')
+        $result.FailureReasons -join ' ' | Should -BeLike '*refused: fixture*'
+    }
+
+    It 'fails the update of a package Chocolatey holds' {
+        Mock Test-ChocolateyPackageInstalled { $true } -ModuleName InstallationOrchestrator
+
+        $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+
+        $result.Success | Should -BeFalse
+        $result.AlreadyInstalled | Should -BeFalse
+        $result.UpdateUnavailable | Should -BeFalse
+        $result.Method | Should -Be 'Chocolatey'
+        $result.Message | Should -BeLike '*refused: fixture*'
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName InstallationOrchestrator -Times 1 -Exactly
+    }
+
+    It 'cannot update, without failing, a package Chocolatey does not hold' {
+        Mock Test-ChocolateyPackageInstalled { $false } -ModuleName InstallationOrchestrator
+
+        $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+
+        $result.UpdateUnavailable | Should -BeTrue
+        $result.AlreadyInstalled | Should -BeTrue
+        $result.ExitCode | Should -BeNullOrEmpty
+        $result.Message | Should -BeLike '*cannot update it: refused: fixture'
+    }
+
+    It 'keeps the winget reason when winget really failed' {
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = -1978335224; Output = '' } } -ModuleName InstallationOrchestrator
+
+        $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+
+        $result.Method | Should -Be 'Winget'
+        $result.Message | Should -Not -BeLike '*refused: fixture*'
+    }
+
+    It 'fails a rollback with the refusal' {
+        Mock Get-RollbackState { @{ InstalledApps = @(@{ AppName = 'Fixture'; Method = 'Chocolatey'; Identifier = 'fixture' }) } } -ModuleName InstallationOrchestrator
+        Mock Remove-RollbackEntry { } -ModuleName InstallationOrchestrator
+
+        $result = Invoke-Rollback -Force
+
+        $result.Success | Should -BeFalse
+        $result.Failed | Should -Be @('Fixture')
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName InstallationOrchestrator -Times 0 -Exactly
+        Should -Invoke Write-Status -ModuleName InstallationOrchestrator -ParameterFilter { $Level -eq 'Error' -and $Message -like '*refused: fixture*' }
+    }
+}

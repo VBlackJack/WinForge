@@ -797,3 +797,24 @@ Describe 'InstallationMethods Mock-Based Tests' {
         }
     }
 }
+
+Describe 'Install-ViaChocolatey with a refused choco' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationMethods.psm1') -Force
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName InstallationMethods
+        Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName InstallationMethods
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = 0; Output = '' } } -ModuleName InstallationMethods
+    }
+
+    It 'fails with the refusal as reason and runs nothing' {
+        @(Install-ViaChocolatey -PackageName 'fixture')[-1] | Should -BeFalse
+
+        (Get-LastInstallOutcome).Reason | Should -Be 'refused: fixture'
+        (Get-LastInstallOutcome).StopSequence | Should -BeFalse
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName InstallationMethods -Times 0 -Exactly
+    }
+}

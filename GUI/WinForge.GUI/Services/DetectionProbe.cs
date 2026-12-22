@@ -28,6 +28,7 @@ using Microsoft.Win32;
 using WinForge.GUI.Configuration;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services.PowerShell;
+using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Services;
 
@@ -92,6 +93,7 @@ public sealed class DetectionProbe : IDetectionProbe
     private readonly ILoggingService _logger;
     private readonly IAppxPackageProvider _appxPackageProvider;
     private readonly IDetectionProcessRunner _processRunner;
+    private readonly IChocolateyProgramService _chocolatey;
 
     /// <summary>
     /// Base names of executables permitted for the Command detection method.
@@ -116,8 +118,9 @@ public sealed class DetectionProbe : IDetectionProbe
     public DetectionProbe(
         ILoggerFactory? loggerFactory = null,
         IRepositoryPathService? repositoryPathService = null,
-        IAppxPackageProvider? appxPackageProvider = null)
-        : this(loggerFactory, repositoryPathService, appxPackageProvider, new DetectionProcessRunner())
+        IAppxPackageProvider? appxPackageProvider = null,
+        IChocolateyProgramService? chocolatey = null)
+        : this(loggerFactory, repositoryPathService, appxPackageProvider, new DetectionProcessRunner(), chocolatey)
     {
     }
 
@@ -128,8 +131,10 @@ public sealed class DetectionProbe : IDetectionProbe
         ILoggerFactory? loggerFactory,
         IRepositoryPathService? repositoryPathService,
         IAppxPackageProvider? appxPackageProvider,
-        IDetectionProcessRunner processRunner)
+        IDetectionProcessRunner processRunner,
+        IChocolateyProgramService? chocolatey = null)
     {
+        _chocolatey = chocolatey ?? new ChocolateyProgramService(loggerFactory);
         _appxPackageProvider = appxPackageProvider ?? AppxPackageProvider.Shared;
         _processRunner = processRunner;
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<DetectionProbe>();
@@ -492,7 +497,10 @@ public sealed class DetectionProbe : IDetectionProbe
         try
         {
             string[] parts = config.Command.Split(' ', 2);
-            string executable = ResolveExecutablePath(parts[0], Environment.GetEnvironmentVariable);
+            // The service finds choco itself: PATH and PATHEXT could lead this name elsewhere.
+            string executable = ChocolateyProgramService.IsChocolateyCommand(parts[0])
+                ? parts[0]
+                : ResolveExecutablePath(parts[0], Environment.GetEnvironmentVariable);
 
             // Security: only allowlisted executables may be launched for Command detection.
             // Mirrors the PowerShell modules' allowlist gate and closes the arbitrary command
@@ -517,6 +525,24 @@ public sealed class DetectionProbe : IDetectionProbe
                 _logger.LogWarning(
                     $"Command detection blocked: arguments for '{executable}' are not on the detection argument allowlist.");
                 return DetectionProbeResult.Refused("Command arguments are not allowed for command detection.");
+            }
+
+            if (ChocolateyProgramService.IsChocolateyCommand(executable))
+            {
+                ChocolateyProgram chocolatey = _chocolatey.Find();
+                if (chocolatey.Refusal != null)
+                {
+                    // It is there: never "not installed", which would offer to install it.
+                    _logger.LogWarning($"Command detection: {chocolatey.Refusal}");
+                    return DetectionProbeResult.Found(DetectionSource.Command, Loc.Status_Refused);
+                }
+
+                if (chocolatey.Path is null)
+                {
+                    return DetectionProbeResult.NotFound("Chocolatey was not found.");
+                }
+
+                executable = chocolatey.Path;
             }
 
             ProcessStartInfo processStartInfo = CreateStartInfo(executable, arguments);

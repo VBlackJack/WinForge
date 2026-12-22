@@ -4539,4 +4539,22 @@ This action cannot be undone.</value>
   <data name="Apps_NothingToUpdateInSelection" xml:space="preserve">
     <value>Nothing to update in the selection.</value>
   </data>
+  <data name="Status_Refused" xml:space="preserve">
+    <value>Refused</value>
+  </data>
+  <data name="Chocolatey_Refused" xml:space="preserve">
+    <value>Chocolatey was found but is not run: {0}</value>
+  </data>
+  <data name="Chocolatey_Refused_Changeable" xml:space="preserve">
+    <value>{0} can be changed by {1}, who could replace the program. An administrator must remove these rights, or take {2} out of PATH.</value>
+  </data>
+  <data name="Chocolatey_Refused_Parent" xml:space="preserve">
+    <value>{0}, above {2}, can be changed by {1}, who could replace this folder. An administrator must remove these rights, or take {2} out of PATH.</value>
+  </data>
+  <data name="Chocolatey_Refused_Link" xml:space="preserve">
+    <value>{0} is a link or junction, so what it leads to can change. An administrator must remove it, or take {1} out of PATH.</value>
+  </data>
+  <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
+    <value>{0} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.</value>
+  </data>
 </root>

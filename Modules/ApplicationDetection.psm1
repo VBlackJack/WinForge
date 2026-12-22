@@ -45,6 +45,7 @@ $script:DependencyPaths = @(
     Join-Path $script:RepositoryRoot 'Core\Core.psm1'
     Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
     Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
+    Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1'
     Join-Path $script:ModuleRoot 'EnvironmentDetection.psm1'
     Join-Path $script:ModuleRoot 'WingetCache.psm1'
     Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
@@ -65,8 +66,10 @@ $script:RequiredFunctions = @(
     'Get-DetectionAllowlist'
     'Get-LogString'
     'Get-RegistryPath'
+    'Get-RunnableChocolatey'
     'Get-Timeout'
     'Invoke-NativeCommandUtf8'
+    'Resolve-DetectionProgram'
     'Test-CommandExists'
     'Test-DetectionArgumentAllowed'
     'Test-RegistryPathAllowed'
@@ -1014,10 +1017,11 @@ function Get-InstalledAppVersion {
         }
     }
 
-    # Try Chocolatey
-    if ($ChocolateyId -and (Get-Command -Name 'choco' -ErrorAction SilentlyContinue)) {
+    # Try Chocolatey: a refused or absent one leaves the version unknown
+    $choco = if ($ChocolateyId) { Get-RunnableChocolatey }
+    if ($choco -and $choco.Program) {
         try {
-            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments -PackageName $ChocolateyId -Exact)
+            $result = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @(Get-ChocolateyListArguments -PackageName $ChocolateyId -Exact)
             $output = $result.Output
             if ($output -match "$([regex]::Escape($ChocolateyId))\s+([\d\.]+)") {
                 return $Matches[1]
@@ -1145,8 +1149,9 @@ function Test-ApplicationByName {
     }
 
     try {
-        if (Test-CommandExists -Name 'choco') {
-            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments -PackageName $Name -Exact)
+        $choco = Get-RunnableChocolatey
+        if ($choco.Program) {
+            $result = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @(Get-ChocolateyListArguments -PackageName $Name -Exact)
             $chocoList = $result.Output
             $chocoRow = '(?m)^' + [regex]::Escape($Name) + '(?!\S)'
             if ($chocoList -match $chocoRow -and $chocoList -notmatch '\b0 packages installed') {
@@ -1234,8 +1239,13 @@ function Test-ApplicationInstalled {
                         Write-Status -Message (Get-LogString -Key 'detect.security.dangerous_arguments' -Parameters @{ Executable = $executable }) -Level 'Warning'
                         $detected = $false
                     }
+                    # A rule that runs choco gets the judged program; a refused one is
+                    # there, so it must not read as "not installed"
+                    elseif (($target = Resolve-DetectionProgram -FilePath $executable).Refusal) {
+                        $detected = $true
+                    }
                     # Validate executable exists
-                    elseif (Get-Command -Name $executable -ErrorAction SilentlyContinue) {
+                    elseif ($target.Program -and (Get-Command -Name $target.Program -ErrorAction SilentlyContinue)) {
                         # Check if we need to verify output content (Arguments field contains expected pattern)
                         $expectedPattern = if ($Application.Detection.PSObject.Properties['Arguments']) { $Application.Detection.Arguments } else { $null }
 
@@ -1245,13 +1255,13 @@ function Test-ApplicationInstalled {
                         if ($expectedPattern) {
                             # Run command and capture output for pattern matching
                             # Security: Use array splatting to prevent argument injection
-                            $commandResult = Invoke-NativeCommandUtf8 -FilePath $executable -ArgumentList $argArray
+                            $commandResult = Invoke-NativeCommandUtf8 -FilePath $target.Program -ArgumentList $argArray
                             $output = $commandResult.Output
                             $detected = $output -match [regex]::Escape($expectedPattern)
                         } else {
                             # Only the exit code proves presence here.
                             # Start-Process would open a script such as codex.ps1 in its editor.
-                            $detected = (Invoke-NativeCommandUtf8 -FilePath $executable -ArgumentList $argArray).ExitCode -eq $script:SuccessExitCode
+                            $detected = (Invoke-NativeCommandUtf8 -FilePath $target.Program -ArgumentList $argArray).ExitCode -eq $script:SuccessExitCode
                         }
                     }
                 } catch {
@@ -1604,6 +1614,11 @@ function Test-ApplicationInstalledFast {
                         # metacharacters, because an allowlisted interpreter needs none.
                         Write-Status -Message (Get-LogString -Key 'detect.security.dangerous_arguments' -Parameters @{ Executable = $executable }) -Level 'Warning'
                         $detected = $false
+                    } elseif (($target = Resolve-DetectionProgram -FilePath $executable).Refusal) {
+                        # There, but its version is unknown
+                        $detected = $true
+                    } elseif (-not $target.Program) {
+                        $detected = $false
                     } else {
                         # Check if this command output is cached
                         $output = $null
@@ -1635,11 +1650,11 @@ function Test-ApplicationInstalledFast {
                                     $version = $matches[1]
                                 }
                             }
-                        } elseif (Get-Command -Name $executable -ErrorAction SilentlyContinue) {
+                        } elseif (Get-Command -Name $target.Program -ErrorAction SilentlyContinue) {
                             # Fallback: execute command if not cached. Split arguments into
                             # an array and splat so the shell never re-interprets them (I4).
                             $argArray = @(ConvertTo-DetectionArgumentArray -Arguments $arguments)
-                            $commandResult = Invoke-NativeCommandUtf8 -FilePath $executable -ArgumentList $argArray
+                            $commandResult = Invoke-NativeCommandUtf8 -FilePath $target.Program -ArgumentList $argArray
                             $output = $commandResult.Output
                             $versionOutput = if ($expectedPattern) {
                                 (($output -join "`n") -split '\r?\n' | Where-Object { $_ -match [regex]::Escape($expectedPattern) }) -join "`n"

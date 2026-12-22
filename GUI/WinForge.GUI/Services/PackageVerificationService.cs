@@ -73,23 +73,23 @@ public partial class PackageVerificationService : IPackageVerificationService
     private static partial Regex VersionPattern();
 
     private readonly Lazy<bool> _wingetAvailable;
-    private readonly Lazy<bool> _chocoAvailable;
+    private readonly IChocolateyProgramService _chocolatey;
 
     /// <summary>
     /// Initializes a new instance of PackageVerificationService.
     /// </summary>
-    public PackageVerificationService(ILoggerFactory? loggerFactory = null)
+    public PackageVerificationService(ILoggerFactory? loggerFactory = null, IChocolateyProgramService? chocolatey = null)
     {
+        _chocolatey = chocolatey ?? new ChocolateyProgramService(loggerFactory);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PackageVerificationService>();
         _wingetAvailable = new Lazy<bool>(CheckWingetAvailable);
-        _chocoAvailable = new Lazy<bool>(CheckChocoAvailable);
     }
 
     /// <inheritdoc/>
     public bool IsWingetAvailable => _wingetAvailable.Value;
 
     /// <inheritdoc/>
-    public bool IsChocolateyAvailable => _chocoAvailable.Value;
+    public bool IsChocolateyAvailable => _chocolatey.Find() != default;
 
     /// <inheritdoc/>
     public async Task<PackageVerificationResult> VerifyWingetPackageAsync(
@@ -157,15 +157,17 @@ public partial class PackageVerificationService : IPackageVerificationService
             return PackageVerificationResult.Error(packageName, PackageSource.Chocolatey, "Invalid package name format");
         }
 
-        if (!IsChocolateyAvailable)
+        ChocolateyProgram chocolatey = _chocolatey.Find();
+        if (chocolatey.Path is null)
         {
-            return PackageVerificationResult.Error(packageName, PackageSource.Chocolatey, "Chocolatey is not available");
+            return PackageVerificationResult.Error(
+                packageName, PackageSource.Chocolatey, chocolatey.Refusal ?? "Chocolatey is not available");
         }
 
         try
         {
             (int ExitCode, string Output) result = await RunProcessAsync(
-                "choco",
+                chocolatey.Path,
                 $"search \"{packageName}\" --exact --limit-output",
                 cancellationToken);
 
@@ -361,19 +363,6 @@ public partial class PackageVerificationService : IPackageVerificationService
         try
         {
             (int ExitCode, string Output) result = RunProcessSync("winget", "--version");
-            return result.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool CheckChocoAvailable()
-    {
-        try
-        {
-            (int ExitCode, string Output) result = RunProcessSync("choco", "--version");
             return result.ExitCode == 0;
         }
         catch

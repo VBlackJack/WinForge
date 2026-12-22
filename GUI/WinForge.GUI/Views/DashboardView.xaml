@@ -365,13 +365,15 @@
                                            FontSize="{StaticResource FontSizeCaption}"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 <StackPanel Orientation="Horizontal">
-                                    <ui:SymbolIcon Symbol="{Binding ChocolateyInstalled, Converter={StaticResource BoolToInstalledIconConverter}}"
+                                    <ui:SymbolIcon Symbol="{Binding ChocolateyUsable, Converter={StaticResource BoolToInstalledIconConverter}}"
                                                    Width="16" Height="16"
-                                                   Foreground="{Binding ChocolateyInstalled, Converter={StaticResource BoolToInstalledColorConverter}}"
+                                                   Foreground="{Binding ChocolateyUsable, Converter={StaticResource BoolToInstalledColorConverter}}"
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,6,0"/>
                                     <TextBlock Text="{Binding ChocolateyVersion}"
-                                               FontSize="{StaticResource FontSizeBody}"/>
+                                               FontSize="{StaticResource FontSizeBody}"
+                                               ToolTip="{Binding ChocolateyRefusal}"
+                                               AutomationProperties.HelpText="{Binding ChocolateyRefusal}"/>
                                 </StackPanel>
                             </StackPanel>
 

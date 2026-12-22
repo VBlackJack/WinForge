@@ -453,3 +453,38 @@ Describe 'Store product identifier in the Winget field' {
         @(Invoke-SchemaLint -Applications @($app) | Where-Object Reason -eq 'store-id-in-winget-field').Count | Should -Be 0
     }
 }
+
+Describe 'A choco that is refused' {
+    It 'is a skip with its own reason' {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } }
+
+        $probe = Test-ChocolateyIdentifier -Identifier 'fixture'
+
+        $probe.Status | Should -Be 'Skipped'
+        $probe.Reason | Should -Be 'choco-cli-refused'
+        $probe.Detail | Should -Be 'refused: fixture'
+    }
+
+    It 'counts as a coverage gap, so a run that checked nothing does not look green' {
+        $results = @([pscustomobject]@{ Source = 'Chocolatey'; Reason = 'choco-cli-refused' })
+
+        $gaps = @(Get-CoverageGap -Results $results)
+
+        $gaps.Count | Should -Be 1
+        $gaps[0].Reason | Should -Be 'choco-cli-refused'
+        $gaps[0].SkippedCount | Should -Be 1
+    }
+}
+
+Describe 'Get-ProbeEnvironment and Chocolatey' {
+    It 'says <Expected> when choco is <Name>' -ForEach @(
+        @{ Name = 'runnable'; Program = 'C:\tools\choco.exe'; Refusal = $null; Expected = $true }
+        @{ Name = 'refused'; Program = $null; Refusal = 'refused: fixture'; Expected = $false }
+        @{ Name = 'absent'; Program = $null; Refusal = $null; Expected = $false }
+    ) {
+        $script:Answer = [pscustomobject]@{ Program = $Program; Refusal = $Refusal }
+        Mock Get-RunnableChocolatey { $script:Answer }
+
+        (Get-ProbeEnvironment).ChocolateyAvailable | Should -Be $Expected
+    }
+}

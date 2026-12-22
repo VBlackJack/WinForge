@@ -84,3 +84,32 @@ Describe 'Detection modules imported in a clean process' {
             Should -Match 'cannot load, missing: .*Test-DetectionArgumentAllowed'
     }
 }
+
+Describe 'Modules that run Chocolatey, each imported in a clean process' {
+    It 'reaches the trust check from <Module>' -ForEach @(
+        @{ Module = 'ApplicationDatabase'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'ApplicationDetection'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'InstallationMethods'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'InstallationOrchestrator'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'ParallelDetection'; Function = 'Resolve-DetectionProgram' }
+        @{ Module = 'Prerequisites'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'SourceHealthCheck'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'WingetCache'; Function = 'Get-RunnableChocolatey' }
+    ) {
+        # Judged for real when the session is elevated; no program is run
+        $call = if ($Function -eq 'Resolve-DetectionProgram') { "$Function -FilePath 'choco'" } else { $Function }
+        $scenario = "Import-Module '$script:Root\Modules\$Module.psm1' -Force`n" +
+            "& (Get-Module $Module) { `$answer = $call; `$answer.PSObject.Properties.Name -join ',' }"
+
+        Invoke-InCleanProcess $scenario | Should -BeLike '*Program,Refusal'
+    }
+}
+
+Describe 'The orchestrator imported in a clean process' {
+    It 'reaches the question of who holds a Chocolatey package' {
+        $scenario = "Import-Module '$script:Root\Modules\InstallationOrchestrator.psm1' -Force`n" +
+            "& (Get-Module InstallationOrchestrator) { [bool](Get-Command Test-ChocolateyPackageInstalled -ErrorAction SilentlyContinue) }"
+
+        Invoke-InCleanProcess $scenario | Should -BeLike '*True'
+    }
+}

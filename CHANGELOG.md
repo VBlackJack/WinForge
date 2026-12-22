@@ -19,6 +19,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The files of a scheduled deployment are owned by Administrators, and scheduling is refused otherwise.
 - An elevated run also checks an already installed Chocolatey found through PATH, and the desktop application no longer keeps a user value of its install folder.
 - A Chocolatey whose files an administrator account owns is accepted, and a refused one is reported as such and not run while the prerequisites are installed.
+- Elevated runs of the application, the engine and the tools check Chocolatey each time before running it. They refuse a program that a standard user could change or replace, that is not on a fixed drive of the PC, or that is reached through a link. The program its shortcut starts is checked too, and a user value of its settings folder is ignored.
+- A refused Chocolatey is reported with the reason, never as not installed. Installations go on with the other sources, an update or an uninstall says why it did not run, and WinGet works as before.
 
 ### Fixed
 
