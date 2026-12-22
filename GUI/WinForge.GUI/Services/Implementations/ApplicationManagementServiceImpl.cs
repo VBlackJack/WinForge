@@ -950,7 +950,7 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
                     rejectedInvalidPackageId = true;
                 }
 
-                UpdateAttempt attempt = UpdateAttempt.NotAttempted;
+                UpdateAttempt attempt;
                 if (string.Equals(preferredUpdateSource, UpdateSourcePolicy.SourceChocolatey, StringComparison.OrdinalIgnoreCase))
                 {
                     logBuilder.AppendLine($"Preferred update source: {UpdateSourcePolicy.SourceChocolatey}");
