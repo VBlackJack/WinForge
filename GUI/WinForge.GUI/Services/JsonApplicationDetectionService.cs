@@ -141,14 +141,14 @@ public class JsonApplicationDetectionService
         if (_applicationDatabase!.TryGetValue(appId, out ApplicationJsonEntry? app) && app.Detection != null)
         {
             string primaryId = app.GetPrimaryId(appId);
-            return await DetectAsync(primaryId, app.Name, app.Detection);
+            return (await DetectAsync(primaryId, app.Name, app.Detection)).Result;
         }
 
         // Try reverse lookup (WinGet/Chocolatey ID)
         if (_wingetIdToJsonKey!.TryGetValue(appId, out string? jsonKey) &&
             _applicationDatabase.TryGetValue(jsonKey, out app) && app.Detection != null)
         {
-            return await DetectAsync(appId, app.Name, app.Detection);
+            return (await DetectAsync(appId, app.Name, app.Detection)).Result;
         }
 
         return null;
@@ -166,9 +166,34 @@ public class JsonApplicationDetectionService
         IEnumerable<string>? appIds = null,
         CancellationToken cancellationToken = default)
     {
-        EnsureDatabaseLoaded();
-
         Dictionary<string, InstalledPackageInfo> results = new Dictionary<string, InstalledPackageInfo>(StringComparer.OrdinalIgnoreCase);
+
+        foreach ((string jsonKey, InstalledPackageInfo? info) in await EvaluateRulesAsync(appIds, cancellationToken))
+        {
+            if (info == null)
+            {
+                continue;
+            }
+
+            results[jsonKey] = info;
+            if (!string.Equals(jsonKey, info.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                results[info.Id] = info;
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Evaluates the detection rules. A null value means the rule found the application
+    /// absent; a rule that could not be evaluated has no entry.
+    /// </summary>
+    internal async Task<Dictionary<string, InstalledPackageInfo?>> EvaluateRulesAsync(
+        IEnumerable<string>? appIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureDatabaseLoaded();
 
         IEnumerable<KeyValuePair<string, ApplicationJsonEntry>> appsToCheck;
 
@@ -195,15 +220,16 @@ public class JsonApplicationDetectionService
 
         // Use parallel detection for performance, but limit concurrency
         using SemaphoreSlim semaphore = new SemaphoreSlim(4);
-        IEnumerable<Task<(string JsonKey, string PrimaryId, InstalledPackageInfo? Result)>> tasks = appsToCheck.Select(async kvp =>
+        IEnumerable<Task<(string JsonKey, bool Evaluated, InstalledPackageInfo? Result)>> tasks = appsToCheck.Select(async kvp =>
         {
             await semaphore.WaitAsync(cancellationToken);
             try
             {
                 // Use WinGet ID as the key for results (matches ApplicationModel.AppId)
                 string primaryId = kvp.Value.GetPrimaryId(kvp.Key);
-                InstalledPackageInfo? result = await DetectAsync(primaryId, kvp.Value.Name, kvp.Value.Detection!);
-                return (JsonKey: kvp.Key, PrimaryId: primaryId, Result: result);
+                (bool evaluated, InstalledPackageInfo? result) =
+                    await DetectAsync(primaryId, kvp.Value.Name, kvp.Value.Detection!);
+                return (JsonKey: kvp.Key, Evaluated: evaluated, Result: result);
             }
             finally
             {
@@ -211,48 +237,39 @@ public class JsonApplicationDetectionService
             }
         });
 
-        (string JsonKey, string PrimaryId, InstalledPackageInfo? Result)[] detectionResults = await Task.WhenAll(tasks);
-
-        foreach ((string? jsonKey, string? primaryId, InstalledPackageInfo? info) in detectionResults)
-        {
-            if (info != null)
-            {
-                results[jsonKey] = info;
-                if (!string.Equals(jsonKey, primaryId, StringComparison.OrdinalIgnoreCase))
-                {
-                    results[primaryId] = info;
-                }
-            }
-        }
-
-        return results;
+        return (await Task.WhenAll(tasks))
+            .Where(answer => answer.Evaluated)
+            .ToDictionary(answer => answer.JsonKey, answer => answer.Result, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
     /// Performs detection based on the configured method.
     /// </summary>
-    private async Task<InstalledPackageInfo?> DetectAsync(string appId, string appName, DetectionConfiguration config)
+    private async Task<(bool Evaluated, InstalledPackageInfo? Result)> DetectAsync(
+        string appId,
+        string appName,
+        DetectionConfiguration config)
     {
         try
         {
             DetectionProbeResult result = await _probe.ProbeAsync(config, PathValidationPolicy.Strict);
             if (result.Outcome != DetectionOutcome.Found)
             {
-                return null;
+                return (result.Outcome == DetectionOutcome.NotFound, null);
             }
 
-            return new InstalledPackageInfo
+            return (true, new InstalledPackageInfo
             {
                 Id = appId,
                 Name = appName,
                 InstalledVersion = result.Version ?? Loc.Status_Installed,
                 Source = result.Source
-            };
+            });
         }
         catch (Exception ex)
         {
             _logger.LogError($"Detection error for {appId}", ex);
-            return null;
+            return (false, null);
         }
     }
 

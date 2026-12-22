@@ -4,7 +4,7 @@
     "description": "Allowlist for the Command detection method, enforced by every path that may launch an executable named by a (potentially untrusted) applications catalog: the GUI detection probe, the post-update verification in the application-management service, and the PowerShell detection modules. allowedExecutables restricts WHICH programs may run; allowedArguments restricts WHAT they may be asked to do. Both are required: the executable list alone is not a boundary because it permits interpreters (python, node, pwsh, ruby, perl, php) that accept code as an argument, so 'pwsh -Command Start-Process calc' would otherwise run even though it contains no shell metacharacters. Detection only ever needs to ask a program for its version.",
     "version": "1.0.0",
     "author": "Julien Bombled",
-    "lastUpdated": "2026-06-19"
+    "lastUpdated": "2026-12-22"
   },
   "allowedArguments": [
     "--version",
@@ -12,7 +12,8 @@
     "-v",
     "-V",
     "version",
-    "--list-runtimes"
+    "--list-runtimes",
+    "--list-sdks"
   ],
   "allowedExecutables": [
     "java", "java.exe",

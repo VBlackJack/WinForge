@@ -25,7 +25,7 @@ $script:ModuleRoot = Split-Path -Parent $PSCommandPath
 $script:DetectionAllowlistModulePath = Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
 if (-not (Get-Command -Name Get-DetectionArgumentAllowlist -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DetectionAllowlistModulePath) {
-        Import-Module -Name $script:DetectionAllowlistModulePath -Force
+        Import-Module -Name $script:DetectionAllowlistModulePath
     }
 }
 

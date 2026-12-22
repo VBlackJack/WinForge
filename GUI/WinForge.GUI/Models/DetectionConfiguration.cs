@@ -16,13 +16,14 @@
 
 #nullable enable
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace WinForge.GUI.Models;
 
 /// <summary>
 /// Represents the detection configuration for an application from applications.json.
-/// Supports multiple detection methods: Registry, Command, File, WindowsFeature.
+/// Supports multiple detection methods: Registry, Command, File, StoreApp, WindowsFeature.
 /// </summary>
 public class DetectionConfiguration
 {
@@ -41,6 +42,18 @@ public class DetectionConfiguration
     public string? Path { get; set; }
 
     /// <summary>
+    /// For Registry/File: Further paths, tried in order after <see cref="Path"/>.
+    /// </summary>
+    [JsonPropertyName("AlternatePaths")]
+    public List<string>? AlternatePaths { get; set; }
+
+    /// <summary>
+    /// For StoreApp: The AppX package name, or its beginning.
+    /// </summary>
+    [JsonPropertyName("PackageName")]
+    public string? PackageName { get; set; }
+
+    /// <summary>
     /// For Registry: The registry value name containing the version.
     /// </summary>
     [JsonPropertyName("VersionKey")]
@@ -57,6 +70,13 @@ public class DetectionConfiguration
     /// </summary>
     [JsonPropertyName("ExpectedValue")]
     public string? ExpectedValue { get; set; }
+
+    /// <summary>
+    /// For Registry: the number held by RegistryValue must be at least this one.
+    /// Kept as raw JSON so that a value that is not a number only fails its own rule.
+    /// </summary>
+    [JsonPropertyName("MinimumValue")]
+    public JsonElement? MinimumValue { get; set; }
 
     /// <summary>
     /// For Command: The command to execute (e.g., "dotnet --list-runtimes").
@@ -164,4 +184,5 @@ public static class DetectionMethodStrings
     public const string Command = "Command";
     public const string File = "File";
     public const string WindowsFeature = "WindowsFeature";
+    public const string StoreApp = "StoreApp";
 }

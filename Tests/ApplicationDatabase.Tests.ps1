@@ -739,6 +739,84 @@ Describe 'ApplicationDatabase Extended Coverage' {
             (Get-ApplicationById -AppId 'NewTool') | Should -BeNullOrEmpty
         }
 
+        It 'Should drop the checksum of a replaced DirectUrl unless a new one is given' {
+            $backupsRoot = $script:TempBackupsRoot
+            Mock Get-WinForgeDirectory { $backupsRoot } -ModuleName ApplicationDatabase
+            Write-TestApplicationDatabaseFixture -Path $script:TempDatabasePath -EmitBom
+            InModuleScope ApplicationDatabase -Parameters @{ TempDatabasePath = $script:TempDatabasePath } {
+                $Script:DatabasePath = $TempDatabasePath
+                $Script:DatabaseCache = $null
+                $Script:DatabaseLastModified = $null
+            }
+
+            $oldHash = 'A' * 64
+            $newHash = 'B' * 64
+            $edited = Get-ApplicationById -AppId 'BaseApp' | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $edited.Sources | Add-Member -NotePropertyName 'DirectUrl' -NotePropertyValue 'https://example.com/old.exe' -Force
+            $edited.Sources | Add-Member -NotePropertyName 'ExpectedSHA256' -NotePropertyValue $oldHash -Force
+            (Set-Application -Application $edited).Success | Should -Be $true
+            (Get-ApplicationDatabase -ForceReload).Applications.BaseApp.Sources.ExpectedSHA256 | Should -Be $oldHash
+
+            $edited.Sources.DirectUrl = 'https://example.com/new.exe'
+            (Set-Application -Application $edited).Success | Should -Be $true
+            $saved = (Get-ApplicationDatabase -ForceReload).Applications.BaseApp.Sources
+            $saved.PSObject.Properties['ExpectedSHA256'] | Should -BeNullOrEmpty
+
+            $edited.Sources.DirectUrl = 'https://example.com/newer.exe'
+            $edited.Sources.ExpectedSHA256 = $newHash
+            (Set-Application -Application $edited).Success | Should -Be $true
+            (Get-ApplicationDatabase -ForceReload).Applications.BaseApp.Sources.ExpectedSHA256 | Should -Be $newHash
+        }
+
+        It 'Should persist edited optional fields of an existing entry without losing or duplicating any' {
+            $backupsRoot = $script:TempBackupsRoot
+            Mock Get-WinForgeDirectory { $backupsRoot } -ModuleName ApplicationDatabase
+            Write-TestApplicationDatabaseFixture -Path $script:TempDatabasePath -EmitBom
+            InModuleScope ApplicationDatabase -Parameters @{ TempDatabasePath = $script:TempDatabasePath } {
+                $Script:DatabasePath = $TempDatabasePath
+                $Script:DatabaseCache = $null
+                $Script:DatabaseLastModified = $null
+            }
+
+            $edited = Get-ApplicationById -AppId 'BaseApp' | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $edited | Add-Member -NotePropertyName 'InstallArguments' -NotePropertyValue '/S' -Force
+            $edited | Add-Member -NotePropertyName 'PreferredUpdateSource' -NotePropertyValue 'Winget' -Force
+            $expectedNames = @($edited.PSObject.Properties.Name | Where-Object { $_ -ne 'AppId' } | Sort-Object)
+
+            (Set-Application -Application $edited).Success | Should -Be $true
+
+            $saved = (Get-ApplicationDatabase -ForceReload).Applications.BaseApp
+            $saved.InstallArguments | Should -Be '/S'
+            $saved.PreferredUpdateSource | Should -Be 'Winget'
+            @($saved.Dependencies).Count | Should -Be 2
+            $saved.Detection.Value | Should -Be 'C:\BaseApp\BaseApp.exe'
+            @($saved.PSObject.Properties.Name | Sort-Object) | Should -Be $expectedNames
+
+            $cleared = Get-ApplicationById -AppId 'BaseApp' | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $cleared.InstallArguments = ''
+            $cleared.PreferredUpdateSource = $null
+
+            (Set-Application -Application $cleared).Success | Should -Be $true
+
+            $saved = (Get-ApplicationDatabase -ForceReload).Applications.BaseApp
+            $saved.PSObject.Properties['InstallArguments'] | Should -BeNullOrEmpty
+            $saved.PSObject.Properties['PreferredUpdateSource'] | Should -BeNullOrEmpty
+        }
+
+        It 'Should accept every entry of the shipped catalogue' {
+            $catalogue = Get-Content -Path $script:DatabasePath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $failures = @(foreach ($property in $catalogue.Applications.PSObject.Properties) {
+                $entry = $property.Value
+                $entry | Add-Member -NotePropertyName 'AppId' -NotePropertyValue $property.Name -Force
+                $validation = Test-ApplicationConfiguration -Application $entry
+                if (-not $validation.IsValid) {
+                    '{0}: {1}' -f $property.Name, (@($validation.Errors.Field) -join ',')
+                }
+            })
+
+            $failures | Should -BeNullOrEmpty
+        }
+
         It 'Should not rewrite database when application is unchanged' {
             Write-TestApplicationDatabaseFixture -Path $script:TempDatabasePath -EmitBom
             InModuleScope ApplicationDatabase -Parameters @{ TempDatabasePath = $script:TempDatabasePath } {
@@ -851,5 +929,28 @@ Describe 'ApplicationDatabase - Command detection allowlist coverage' {
         $violations = @($script:CommandExecutables | Where-Object { $_.Executable -notin $script:AllowedExecutables })
         $report = ($violations | ForEach-Object { "$($_.Id) -> '$($_.Executable)'" }) -join '; '
         $violations | Should -BeNullOrEmpty -Because "these Command detections reference non-allowlisted executables and would never detect: $report"
+    }
+}
+
+Describe 'ApplicationDatabase - stale hash in both fields' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDatabase.psm1') -Force
+    }
+
+    It 'drops <Fields> when the URL changes without a new hash' -ForEach @(
+        @{ Fields = @('ExpectedSHA256', 'SHA256') }
+        @{ Fields = @('SHA256') }
+    ) {
+        InModuleScope ApplicationDatabase -Parameters @{ Fields = $Fields } {
+            param($Fields)
+            $hash = 'A' * 64
+            $stored = [PSCustomObject]@{ Sources = [PSCustomObject]@{ DirectUrl = 'https://example.com/a.exe'; ExpectedSHA256 = $hash; SHA256 = $hash } }
+            $sources = [PSCustomObject]@{ DirectUrl = 'https://example.com/b.exe' }
+            foreach ($field in $Fields) { $sources | Add-Member -NotePropertyName $field -NotePropertyValue $hash }
+
+            Remove-StaleChecksum -Entry ([PSCustomObject]@{ Sources = $sources }) -StoredEntry $stored
+
+            foreach ($field in $Fields) { $sources.PSObject.Properties[$field] | Should -BeNullOrEmpty }
+        }
     }
 }

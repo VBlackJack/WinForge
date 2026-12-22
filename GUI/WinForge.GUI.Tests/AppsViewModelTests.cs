@@ -2396,6 +2396,29 @@ public class AppsViewModelTests
         Assert.True(FindApp(viewModel, "Git.Git").IsSelected);
     }
 
+    [Fact]
+    public async Task UpdateCurrentProfile_ShouldKeepIdsThatLeftTheCatalogue()
+    {
+        using TestProfilesDirectory profiles = new(("Work", [], ["Git.Git", "Gone.App"]));
+        MockPowerShellBridge bridge = CreateMockBridge();
+        bridge.AvailableProfiles = ["Work"];
+        AppsViewModel viewModel = CreateViewModel(bridge, pathService: profiles.PathService);
+        await viewModel.InitializeAsync();
+        ClearSelection(viewModel);
+        viewModel.SelectedProfile = "Work";
+        await WaitForConditionAsync(() => FindApp(viewModel, "Git.Git").IsSelected);
+
+        await viewModel.UpdateCurrentProfileCommand.ExecuteAsync(null);
+
+        string savedPath = Path.Join(profiles.PathService.UserProfilesDirectory, "Work.json");
+        using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(savedPath));
+        Assert.Equal(
+            ["Git.Git", "Gone.App"],
+            document.RootElement.GetProperty("Applications").EnumerateArray()
+                .Select(element => element.GetString()!)
+                .ToArray());
+    }
+
     private sealed class TestProfilesDirectory : IDisposable
     {
         private readonly string _profilesPath;

@@ -43,7 +43,7 @@ $script:LocalizationModulePath = Join-Path (Split-Path -Parent $PSCommandPath) '
 $script:StructuredLoggingPath = Join-Path (Split-Path -Parent $PSCommandPath) 'StructuredLogging.psm1'
 if (Test-Path -Path $script:StructuredLoggingPath) {
     try {
-        Import-Module -Name $script:StructuredLoggingPath -Force -ErrorAction Stop
+        Import-Module -Name $script:StructuredLoggingPath -ErrorAction Stop
         $script:StructuredLoggingEnabled = $true
     } catch {
         $script:StructuredLoggingEnabled = $false
@@ -54,7 +54,7 @@ if (Test-Path -Path $script:StructuredLoggingPath) {
 
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationModulePath) {
-        Import-Module -Name $script:LocalizationModulePath -Force
+        Import-Module -Name $script:LocalizationModulePath
     }
 }
 
@@ -839,7 +839,7 @@ $script:LocalizationModulePath = Join-Path -Path $PSScriptRoot -ChildPath 'Local
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationModulePath) {
         try {
-            Import-Module -Name $script:LocalizationModulePath -Force -ErrorAction Stop
+            Import-Module -Name $script:LocalizationModulePath -ErrorAction Stop
         } catch {
             # Bootstrap: intentional exception - localization not yet loaded
             Write-Warning "Failed to load Localization module: $($_.Exception.Message)"

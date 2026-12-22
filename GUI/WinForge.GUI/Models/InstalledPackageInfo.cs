@@ -116,6 +116,21 @@ public class BatchDetectionResult
     /// <summary>All detected packages indexed by ID (case-insensitive).</summary>
     public Dictionary<string, InstalledPackageInfo> Packages { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Answer of each catalogue detection rule that could be evaluated, by catalogue key;
+    /// null means the rule found the application absent.
+    /// </summary>
+    public IReadOnlyDictionary<string, InstalledPackageInfo?> RuleResults { get; init; } =
+        new Dictionary<string, InstalledPackageInfo?>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Output of winget list, read when the WinGet module supplies no packages.
+    /// </summary>
+    public string WingetList { get; init; } = string.Empty;
+
+    /// <summary>Whether every source of the scan answered; a silent source hides nothing otherwise.</summary>
+    public bool IsComplete { get; init; } = true;
+
     /// <summary>Time taken for detection.</summary>
     public TimeSpan DetectionTime { get; init; }
 

@@ -487,3 +487,19 @@ Describe 'Get-ChocolateyListArguments' {
         @(Get-ChocolateyListArguments) | Should -Be @('list')
     }
 }
+
+Describe 'WingetCache - a failed list is not an empty machine' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\WingetCache.psm1') -Force
+    }
+
+    It 'asks again after a failed winget list' {
+        Mock Get-Command -ModuleName WingetCache -ParameterFilter { $Name -eq 'winget' } { [PSCustomObject]@{ Name = 'winget' } }
+        Mock Invoke-NativeCommandUtf8 -ModuleName WingetCache { [PSCustomObject]@{ Output = 'timed out'; ExitCode = -1 } }
+
+        Get-CachedWingetList -Force | Should -BeNullOrEmpty
+        Get-CachedWingetList | Should -BeNullOrEmpty
+
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName WingetCache -Times 2 -Exactly
+    }
+}

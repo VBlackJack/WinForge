@@ -37,7 +37,7 @@ $script:CoreModulePath = Join-Path $script:RepositoryRoot 'Core\Core.psm1'
 
 if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:CoreModulePath) {
-        Import-Module -Name $script:CoreModulePath -Force
+        Import-Module -Name $script:CoreModulePath
     }
 }
 
@@ -45,7 +45,7 @@ if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
 $script:LocalizationModulePath = Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationModulePath) {
-        Import-Module -Name $script:LocalizationModulePath -Force
+        Import-Module -Name $script:LocalizationModulePath
     }
 }
 
@@ -53,7 +53,7 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
 $script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
 if (-not (Get-Command -Name Get-RegistryPath -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DirectoryConstantsPath) {
-        Import-Module -Name $script:DirectoryConstantsPath -Force
+        Import-Module -Name $script:DirectoryConstantsPath
     }
 }
 

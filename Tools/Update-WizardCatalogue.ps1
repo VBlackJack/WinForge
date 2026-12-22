@@ -1,0 +1,104 @@
+#Requires -Version 5.1
+#
+# Copyright 2026 Julien Bombled
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+<#
+.SYNOPSIS
+    Generates the application list used by the profile creator wizard.
+.DESCRIPTION
+    Writes Tools/applications-data.js from the Applications object of
+    Apps/Database/applications.json. The JSON text is minified as is, so the
+    output does not depend on the PowerShell edition that runs the script.
+.PARAMETER DatabasePath
+    Application database to read.
+.PARAMETER OutputPath
+    JavaScript file to write.
+.EXAMPLE
+    .\Tools\Update-WizardCatalogue.ps1
+.NOTES
+    Exit codes: 0 success, 1 failure (terminating error).
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [Parameter()]
+    [string]$DatabasePath,
+
+    [Parameter()]
+    [string]$OutputPath
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# Variable name that Tools/ProfileCreator.html reads.
+$wizardVariable = 'WINFORGE_APPS'
+
+# $PSScriptRoot is empty in parameter defaults under Windows PowerShell 5.1.
+if (-not $DatabasePath) {
+    $DatabasePath = Join-Path $PSScriptRoot '..\Apps\Database\applications.json'
+}
+if (-not $OutputPath) {
+    $OutputPath = Join-Path $PSScriptRoot 'applications-data.js'
+}
+
+$json = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $DatabasePath).ProviderPath, [System.Text.Encoding]::UTF8)
+
+# Strings are matched first so that braces and blanks inside them are left alone.
+$tokens = [regex]::Matches($json, '"(?:[^"\\]|\\.)*"|[{}]|[^"{}\s]+')
+
+$builder = New-Object System.Text.StringBuilder
+$depth = 0
+$found = $false
+$complete = $false
+$objectDepth = 0
+
+foreach ($match in $tokens) {
+    $token = $match.Value
+    if ($token -ceq '{') {
+        $depth++
+    }
+
+    if ($found) {
+        if ($objectDepth -eq 0 -and $token -ceq '{') {
+            $objectDepth = $depth
+        }
+        if ($objectDepth -gt 0) {
+            [void]$builder.Append($token)
+            if ($token -ceq '}' -and $depth -eq $objectDepth) {
+                $complete = $true
+                break
+            }
+        }
+    }
+    elseif ($depth -eq 1 -and $token -ceq '"Applications"') {
+        $found = $true
+    }
+
+    if ($token -ceq '}') {
+        $depth--
+    }
+}
+
+if (-not $complete) {
+    throw "No complete Applications object in $DatabasePath"
+}
+
+$content = "const $wizardVariable = $($builder.ToString());`n"
+
+if ($PSCmdlet.ShouldProcess($OutputPath, 'Write the wizard application list')) {
+    $fullOutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+    [System.IO.File]::WriteAllText($fullOutputPath, $content, (New-Object System.Text.UTF8Encoding($false)))
+}

@@ -410,3 +410,121 @@ Describe 'ParallelDetection Module' {
         }
     }
 }
+
+Describe 'ParallelDetection - alternate detection paths' {
+    It 'detects a File alternate through the dispatch' {
+        $app = [PSCustomObject]@{ Name = 'AltFixture'; Detection = [PSCustomObject]@{
+            Method = 'File'; Path = 'C:\NonExistent\primary.exe'; AlternatePaths = @('%SystemRoot%\System32\notepad.exe') } }
+        Test-AppInstalledParallel -App $app | Should -BeTrue
+    }
+
+    It 'detects a Registry alternate through the dispatch' {
+        $app = [PSCustomObject]@{ Name = 'AltFixture'; Detection = [PSCustomObject]@{
+            Method = 'Registry'; Path = 'HKLM:\SOFTWARE\NonExistent-7f3a'
+            AlternatePaths = @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion') } }
+        Test-AppInstalledParallel -App $app | Should -BeTrue
+    }
+}
+
+Describe 'ParallelDetection - identity matching' {
+    BeforeAll {
+        $script:SavedChocolatey = $env:ChocolateyInstall
+        $env:ChocolateyInstall = Join-Path $TestDrive 'choco'
+        $script:ChatFixture = [PSCustomObject]@{
+            Name = 'ChatGPT'
+            Sources = [PSCustomObject]@{ Winget = 'OpenAI.ChatGPT' }
+            Detection = [PSCustomObject]@{ Method = 'StoreApp'; PackageName = 'OpenAI.Codex' }
+        }
+    }
+
+    AfterAll {
+        $env:ChocolateyInstall = $script:SavedChocolatey
+    }
+
+    It 'does not take the winget id of the CLI for the AppX package' {
+        Test-AppInstalledParallel -App $script:ChatFixture -WingetListCache 'Codex CLI  OpenAI.Codex  0.9.0' | Should -BeFalse
+    }
+
+    It 'recognises the AppX package in the winget list' {
+        Test-AppInstalledParallel -App $script:ChatFixture -WingetListCache 'ChatGPT  MSIX\OpenAI.Codex_1.0_x64__abc  1.0' | Should -BeTrue
+    }
+
+    It 'does not recognise a name by a part of it when there is no rule' {
+        $app = [PSCustomObject]@{ Name = 'Winforge'; Detection = $null }
+        $list = "Logi Winforge HUB  Vendor.Hub  1.0`nWinforge Fixture Suite  Vendor.Suite  2.0"
+        Test-AppInstalledParallel -App $app -WingetListCache $list | Should -BeFalse
+    }
+
+    It 'overrides a negative rule with the exact winget id' {
+        $app = [PSCustomObject]@{
+            Name = 'Acme'
+            Sources = [PSCustomObject]@{ Winget = 'Acme.Tool' }
+            Detection = [PSCustomObject]@{ Method = 'File'; Path = (Join-Path $TestDrive 'absent.exe') }
+        }
+        Test-AppInstalledParallel -App $app -WingetListCache 'Acme  Acme.Tool  1.0' | Should -BeTrue
+    }
+}
+
+Describe 'ParallelDetection - registry minimum value' {
+    It '<Case>: <Expected>' -ForEach @(
+        @{ Case = 'equal'; Value = 'CurrentMajorVersionNumber'; Minimum = 10; Expected = $true }
+        @{ Case = 'higher'; Value = 'CurrentMajorVersionNumber'; Minimum = 9; Expected = $true }
+        @{ Case = 'lower'; Value = 'CurrentMajorVersionNumber'; Minimum = 11; Expected = $false }
+        @{ Case = 'value that is not a number'; Value = 'ProductName'; Minimum = 1; Expected = $false }
+        @{ Case = 'minimum that is not a number'; Value = 'CurrentMajorVersionNumber'; Minimum = 'ten'; Expected = $false }
+        @{ Case = 'missing value'; Value = 'WinforgeAbsent'; Minimum = 1; Expected = $false }
+    ) {
+        $rule = [PSCustomObject]@{
+            Method = 'Registry'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+            RegistryValue = $Value; MinimumValue = $Minimum
+        }
+        Test-AppInstalledParallel -App ([PSCustomObject]@{ Name = 'Winforge Fixture'; Detection = $rule }) | Should -Be $Expected
+    }
+}
+
+Describe 'ParallelDetection - installed applications stay visible' {
+    BeforeAll {
+        $script:SavedChocolatey = $env:ChocolateyInstall
+        $env:ChocolateyInstall = Join-Path $TestDrive 'choco'
+        $null = New-Item -ItemType Directory -Path (Join-Path $env:ChocolateyInstall 'lib\acme-leftover') -Force
+
+        function New-ReviewApp {
+            param([hashtable]$Sources = @{}, [hashtable]$Extra = @{})
+            $all = @{ Winget = $null; Chocolatey = $null; Store = $null }
+            foreach ($key in $Sources.Keys) { $all[$key] = $Sources[$key] }
+            $rule = @{ Method = 'File'; Path = 'C:\NonExistent\winforge-review.exe' }
+            foreach ($key in $Extra.Keys) { $rule[$key] = $Extra[$key] }
+            [PSCustomObject]@{ Name = 'Winforge Review'; Sources = [PSCustomObject]$all; Detection = [PSCustomObject]$rule }
+        }
+    }
+
+    AfterAll {
+        $env:ChocolateyInstall = $script:SavedChocolatey
+    }
+
+    It 'accepts a Store package name equal to the winget id' {
+        $app = New-ReviewApp -Sources @{ Winget = 'Vendor.Player' } -Extra @{ StorePackageNames = @('Vendor.Player') }
+        Test-AppInstalledParallel -App $app -WingetListCache 'Player  MSIX\Vendor.Player_1.0_x64__abc  1.0' | Should -BeTrue
+    }
+
+    It 'compares a package id alias with the winget list' {
+        $app = New-ReviewApp -Extra @{ Aliases = @('Vendor.Other.Edition') }
+        Test-AppInstalledParallel -App $app -WingetListCache 'Edition  Vendor.Other.Edition  2.0  winget' | Should -BeTrue
+    }
+
+    It 'does not count a Chocolatey folder without its package' {
+        $app = New-ReviewApp -Sources @{ Chocolatey = 'acme-leftover' }
+        Test-AppInstalledParallel -App $app -WingetListCache 'Nothing  Vendor.Nothing  1.0' | Should -BeFalse
+    }
+
+    It 'settles a truncated id with one exact query' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
+            [PSCustomObject]@{ Output = 'Tool  Vendor.Very.LongIdentifier  4.2'; ExitCode = 0 }
+        }
+        $app = New-ReviewApp -Sources @{ Winget = 'Vendor.Very.LongIdentifier' }
+        $list = "Tool  Vendor.Very.Long$([char]0x2026)  4.2  winget"
+
+        Test-AppInstalledParallel -App $app -WingetListCache $list | Should -BeTrue
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 1 -Exactly
+    }
+}

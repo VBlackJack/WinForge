@@ -44,14 +44,14 @@ $script:LocalizationModulePath = Join-Path $script:RepositoryRoot 'Core\Localiza
 if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue) -or
     -not (Get-Command -Name Invoke-NativeCommandUtf8 -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:CoreModulePath) {
-        Import-Module -Name $script:CoreModulePath -Force
+        Import-Module -Name $script:CoreModulePath
     }
 }
 
 # Import Localization module
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationModulePath) {
-        Import-Module -Name $script:LocalizationModulePath -Force
+        Import-Module -Name $script:LocalizationModulePath
     }
 }
 
@@ -59,7 +59,7 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
 $script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
 if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DirectoryConstantsPath) {
-        Import-Module -Name $script:DirectoryConstantsPath -Force
+        Import-Module -Name $script:DirectoryConstantsPath
     }
 }
 
@@ -257,6 +257,11 @@ function Get-CachedWingetList {
     try {
         $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--accept-source-agreements')
         $output = $result.Output
+        # A failed or interrupted list says nothing: caching it would mean "nothing installed".
+        if ($result.PSObject.Properties['ExitCode'] -and $result.ExitCode -ne 0) {
+            Write-Verbose "winget list failed with exit code $($result.ExitCode)"
+            return ""
+        }
         $script:WingetCache.ListCache = $output
         $script:WingetCache.ListCacheTime = Get-Date
         Write-Verbose "Cached winget list output ($($output.Length) chars)"

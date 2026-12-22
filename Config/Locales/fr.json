@@ -2155,14 +2155,14 @@
       "priority_invalid": "La priorite doit etre un entier valide, recu : {Value} ({Type})",
       "required_invalid": "Required doit etre un booleen valide (true/false/0/1), recu : {Value} ({Type})",
       "appid_required": "L'identifiant de l'application est requis",
-      "appid_format": "L'identifiant de l'application doit commencer par une lettre et ne contenir que des lettres, chiffres, points, tirets et underscores",
+      "appid_format": "L'identifiant de l'application doit commencer par une lettre ou un chiffre et ne contenir que des lettres, chiffres, points, tirets et underscores",
       "appid_exists": "L'identifiant d'application '{AppId}' existe deja",
       "name_required": "Le nom de l'application est requis",
       "category_required": "La categorie est requise",
       "source_required": "Au moins une source d'installation est requise",
       "directurl_format": "L'URL directe doit etre une URL HTTP ou HTTPS valide",
       "homepage_format": "La page d'accueil doit etre une URL HTTP ou HTTPS valide",
-      "priority_range": "La priorite doit etre comprise entre 1 et 100"
+      "priority_range": "La priorité doit être comprise entre {Minimum} et {Maximum}"
     },
     "validate": {
       "not_loaded": "Impossible de valider : base de donnees non chargee",
@@ -2211,7 +2211,6 @@
       "critical": "Critiques (aucune source saine) : {Count}"
     },
     "repair": {
-      "enabled_force_flag": "Activation du drapeau wingetForceOnHashMismatch",
       "flagged_dead_url": "URL directe morte signalee pour {AppName}",
       "updated_verified": "LastVerified mis a jour pour {AppName}"
     }

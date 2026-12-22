@@ -2155,14 +2155,14 @@
       "priority_invalid": "Priority must be a valid integer, got: {Value} ({Type})",
       "required_invalid": "Required must be a valid boolean (true/false/0/1), got: {Value} ({Type})",
       "appid_required": "Application ID is required",
-      "appid_format": "Application ID must start with a letter and contain only letters, numbers, dots, dashes, and underscores",
+      "appid_format": "Application ID must start with a letter or a number and contain only letters, numbers, dots, dashes, and underscores",
       "appid_exists": "Application ID '{AppId}' already exists",
       "name_required": "Application name is required",
       "category_required": "Category is required",
       "source_required": "At least one installation source is required",
       "directurl_format": "Direct URL must be a valid HTTP or HTTPS URL",
       "homepage_format": "Homepage must be a valid HTTP or HTTPS URL",
-      "priority_range": "Priority must be between 1 and 100"
+      "priority_range": "Priority must be between {Minimum} and {Maximum}"
     },
     "validate": {
       "not_loaded": "Cannot validate: Database not loaded",
@@ -2211,7 +2211,6 @@
       "critical": "Critical (no healthy sources): {Count}"
     },
     "repair": {
-      "enabled_force_flag": "Enabled wingetForceOnHashMismatch feature flag",
       "flagged_dead_url": "Flagged dead DirectUrl for {AppName}",
       "updated_verified": "Updated LastVerified for {AppName}"
     }

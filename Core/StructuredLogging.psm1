@@ -42,7 +42,7 @@ $script:LocalizationModulePath = Join-Path $script:ModuleRoot 'Localization.psm1
 
 if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DirectoryConstantsPath) {
-        Import-Module -Name $script:DirectoryConstantsPath -Force
+        Import-Module -Name $script:DirectoryConstantsPath
     } else {
         throw [System.IO.FileNotFoundException]::new("DirectoryConstants module not found: $script:DirectoryConstantsPath")
     }
@@ -51,7 +51,7 @@ if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)
 # Import Localization module for i18n support
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationModulePath) {
-        Import-Module -Name $script:LocalizationModulePath -Force
+        Import-Module -Name $script:LocalizationModulePath
     }
 }
 
@@ -996,7 +996,7 @@ function Get-LoggingStatistics {
     $newestLog = $null
 
     if (Test-Path -Path $jsonDir) {
-        $files = Get-ChildItem -Path $jsonDir -Filter '*.jsonl'
+        $files = @(Get-ChildItem -Path $jsonDir -Filter '*.jsonl')
         $fileCount = $files.Count
 
         foreach ($file in $files) {

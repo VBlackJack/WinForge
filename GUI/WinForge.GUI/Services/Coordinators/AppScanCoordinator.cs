@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-using System.Text;
 using WinForge.GUI.Models;
 using WinForge.GUI.Resources;
 using WinForge.GUI.Services.Coordinators.Internal;
@@ -27,6 +26,9 @@ namespace WinForge.GUI.Services.Coordinators;
 /// </summary>
 public sealed class AppScanCoordinator : IAppScanCoordinator
 {
+    // What winget puts at the end of a value it cut.
+    private const char CutValueMarker = '\u2026';
+
     private readonly IPowerShellBridge _powerShellBridge;
     private readonly IApplicationDetectionService _detectionService;
     private readonly IAppSettingsService _settingsService;
@@ -150,6 +152,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             if (batchUpdates.Count > 0)
             {
                 int matchedUpdates = ApplyBatchUpdates(installedApps, batchUpdates, cancellationToken);
+                matchedUpdates += await CheckCutUpdatesAsync(installedApps, batchUpdates, cancellationToken).ConfigureAwait(false);
                 _logger.LogInfo($"Batch update check: {batchUpdates.Count} updates found, {matchedUpdates} matched");
                 return matchedUpdates;
             }
@@ -177,6 +180,43 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             cancellationToken).ConfigureAwait(false);
 
         return updateResults.Count(result => result.HasUpdate);
+    }
+
+    /// <summary>
+    /// A cut id in the batch answer is neither a match nor a miss: each application it may
+    /// designate is asked for alone.
+    /// </summary>
+    private async Task<int> CheckCutUpdatesAsync(
+        IReadOnlyList<ApplicationModel> installedApps,
+        IReadOnlyList<UpdateInfo> batchUpdates,
+        CancellationToken cancellationToken)
+    {
+        int matchedUpdates = 0;
+
+        foreach (ApplicationModel app in installedApps)
+        {
+            string? target = PackageMatcher.Identities.GetValueOrDefault(app.AppId)?.WingetId;
+            if (app.Status == ApplicationStatus.UpdateAvailable ||
+                string.IsNullOrEmpty(target) ||
+                !batchUpdates.Any(update => IsCutForm(update.Id, target)))
+            {
+                continue;
+            }
+
+            AppScanItemResult result = await CheckAppUpdateAsync(app, cancellationToken).ConfigureAwait(false);
+            if (result.HasUpdate)
+            {
+                matchedUpdates++;
+            }
+        }
+
+        return matchedUpdates;
+    }
+
+    private static bool IsCutForm(string listedId, string id)
+    {
+        return listedId.EndsWith(CutValueMarker) &&
+            id.StartsWith(listedId.TrimEnd(CutValueMarker), StringComparison.OrdinalIgnoreCase);
     }
 
     private int ApplyBatchUpdates(
@@ -215,56 +255,18 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         return matchedUpdates;
     }
 
+    /// <summary>
+    /// An update concerns an application only when it names the id the update command
+    /// targets: never a part of an id or of a name, nor another edition.
+    /// </summary>
     private static bool IsUpdateMatch(ApplicationModel app, UpdateInfo update)
     {
-        if (string.Equals(update.Name, app.Name, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(update.Id, app.AppId, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
+        CatalogueIdentity? identity = PackageMatcher.Identities.GetValueOrDefault(app.AppId);
+        string? target = string.Equals(update.Source, UpdateSourcePolicy.SourceChocolatey, StringComparison.OrdinalIgnoreCase)
+            ? identity?.ChocolateyId
+            : identity?.WingetId;
 
-        string normalizedAppId = NormalizePackageLookupKey(app.AppId);
-        string normalizedAppName = NormalizePackageLookupKey(app.Name);
-
-        foreach (string? candidate in new[] { update.Id, update.Name }.Where(static c => !string.IsNullOrWhiteSpace(c)))
-        {
-            string normalizedCandidate = NormalizePackageLookupKey(candidate);
-
-            if (IsContainedPackageKey(normalizedAppId, normalizedCandidate) ||
-                IsContainedPackageKey(normalizedAppName, normalizedCandidate))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsContainedPackageKey(string appKey, string candidateKey)
-    {
-        return appKey.Length >= 4 &&
-               candidateKey.Length >= 4 &&
-               (candidateKey.Contains(appKey, StringComparison.OrdinalIgnoreCase) ||
-                appKey.Contains(candidateKey, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static string NormalizePackageLookupKey(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        StringBuilder builder = new StringBuilder(value.Length);
-        foreach (char ch in value)
-        {
-            if (char.IsLetterOrDigit(ch))
-            {
-                builder.Append(char.ToLowerInvariant(ch));
-            }
-        }
-
-        return builder.ToString();
+        return string.Equals(update.Id, target, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool ApplyUpdateInfo(ApplicationModel app, UpdateInfo updateInfo)

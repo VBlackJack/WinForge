@@ -608,7 +608,7 @@ public partial class AppsViewModel
 
             int inheritedAppsStillSelected = inheritedAppIds.Count(appId => !selectedAppIds.Contains(appId));
 
-            await WriteProfileEditSnapshotAsync(profile, directAppIds);
+            await WriteProfileEditSnapshotAsync(profile, KeepUncataloguedAppIds(profile, directAppIds));
             await RefreshProfileCachesAfterUpdateAsync(profile.Name);
 
             ApplyResolvedProfileToSelection(profile.Name);
@@ -717,7 +717,7 @@ public partial class AppsViewModel
                 List<string> directIds = selectedApps.Select(app => app.AppId)
                     .Where(id => !inheritedIds.Contains(id))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                await WriteProfileEditSnapshotAsync(existing, directIds);
+                await WriteProfileEditSnapshotAsync(existing, KeepUncataloguedAppIds(existing, directIds));
                 await RefreshProfileCachesAfterUpdateAsync(existing.Name);
                 ApplyResolvedProfileToSelection(existing.Name);
                 _lastAppliedProfile = existing.Name;
@@ -885,6 +885,46 @@ public partial class AppsViewModel
             $"{profile.Name}{WinForgePathNames.JsonFileExtension}");
 
         await Task.Run(() => ProfileJsonWriter.Write(profilePath, new Dictionary<string, object> { ["Applications"] = directAppIds.ToArray() }, profile.SourceJson));
+    }
+
+    /// <summary>
+    /// Appends the saved ids that left the catalogue: they have no card to select, so a
+    /// save of the selection alone would drop them from the user's file.
+    /// </summary>
+    private string[] KeepUncataloguedAppIds(ProfileEditSnapshot profile, IReadOnlyList<string> selectedAppIds)
+    {
+        HashSet<string> catalogueIds = _allApplications
+            .Select(app => app.AppId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return selectedAppIds
+            .Concat(ReadDirectAppIds(profile.SourceJson).Where(id => !catalogueIds.Contains(id)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static List<string> ReadDirectAppIds(string profileJson)
+    {
+        List<string> appIds = [];
+        using JsonDocument document = JsonDocument.Parse(profileJson);
+        if (!document.RootElement.TryGetProperty("Applications", out JsonElement appsElement) ||
+            appsElement.ValueKind != JsonValueKind.Array)
+        {
+            return appIds;
+        }
+
+        // Added at once: the elements cannot be read after the document is disposed.
+        appIds.AddRange(appsElement.EnumerateArray()
+            .Select(appElement => appElement.ValueKind switch
+            {
+                JsonValueKind.String => appElement.GetString(),
+                JsonValueKind.Object => JsonHelper.GetJsonString(appElement, "AppId"),
+                _ => null
+            })
+            .OfType<string>()
+            .Where(appId => appId.Length > 0));
+
+        return appIds;
     }
 
     private async Task RefreshProfileCachesAfterUpdateAsync(string profileName)

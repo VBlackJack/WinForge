@@ -2347,9 +2347,6 @@ Cette action est irréversible.</value>
   <data name="Detection_FeatureCheckNotSupported" xml:space="preserve">
     <value>La détection de fonctionnalite Windows nécessite PowerShell</value>
   </data>
-  <data name="Detection_StoreAppCheckNotSupported" xml:space="preserve">
-    <value>La détection d'application Store nécessite PowerShell</value>
-  </data>
   <!-- UX Improvements - Deployment Result Banner -->
   <data name="Deployment_Result_Success" xml:space="preserve">
     <value>Déploiement terminé avec succès</value>
@@ -2927,7 +2924,7 @@ Cette action est irréversible.</value>
     <value>Le nom de l'application est requis</value>
   </data>
   <data name="Validation_EditApp_Priority_Range" xml:space="preserve">
-    <value>La priorité doit être comprise entre 1 et 100</value>
+    <value>La priorité doit être comprise entre {1} et {2}</value>
   </data>
   <data name="Validation_EditApp_Sources_Required" xml:space="preserve">
     <value>Au moins une source d'installation doit être configurée</value>
@@ -3074,7 +3071,7 @@ Cette action est irréversible.</value>
     <value>L'URL directe doit être une URL HTTP/HTTPS valide</value>
   </data>
   <data name="Validation_Sources_Store_Pattern" xml:space="preserve">
-    <value>L'identifiant Store doit contenir 12 caractères alphanumériques</value>
+    <value>L'identifiant Store doit comporter 12 caractères alphanumériques, avec un préfixe XP facultatif</value>
   </data>
   <data name="Validation_Sources_Winget_MaxLength" xml:space="preserve">
     <value>L'identifiant du paquet Winget ne doit pas dépasser 256 caractères</value>
@@ -3337,6 +3334,9 @@ Cette action est irréversible.</value>
   <data name="UninstallResult_Succeeded" xml:space="preserve">
     <value>{0} a été désinstallé</value>
   </data>
+  <data name="UninstallResult_ChocolateyStillListed" xml:space="preserve">
+    <value>{0} a été désinstallé. Chocolatey liste toujours le paquet {1}. Pour le retirer, exécutez : choco uninstall {1}</value>
+  </data>
   <data name="UninstallResult_NoSources" xml:space="preserve">
     <value>Aucune source de désinstallation n'est disponible pour cette application</value>
   </data>
@@ -3375,5 +3375,8 @@ Cette action est irréversible.</value>
   </data>
   <data name="Preflight_UpdateUnavailable" xml:space="preserve">
     <value>Mise à jour impossible avec WinForge</value>
+  </data>
+  <data name="Profile_App_NotInCatalog" xml:space="preserve">
+    <value>Retirée du catalogue</value>
   </data>
 </root>

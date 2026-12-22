@@ -18,6 +18,7 @@
 
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using WinForge.GUI.Models;
 using DataValidationContext = System.ComponentModel.DataAnnotations.ValidationContext;
@@ -48,6 +49,9 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
 
     private const string Sha256ChecksumPrefix = "sha256:";
     private const int Sha256HexLength = 64;
+    private const string ExpectedHashProperty = "ExpectedSHA256";
+    private const string LegacyHashProperty = "SHA256";
+    private static readonly string[] MethodIndependentDetectionFields = ["Aliases", "StorePackageNames"];
 
     /// <summary>
     /// JSON document options with security limits to prevent DoS attacks.
@@ -64,6 +68,13 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 64
+    };
+
+    private static readonly string[] ClearableFields = ["InstallArguments", "PreferredUpdateSource"];
+
+    private static readonly JsonSerializerOptions MergeJsonOptions = new(JsonOptions)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never
     };
 
     /// <inheritdoc/>
@@ -206,7 +217,9 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         await _operationLock.WaitAsync(cancellationToken);
         try
         {
-            string appJson = ConvertToJsonObject(application);
+            string appJson = await MergeWithExistingEntryAsync(
+                application,
+                cancellationToken);
 
             string script = $@"
                 Import-Module '{EscapePath(Path.Combine(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
@@ -323,7 +336,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         }
 
         // Validate sources
-        if (application.Sources == null || !application.Sources.HasAnySource())
+        if (application.IsMissingInstallSource)
         {
             errors.Add(new ApplicationValidationError(nameof(application.Sources), Loc.Validation_AtLeastOneSource));
         }
@@ -568,6 +581,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
             Category = GetStringProperty(element, "Category") ?? string.Empty,
             Description = GetStringProperty(element, "Description") ?? string.Empty,
             InstallArguments = GetStringProperty(element, "InstallArguments") ?? string.Empty,
+            InstallMethod = GetStringProperty(element, "InstallMethod") ?? string.Empty,
             PreferredUpdateSource = GetStringProperty(element, "PreferredUpdateSource") ?? string.Empty,
             DefaultPriority = GetIntProperty(element, "DefaultPriority", 50),
             DefaultRequired = GetBoolProperty(element, "DefaultRequired"),
@@ -656,13 +670,20 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
             };
         }
 
+        // The engine verifies the hash of the sources, so that is the one to show.
+        string editorChecksum = FormatEditorChecksum(ReadStoredHash(element));
+        if (sources.DirectDownloadConfig != null && editorChecksum.Length > 0)
+        {
+            sources.DirectDownloadConfig.Checksum = editorChecksum;
+        }
+
         if (!string.IsNullOrWhiteSpace(sources.DirectUrl) && sources.DirectDownloadConfig == null)
         {
             sources.DirectDownloadConfig = new DirectDownloadSourceConfig
             {
                 InstallerType = "exe",
                 SilentArgs = installArguments,
-                Checksum = FormatEditorChecksum(GetStringProperty(element, "SHA256")),
+                Checksum = editorChecksum,
                 FileName = string.Empty
             };
         }
@@ -671,23 +692,64 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
     }
 
     /// <summary>
+    /// The stored hash of a Sources element; older editor versions wrote it as SHA256.
+    /// </summary>
+    private static string? ReadStoredHash(JsonElement sources)
+    {
+        return GetStringProperty(sources, ExpectedHashProperty) ?? GetStringProperty(sources, LegacyHashProperty);
+    }
+
+    /// <summary>
     /// Parses ApplicationDetectionModel from JSON.
     /// </summary>
     private static ApplicationDetectionModel ParseDetectionFromJson(JsonElement element)
     {
+        string method = GetStringProperty(element, "Method") ?? "Registry";
+        string targetField = GetDetectionTargetField(method);
+
         return new ApplicationDetectionModel
         {
-            Method = GetStringProperty(element, "Method") ?? "Registry",
-            Path = GetStringProperty(element, "Path") ?? string.Empty,
+            Method = method,
+            Path = GetStringProperty(element, targetField) ?? GetStringProperty(element, "Path") ?? string.Empty,
             VersionKey = GetStringProperty(element, "VersionKey") ?? string.Empty,
             MinVersion = GetStringProperty(element, "MinVersion") ?? string.Empty
         };
     }
 
     /// <summary>
+    /// Name of the rule field the editor's single target box stands for.
+    /// </summary>
+    private static string GetDetectionTargetField(string method)
+    {
+        return method.ToDetectionMethod() switch
+        {
+            DetectionMethod.Command => "Command",
+            DetectionMethod.StoreApp => "PackageName",
+            DetectionMethod.WindowsFeature => "Feature",
+            _ => "Path"
+        };
+    }
+
+    private static JsonObject? BuildDetectionObject(ApplicationDetectionModel? detection)
+    {
+        if (detection == null)
+        {
+            return null;
+        }
+
+        return new JsonObject
+        {
+            ["Method"] = detection.Method,
+            [GetDetectionTargetField(detection.Method)] = detection.Path,
+            ["VersionKey"] = detection.VersionKey,
+            ["MinVersion"] = detection.MinVersion
+        };
+    }
+
+    /// <summary>
     /// Converts an EditableApplicationModel to a JSON string for PowerShell.
     /// </summary>
-    private static string ConvertToJsonObject(EditableApplicationModel app)
+    private static string ConvertToJsonObject(EditableApplicationModel app, JsonSerializerOptions options)
     {
         string canonicalInstallArguments = GetCanonicalInstallArguments(app);
         string? canonicalSha256 = ExtractSha256Hex(app.Sources.DirectDownloadConfig?.Checksum);
@@ -707,6 +769,8 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
                 app.Sources.Store,
                 app.Sources.DirectUrl,
                 ExpectedPublisher = NormalizeOptionalString(app.Sources.ExpectedPublisher),
+                ExpectedSHA256 = canonicalSha256,
+                // Older readers know the second name: both always hold the same value.
                 SHA256 = canonicalSha256,
                 WingetConfig = app.Sources.WingetConfig != null ? new
                 {
@@ -727,13 +791,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
                     app.Sources.DirectDownloadConfig.FileName
                 } : null
             },
-            Detection = app.Detection != null ? new
-            {
-                app.Detection.Method,
-                app.Detection.Path,
-                app.Detection.VersionKey,
-                app.Detection.MinVersion
-            } : null,
+            Detection = BuildDetectionObject(app.Detection),
             app.DefaultPriority,
             app.DefaultRequired,
             EnvironmentRestrictions = app.EnvironmentRestrictions ?? new List<string>(),
@@ -743,7 +801,273 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
             Homepage = app.Homepage ?? string.Empty
         };
 
-        return JsonSerializer.Serialize(obj, JsonOptions);
+        return JsonSerializer.Serialize(obj, options);
+    }
+
+    /// <summary>
+    /// Applies the editor's fields to the stored entry, so that saving keeps every field
+    /// the editor does not manage (detection command, package name, alternate paths...).
+    /// </summary>
+    internal async Task<string> MergeWithExistingEntryAsync(
+        EditableApplicationModel application,
+        CancellationToken cancellationToken)
+    {
+        string editorJson = ConvertToJsonObject(application, JsonOptions);
+        if (!File.Exists(_databasePath) || new FileInfo(_databasePath).Length > MaxDatabaseFileSizeBytes)
+        {
+            return editorJson;
+        }
+
+        JsonNode? database;
+        try
+        {
+            string content = await File.ReadAllTextAsync(_databasePath, cancellationToken);
+            database = JsonNode.Parse(content, documentOptions: SecureJsonDocumentOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            _logger.LogError("Failed to read the existing application entry", ex);
+            return editorJson;
+        }
+
+        if (database is not JsonObject root ||
+            FindProperty(root, "Applications")?.Value is not JsonObject applications ||
+            applications[application.AppId] is not JsonObject existing)
+        {
+            return editorJson;
+        }
+
+        JsonObject merged = (JsonObject)existing.DeepClone();
+        // Nulls are kept here: they are how an emptied field reaches the merge.
+        JsonObject edited = (JsonObject)JsonNode.Parse(ConvertToJsonObject(application, MergeJsonOptions))!;
+        KeepUnmanagedHash(edited);
+        DropSynthesizedDirectDownload(merged, edited);
+        ReconcileStoredHash(merged, edited);
+        DropFieldsOfReplacedDetectionMethod(merged, edited);
+        MergeManagedFields(merged, edited);
+        SynchronizeLegacyHash(merged);
+        MarkClearedFields(existing, merged);
+        return merged.ToJsonString(JsonOptions);
+    }
+
+    /// <summary>
+    /// Overwrites the fields present in <paramref name="edited"/>. An emptied value removes
+    /// the field; a field that was absent or already empty is left as it was.
+    /// </summary>
+    private static void MergeManagedFields(JsonObject target, JsonObject edited)
+    {
+        foreach (KeyValuePair<string, JsonNode?> field in edited)
+        {
+            // The name is the stored spelling, or the edited one when there is none.
+            bool exists = TryFindProperty(target, field.Key, out string name, out JsonNode? current);
+
+            if (IsBlank(field.Value))
+            {
+                if (exists && !IsBlank(current))
+                {
+                    target.Remove(name);
+                }
+            }
+            else if (field.Value is JsonObject editedChild && current is JsonObject targetChild)
+            {
+                MergeManagedFields(targetChild, editedChild);
+            }
+            else if (!IsSameHash(name, current, field.Value))
+            {
+                target[name] = field.Value!.DeepClone();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The database module starts from the stored entry, so a field emptied here must be
+    /// sent as null for it to be removed there.
+    /// </summary>
+    private static void MarkClearedFields(JsonObject existing, JsonObject merged)
+    {
+        foreach (string name in ClearableFields)
+        {
+            KeyValuePair<string, JsonNode?>? stored = FindProperty(existing, name);
+            if (stored != null && !IsBlank(stored.Value.Value) && FindProperty(merged, name) == null)
+            {
+                merged[stored.Value.Key] = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The editor shows a default direct download configuration for an entry that has only
+    /// a URL. Saving it untouched must not write it, since it assumes an exe installer.
+    /// </summary>
+    private static void DropSynthesizedDirectDownload(JsonObject existing, JsonObject edited)
+    {
+        if (FindProperty(existing, "Sources")?.Value is not JsonObject existingSources ||
+            FindProperty(existingSources, "DirectDownloadConfig") != null ||
+            edited["Sources"] is not JsonObject editedSources ||
+            editedSources["DirectDownloadConfig"] is not JsonObject config)
+        {
+            return;
+        }
+
+        string installArguments = FindProperty(existing, "InstallArguments")?.Value?.ToString() ?? string.Empty;
+        string checksum = FormatEditorChecksum(ReadStoredHash(existingSources));
+        if (config["InstallerType"]?.ToString() == "exe" &&
+            (config["SilentArgs"]?.ToString() ?? string.Empty) == installArguments &&
+            (config["Checksum"]?.ToString() ?? string.Empty) == checksum &&
+            string.IsNullOrEmpty(config["FileName"]?.ToString()))
+        {
+            editedSources.Remove("DirectDownloadConfig");
+        }
+    }
+
+    /// <summary>
+    /// A stored hash belongs to the file behind the stored URL: it goes when the URL
+    /// changes, unless another one was typed. A value the editor cannot show, such as the
+    /// validation opt-out, is kept while the URL stays. Hashes are written as ExpectedSHA256,
+    /// which the engine enforces, and as SHA256 with the same value.
+    /// </summary>
+    private static void ReconcileStoredHash(JsonObject existing, JsonObject edited)
+    {
+        if (FindProperty(existing, "Sources")?.Value is not JsonObject storedSources ||
+            edited["Sources"] is not JsonObject editedSources)
+        {
+            return;
+        }
+
+        // An entry may hold its hash in the download configuration alone.
+        string? storedHash = ReadStoredHash(storedSources) ??
+            ExtractSha256Hex((FindProperty(storedSources, "DirectDownloadConfig")?.Value as JsonObject)?["Checksum"]?.ToString());
+        string? editedHash = editedSources[ExpectedHashProperty]?.ToString();
+        bool sameUrl = string.Equals(
+            FindProperty(storedSources, "DirectUrl")?.Value?.ToString() ?? string.Empty,
+            editedSources["DirectUrl"]?.ToString() ?? string.Empty,
+            StringComparison.Ordinal);
+
+        if (!sameUrl)
+        {
+            RemoveProperty(storedSources, ExpectedHashProperty);
+            RemoveProperty(storedSources, LegacyHashProperty);
+            if (storedHash != null && string.Equals(storedHash, editedHash, StringComparison.OrdinalIgnoreCase))
+            {
+                RemoveHashes(editedSources);
+                if (editedSources["DirectDownloadConfig"] is JsonObject config)
+                {
+                    config["Checksum"] = string.Empty;
+                }
+            }
+        }
+        else if (editedHash == null && storedHash != null && !IsSha256Hex(storedHash))
+        {
+            RemoveHashes(editedSources);
+        }
+    }
+
+    /// <summary>
+    /// SHA256 always repeats ExpectedSHA256 exactly, letter case included.
+    /// </summary>
+    private static void SynchronizeLegacyHash(JsonObject merged)
+    {
+        if (FindProperty(merged, "Sources")?.Value is JsonObject sources &&
+            FindProperty(sources, ExpectedHashProperty)?.Value is JsonValue hash)
+        {
+            RemoveProperty(sources, LegacyHashProperty);
+            sources[LegacyHashProperty] = hash.DeepClone();
+        }
+    }
+
+    private static void RemoveHashes(JsonObject sources)
+    {
+        RemoveProperty(sources, ExpectedHashProperty);
+        RemoveProperty(sources, LegacyHashProperty);
+    }
+
+    private static string? ReadStoredHash(JsonObject sources)
+    {
+        string? hash = FindProperty(sources, ExpectedHashProperty)?.Value?.ToString();
+        return string.IsNullOrEmpty(hash) ? FindProperty(sources, LegacyHashProperty)?.Value?.ToString() : hash;
+    }
+
+    private static void RemoveProperty(JsonObject node, string name)
+    {
+        KeyValuePair<string, JsonNode?>? property = FindProperty(node, name);
+        if (property != null)
+        {
+            node.Remove(property.Value.Key);
+        }
+    }
+
+    /// <summary>
+    /// The editor derives Sources.ExpectedSHA256 from the direct download checksum: without
+    /// that configuration it has no say on a stored hash.
+    /// </summary>
+    private static void KeepUnmanagedHash(JsonObject edited)
+    {
+        if (edited["Sources"] is JsonObject sources && sources["DirectDownloadConfig"] == null)
+        {
+            RemoveHashes(sources);
+        }
+    }
+
+    private static void DropFieldsOfReplacedDetectionMethod(JsonObject existing, JsonObject edited)
+    {
+        if (TryFindProperty(existing, "Detection", out string detectionKey, out JsonNode? stored) &&
+            stored is JsonObject detection &&
+            edited["Detection"] is JsonObject editedDetection &&
+            !string.Equals(
+                FindProperty(detection, "Method")?.Value?.ToString(),
+                editedDetection["Method"]?.ToString(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            // Names and packages identify the application, not the method that looks for it.
+            JsonObject kept = new JsonObject();
+            foreach (KeyValuePair<string, JsonNode?> field in MethodIndependentDetectionFields
+                .Select(name => FindProperty(detection, name))
+                .OfType<KeyValuePair<string, JsonNode?>>())
+            {
+                kept[field.Key] = field.Value?.DeepClone();
+            }
+
+            existing[detectionKey] = kept;
+        }
+    }
+
+    private static bool TryFindProperty(JsonObject node, string name, out string key, out JsonNode? value)
+    {
+        if (FindProperty(node, name) is not KeyValuePair<string, JsonNode?> property)
+        {
+            key = name;
+            value = null;
+            return false;
+        }
+
+        key = property.Key;
+        value = property.Value;
+        return true;
+    }
+
+    private static KeyValuePair<string, JsonNode?>? FindProperty(JsonObject node, string name)
+    {
+        foreach (KeyValuePair<string, JsonNode?> property in node)
+        {
+            if (string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return property;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsBlank(JsonNode? node)
+    {
+        return node == null || (node is JsonValue value && value.TryGetValue(out string? text) && text.Length == 0);
+    }
+
+    private static bool IsSameHash(string name, JsonNode? current, JsonNode? edited)
+    {
+        return (name.Equals(ExpectedHashProperty, StringComparison.OrdinalIgnoreCase) ||
+                name.Equals(LegacyHashProperty, StringComparison.OrdinalIgnoreCase)) &&
+            string.Equals(current?.ToString(), edited?.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? NormalizeOptionalString(string? value)
