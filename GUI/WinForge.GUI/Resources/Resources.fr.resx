@@ -3274,4 +3274,106 @@ Cette action est irréversible.</value>
 <data name="Preflight_NotMeasured" xml:space="preserve"><value>Non mesuré</value></data>
 <data name="Preflight_Report" xml:space="preserve"><value>Compte rendu du déploiement. Lecture seule, défilement et sélection disponibles.</value></data>
 <data name="Preflight_Unavailable" xml:space="preserve"><value>Indisponible</value></data>
+  <data name="UpdateResult_Updated" xml:space="preserve">
+    <value>{0} a été mis à jour</value>
+  </data>
+  <data name="UpdateResult_AlreadyUpToDate" xml:space="preserve">
+    <value>{0} est déjà à jour</value>
+  </data>
+  <data name="UpdateResult_Unavailable" xml:space="preserve">
+    <value>{0} est installé, mais WinForge ne peut pas le mettre à jour.</value>
+  </data>
+  <data name="UpdateResult_Failed" xml:space="preserve">
+    <value>{0} n'a pas pu mettre à jour cette application : {1}</value>
+  </data>
+  <data name="UpdateResult_VerificationFailed" xml:space="preserve">
+    <value>La mise à jour Chocolatey est terminée, mais la vérification après mise à jour a échoué</value>
+  </data>
+  <data name="UpdateResult_PreferredSourceUnavailable" xml:space="preserve">
+    <value>La source de mise à jour préférée {0} n'est pas disponible pour cette application</value>
+  </data>
+  <data name="UpdateResult_NoSources" xml:space="preserve">
+    <value>Aucune source de mise à jour n'est disponible pour cette application</value>
+  </data>
+  <data name="UpdateFailure_TimedOut" xml:space="preserve">
+    <value>la commande a dépassé le délai.</value>
+  </data>
+  <data name="UpdateFailure_InstallerBusy" xml:space="preserve">
+    <value>une autre installation est en cours. Réessayez lorsqu'elle sera terminée.</value>
+  </data>
+  <data name="UpdateFailure_RestartFirst" xml:space="preserve">
+    <value>Windows doit redémarrer avant que cette application puisse être mise à jour.</value>
+  </data>
+  <data name="UpdateFailure_Download" xml:space="preserve">
+    <value>le téléchargement a échoué.</value>
+  </data>
+  <data name="UpdateFailure_Network" xml:space="preserve">
+    <value>aucune connexion réseau.</value>
+  </data>
+  <data name="UpdateFailure_Hash" xml:space="preserve">
+    <value>le programme d'installation a échoué au contrôle d'intégrité (empreinte différente).</value>
+  </data>
+  <data name="UpdateFailure_InUse" xml:space="preserve">
+    <value>l'application ou l'un de ses fichiers est en cours d'utilisation. Fermez-la et réessayez.</value>
+  </data>
+  <data name="UpdateFailure_NoInstaller" xml:space="preserve">
+    <value>aucun programme d'installation ne convient à cet ordinateur.</value>
+  </data>
+  <data name="UpdateFailure_ExitCode" xml:space="preserve">
+    <value>la commande a renvoyé le code de sortie {0}.</value>
+  </data>
+  <data name="InstallResult_InvalidResponse" xml:space="preserve">
+    <value>Format de réponse non valide</value>
+  </data>
+  <data name="InstallResult_StatusUnknown" xml:space="preserve">
+    <value>Installation terminée, mais son résultat est inconnu</value>
+  </data>
+  <data name="InstallResult_NotInCatalog" xml:space="preserve">
+    <value>Application introuvable dans la base de données</value>
+  </data>
+  <data name="InstallResult_TimedOut" xml:space="preserve">
+    <value>L'installation de {0} a dépassé le délai de {1} minutes</value>
+  </data>
+  <data name="UninstallResult_Succeeded" xml:space="preserve">
+    <value>{0} a été désinstallé</value>
+  </data>
+  <data name="UninstallResult_NoSources" xml:space="preserve">
+    <value>Aucune source de désinstallation n'est disponible pour cette application</value>
+  </data>
+  <data name="UninstallResult_AllMethodsFailed" xml:space="preserve">
+    <value>Toutes les méthodes de désinstallation ont échoué</value>
+  </data>
+  <data name="Status_RestartRequired" xml:space="preserve">
+    <value>Terminé, redémarrage nécessaire pour finaliser</value>
+  </data>
+  <data name="Status_UpdateUnavailable" xml:space="preserve">
+    <value>Installé, WinForge ne peut pas le mettre à jour</value>
+  </data>
+  <data name="Notice_RestartRequired" xml:space="preserve">
+    <value>Redémarrez Windows pour terminer. Applications en attente de redémarrage : {0}.</value>
+  </data>
+  <data name="Notice_UpdateUnavailable" xml:space="preserve">
+    <value>Applications installées que WinForge ne peut pas mettre à jour : {0}.</value>
+  </data>
+  <data name="Prerequisites_StepsFailed" xml:space="preserve">
+    <value>Ces prérequis n'ont pas pu être installés : {0}</value>
+  </data>
+  <data name="UpdateResult_NoApplicableUpdate" xml:space="preserve">
+    <value>{0} : aucune mise à jour applicable</value>
+  </data>
+  <data name="UpdateUnavailable_VersionUnknown" xml:space="preserve">
+    <value>la version installée est inconnue.</value>
+  </data>
+  <data name="UpdateUnavailable_Pinned" xml:space="preserve">
+    <value>le paquet est épinglé.</value>
+  </data>
+  <data name="Status_UpdateUnavailableReason" xml:space="preserve">
+    <value>WinForge ne peut pas le mettre à jour : {0}</value>
+  </data>
+  <data name="Notice_CancelAfterCurrent" xml:space="preserve">
+    <value>L'opération en cours se terminera d'abord, puis les applications restantes seront annulées.</value>
+  </data>
+  <data name="Preflight_UpdateUnavailable" xml:space="preserve">
+    <value>Mise à jour impossible avec WinForge</value>
+  </data>
 </root>

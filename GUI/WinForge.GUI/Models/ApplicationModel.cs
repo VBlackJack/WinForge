@@ -76,6 +76,20 @@ public partial class ApplicationModel : ObservableValidator
     [ObservableProperty]
     private ApplicationStatus _status = ApplicationStatus.Pending;
 
+    /// <summary>
+    /// Whether the last failure was an update of an application that was already there,
+    /// which therefore stays updatable. Meaningful only while the status is Failed.
+    /// </summary>
+    public bool IsPresentAfterFailedUpdate { get; set; }
+
+    partial void OnStatusChanged(ApplicationStatus value)
+    {
+        if (value != ApplicationStatus.Failed)
+        {
+            IsPresentAfterFailedUpdate = false;
+        }
+    }
+
     /// <summary>Error message if installation failed.</summary>
     [ObservableProperty]
     [StringLength(4096, ErrorMessageResourceName = "Validation_StringTooLong", ErrorMessageResourceType = typeof(Resources.Resources))]

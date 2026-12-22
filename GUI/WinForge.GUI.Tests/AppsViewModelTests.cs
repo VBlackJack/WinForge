@@ -694,6 +694,147 @@ public class AppsViewModelTests
     }
 
     [Fact]
+    public async Task UpdateSelected_WhenARestartIsNeeded_ShouldSaySoOnceForTheBatch()
+    {
+        TestToastService toasts = new TestToastService();
+        TestAppUpdateCoordinator updateCoordinator = new TestAppUpdateCoordinator
+        {
+            UpdateResult = new AppUpdateResult(0, 2, 0, 0, WasCancelled: false)
+            {
+                RestartRequiredCount = 2,
+                UpdateUnavailableCount = 1
+            }
+        };
+        AppsViewModel viewModel = CreateViewModel(updateCoordinator: updateCoordinator, toastService: toasts);
+        await viewModel.InitializeAsync();
+        ClearSelection(viewModel);
+        foreach (ApplicationModel app in GetFilteredApps(viewModel.FilteredApplications).Take(3))
+        {
+            app.Status = ApplicationStatus.UpdateAvailable;
+        }
+
+        await viewModel.UpdateSelectedCommand.ExecuteAsync(null);
+
+        (string message, ToastLevel level) = Assert.Single(toasts.Toasts);
+        Assert.Equal(ToastLevel.Warning, level);
+        Assert.Equal(
+            FormatLoc("Notice_RestartRequired", 2) + Environment.NewLine + FormatLoc("Notice_UpdateUnavailable", 1),
+            message);
+    }
+
+    [Theory]
+    [InlineData(ApplicationStatus.Pending, false)]
+    [InlineData(ApplicationStatus.Failed, false)]
+    [InlineData(ApplicationStatus.Installed, true)]
+    [InlineData(ApplicationStatus.AlreadyInstalled, true)]
+    [InlineData(ApplicationStatus.UpdateAvailable, true)]
+    [InlineData(ApplicationStatus.Installed, true, true)]
+    public async Task UpdateApp_IsOfferedOnlyForAnInstalledApplication(
+        ApplicationStatus status,
+        bool offered,
+        bool afterAFailedUpdate = false)
+    {
+        Moq.Mock<IPowerShellBridge> failingBridge = new Moq.Mock<IPowerShellBridge>();
+        failingBridge
+            .Setup(x => x.UpdateApplicationAsync(Moq.It.IsAny<ApplicationModel>(), Moq.It.IsAny<Action<string>?>()))
+            .Returns(Task.FromResult(InstallResult.Failed("in use", "log")));
+        AppsViewModel viewModel = CreateViewModel(updateCoordinator: new AppUpdateCoordinator(
+            failingBridge.Object,
+            CreateMockSettingsService(),
+            Moq.Mock.Of<WinForge.GUI.Services.Resume.IBatchResumeService>()));
+        await viewModel.InitializeAsync();
+        ApplicationModel app = GetFilteredApps(viewModel.FilteredApplications)[0];
+        app.Status = status;
+        if (afterAFailedUpdate)
+        {
+            // Twice: the retry must not forget that the application was there.
+            await viewModel.UpdateAppCommand.ExecuteAsync(app);
+            await viewModel.UpdateAppCommand.ExecuteAsync(app);
+            Assert.Equal(ApplicationStatus.Failed, app.Status);
+        }
+
+        Assert.Equal(offered, viewModel.UpdateAppCommand.CanExecute(app));
+    }
+
+    [Fact]
+    public async Task InstallSelected_WhenCancelledWhileInstalling_SkipsUpdatesAndStillShowsTheSummary()
+    {
+        TestAppInstallationCoordinator installationCoordinator = new TestAppInstallationCoordinator
+        {
+            Result = new AppInstallationResult(0, 1, 0, 0, 0, WasCancelled: true) { RestartRequiredCount = 1 }
+        };
+        TestAppUpdateCoordinator updateCoordinator = new TestAppUpdateCoordinator();
+        AppsViewModel viewModel = CreateViewModel(
+            installationCoordinator: installationCoordinator,
+            updateCoordinator: updateCoordinator);
+        await viewModel.InitializeAsync();
+        ClearSelection(viewModel);
+        List<ApplicationModel> apps = GetFilteredApps(viewModel.FilteredApplications);
+        apps[0].Status = ApplicationStatus.Pending;
+        apps[0].IsSelected = true;
+        apps[1].Status = ApplicationStatus.UpdateAvailable;
+        apps[1].IsSelected = true;
+
+        await viewModel.InstallSelectedCommand.ExecuteAsync(null);
+
+        Assert.Empty(updateCoordinator.UpdateCalls);
+        Assert.True(viewModel.IsSummaryDialogOpen);
+        Assert.Equal(1, viewModel.SkippedCount);
+        Assert.Equal(DeploymentResult.Cancelled, viewModel.LastDeploymentResult);
+        Assert.Equal(FormatLoc("Notice_RestartRequired", 1), viewModel.BatchNotice);
+    }
+
+    [Fact]
+    public async Task UpdateSelected_ShouldKeepTheBatchNoticeInTheSummaryUntilItIsClosed()
+    {
+        TestAppUpdateCoordinator updateCoordinator = new TestAppUpdateCoordinator
+        {
+            UpdateResult = new AppUpdateResult(0, 1, 0, 0, WasCancelled: false) { RestartRequiredCount = 1 }
+        };
+        AppsViewModel viewModel = CreateViewModel(updateCoordinator: updateCoordinator);
+        await viewModel.InitializeAsync();
+        GetFilteredApps(viewModel.FilteredApplications)[0].Status = ApplicationStatus.UpdateAvailable;
+
+        await viewModel.UpdateSelectedCommand.ExecuteAsync(null);
+
+        Assert.Equal(FormatLoc("Notice_RestartRequired", 1), viewModel.BatchNotice);
+        viewModel.CloseSummaryDialogCommand.Execute(null);
+        Assert.Empty(viewModel.BatchNotice);
+    }
+
+    [Fact]
+    public async Task CancelDuringAnOperation_ShouldSayThatItFinishesFirst()
+    {
+        TestToastService toasts = new TestToastService();
+        TestAppUpdateCoordinator updateCoordinator = new TestAppUpdateCoordinator
+        {
+            UpdateBlocker = new TaskCompletionSource<bool>()
+        };
+        TestDialogService dialogService = new TestDialogService();
+        dialogService.QueueConfirmResult(true);
+        AppsViewModel viewModel = CreateViewModel(
+            updateCoordinator: updateCoordinator,
+            toastService: toasts,
+            dialogService: dialogService);
+        await viewModel.InitializeAsync();
+        GetFilteredApps(viewModel.FilteredApplications)[0].Status = ApplicationStatus.UpdateAvailable;
+
+        Task operation = viewModel.UpdateSelectedCommand.ExecuteAsync(null);
+        await viewModel.CancelBatchCommand.ExecuteAsync(null);
+
+        Assert.Contains(toasts.Toasts, toast => toast.Message == Loc("Notice_CancelAfterCurrent"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
+    }
+
+    [Fact]
+    public void SummaryDialog_ShouldShowTheBatchNoticeWithAnAutomationName()
+    {
+        string xaml = File.ReadAllText(WinForge.GUI.Tests.TestInfrastructure.RepositoryPathHelper.FindFile("GUI", "WinForge.GUI", "Views", "AppsView.xaml"));
+
+        Assert.Contains("AutomationProperties.Name=\"{Binding BatchNotice}\"", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InstallSelected_WhenSelectionIsMixed_ShouldInstallUpdateAndSkipByStatus()
     {
         // Arrange

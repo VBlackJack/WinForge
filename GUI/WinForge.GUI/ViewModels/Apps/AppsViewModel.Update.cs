@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
@@ -75,14 +76,31 @@ public partial class AppsViewModel
         }
     }
 
+    /// <inheritdoc/>
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+
+        // Raised whenever a selection or a status changes, which also moves the menu item.
+        if (e.PropertyName == nameof(SelectedPrimaryActionText))
+        {
+            UpdateAppCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private static bool CanUpdateApp(ApplicationModel? app) =>
+        app != null && (IsUpdateScannableStatus(app.Status) ||
+            app.Status == ApplicationStatus.Failed && app.IsPresentAfterFailedUpdate);
+
     /// <summary>
     /// Updates a single application.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUpdateApp))]
     private async Task UpdateAppAsync(ApplicationModel? app)
     {
         if (app == null) return;
 
+        bool wasPresent = CanUpdateApp(app);
         try
         {
             AppUpdateResult result = await _updateCoordinator.UpdateAsync([app]);
@@ -91,10 +109,12 @@ public partial class AppsViewModel
                 UpdatesAvailableCount--;
             }
 
+            ShowBatchNotice(result.RestartRequiredCount, result.UpdateUnavailableCount);
             RefreshSelectionActionState();
         }
         catch (Exception ex)
         {
+            app.IsPresentAfterFailedUpdate = wasPresent;
             app.Status = ApplicationStatus.Failed;
             app.StatusMessage = Resources.Resources.Status_Failed;
             app.ErrorMessage = ex.Message;
@@ -145,6 +165,7 @@ public partial class AppsViewModel
         IsPaused = false;
         _pauseGate.Resume();
         _batchCancellationTokenSource = new CancellationTokenSource();
+        AnnounceCancellationBetweenApplications(_batchCancellationTokenSource.Token);
 
         ResetBatchProgress(appsWithUpdates.Count);
         SuccessCount = 0;
@@ -191,6 +212,7 @@ public partial class AppsViewModel
             }
 
             IsSummaryDialogOpen = true;
+            ShowBatchNotice(result.RestartRequiredCount, result.UpdateUnavailableCount);
             _lastOperationType = string.Empty;
         }
         finally

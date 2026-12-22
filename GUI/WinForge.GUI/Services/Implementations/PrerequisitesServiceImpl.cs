@@ -32,6 +32,9 @@ namespace WinForge.GUI.Services.Implementations;
 /// </summary>
 public class PrerequisitesServiceImpl : IPrerequisitesService
 {
+    /// <summary>Prefix of the script line that names the steps which failed.</summary>
+    private const string FailedStepsMarker = "___FAILED_STEPS___:";
+
     private readonly IRepositoryPathService _pathService;
     private readonly IPowerShellExecutionService _executionService;
     private readonly IVersionService _versionService;
@@ -259,6 +262,12 @@ try {{
     # Run prerequisites installation
     $result = Start-PrerequisitesInstallation
 
+    # A failing step does not throw: the summary lists it
+    $summary = @($result) | Where-Object {{ $_ -is [System.Collections.IDictionary] }} | Select-Object -Last 1
+    if ($summary -and @($summary['FailedSteps']).Count -gt 0) {{
+        Write-Output ""{FailedStepsMarker} $(@($summary['FailedSteps']) -join ', ')""
+    }}
+
     # Output success marker
     Write-Output '___SUCCESS___'
 }} catch {{
@@ -270,7 +279,27 @@ try {{
 
             progressCallback?.Invoke(Loc.Prerequisites_Installing);
 
-            (bool Success, string ErrorMessage) result = await _executionService.ExecutePowerShellWithStreamingAsync(script, progressCallback, cancellationToken);
+            string failedSteps = string.Empty;
+            void ForwardOutput(string line)
+            {
+                if (line.StartsWith(FailedStepsMarker, StringComparison.Ordinal))
+                {
+                    failedSteps = line.Substring(FailedStepsMarker.Length).Trim();
+                    return;
+                }
+
+                progressCallback?.Invoke(line);
+            }
+
+            (bool Success, string ErrorMessage) result = await _executionService.ExecutePowerShellWithStreamingAsync(script, ForwardOutput, cancellationToken);
+
+            if (result.Success && failedSteps.Length > 0)
+            {
+                // The other steps ran, so their changes still apply.
+                RefreshEnvironmentVariables();
+                progressCallback?.Invoke(string.Format(Loc.Prerequisites_StepsFailed, failedSteps));
+                return false;
+            }
 
             if (result.Success)
             {

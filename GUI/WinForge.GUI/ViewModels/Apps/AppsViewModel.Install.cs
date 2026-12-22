@@ -15,6 +15,7 @@
  */
 
 using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services.Coordinators;
@@ -41,6 +42,7 @@ public partial class AppsViewModel
                 [app],
                 new AppInstallationOptions(ForceUpdate: false));
             InstalledCount += result.InstalledCount;
+            ShowBatchNotice(result.RestartRequiredCount, result.UpdateUnavailableCount);
             _deploymentStateService.UpdateProgress(app.Name, 1, 1, app.StatusMessage);
         }
         catch (Exception ex)
@@ -114,6 +116,7 @@ public partial class AppsViewModel
         IsPaused = false;
         _pauseGate.Resume();
         _batchCancellationTokenSource = new CancellationTokenSource();
+        AnnounceCancellationBetweenApplications(_batchCancellationTokenSource.Token);
 
         ResetBatchProgress(selectedApps.Count);
         SuccessCount = 0;
@@ -148,7 +151,13 @@ public partial class AppsViewModel
             }
 
             AppUpdateResult updateResult = new(0, 0, 0, 0, WasCancelled: false);
-            if (updateApps.Count > 0)
+            if (updateApps.Count > 0 &&
+                (installResult.WasCancelled || _batchCancellationTokenSource.IsCancellationRequested))
+            {
+                // Cancelled during the installations: the updates never start.
+                updateResult = new(updateApps.Count, 0, 0, updateApps.Count, WasCancelled: true);
+            }
+            else if (updateApps.Count > 0)
             {
                 updateResult = await _updateCoordinator.UpdateAsync(
                     updateApps,
@@ -182,6 +191,9 @@ public partial class AppsViewModel
             }
 
             IsSummaryDialogOpen = true;
+            ShowBatchNotice(
+                installResult.RestartRequiredCount + updateResult.RestartRequiredCount,
+                installResult.UpdateUnavailableCount + updateResult.UpdateUnavailableCount);
             _lastOperationType = string.Empty;
         }
         finally
@@ -197,6 +209,65 @@ public partial class AppsViewModel
             RefreshSelectionActionState();
             ApplyFilter();
         }
+    }
+
+    /// <summary>
+    /// Tells the user once per batch that Windows must restart, and how many installed
+    /// applications could not be updated.
+    /// </summary>
+    private void ShowBatchNotice(int restartRequiredCount, int updateUnavailableCount)
+    {
+        List<string> notices = new List<string>();
+        if (restartRequiredCount > 0)
+        {
+            notices.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                Resources.Resources.Notice_RestartRequired,
+                restartRequiredCount));
+        }
+
+        if (updateUnavailableCount > 0)
+        {
+            notices.Add(string.Format(
+                CultureInfo.CurrentCulture,
+                Resources.Resources.Notice_UpdateUnavailable,
+                updateUnavailableCount));
+        }
+
+        string notice = string.Join(Environment.NewLine, notices);
+        if (IsSummaryDialogOpen)
+        {
+            BatchNotice = notice;
+        }
+
+        if (notices.Count > 0)
+        {
+            _toastService?.ShowWarning(notice);
+        }
+    }
+
+    /// <summary>
+    /// What the last batch has to tell the user beyond its counters; shown in the summary dialog.
+    /// </summary>
+    [ObservableProperty]
+    private string _batchNotice = string.Empty;
+
+    partial void OnIsSummaryDialogOpenChanged(bool value)
+    {
+        if (!value)
+        {
+            BatchNotice = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Says on cancellation that the running operation is not interrupted: the engine
+    /// cannot tell an installer that runs from one that waits, so cancellation applies
+    /// between applications.
+    /// </summary>
+    private void AnnounceCancellationBetweenApplications(CancellationToken cancellationToken)
+    {
+        cancellationToken.Register(() => _toastService?.ShowInfo(Resources.Resources.Notice_CancelAfterCurrent));
     }
 
     private IProgress<AppOperationProgress> CreateOffsetProgress(int completedOffset, int total)

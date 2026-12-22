@@ -24,4 +24,14 @@ public sealed record AppUpdateResult(
     int UpdatedCount,
     int FailedCount,
     int SkippedCount,
-    bool WasCancelled);
+    bool WasCancelled)
+{
+    /// <summary>Updates that succeeded but need a Windows restart to finish.</summary>
+    public int RestartRequiredCount { get; init; }
+
+    /// <summary>
+    /// Installed applications that neither package manager can update. Counted neither
+    /// as updated nor as failed.
+    /// </summary>
+    public int UpdateUnavailableCount { get; init; }
+}

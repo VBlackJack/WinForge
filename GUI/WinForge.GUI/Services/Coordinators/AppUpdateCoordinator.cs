@@ -110,6 +110,8 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         int skippedCount = 0;
         int completed = 0;
         bool wasCancelled = false;
+        int restartRequiredCount = 0;
+        int updateUnavailableCount = 0;
 
         Guid batchId = await _resumeService.BeginBatchAsync(
             BatchOperationKind.Update,
@@ -130,6 +132,10 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
 
                 AppUpdateItemResult itemResult = await UpdateApplicationAsync(app, cancellationToken).ConfigureAwait(false);
                 completed++;
+                if (itemResult.RestartRequired)
+                {
+                    restartRequiredCount++;
+                }
 
                 switch (itemResult.Status)
                 {
@@ -142,6 +148,9 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
                     case AppUpdateItemStatus.Skipped:
                         skippedCount++;
                         wasCancelled = true;
+                        break;
+                    case AppUpdateItemStatus.Unavailable:
+                        updateUnavailableCount++;
                         break;
                 }
 
@@ -186,7 +195,11 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         // want for the next-startup resume prompt.
         await _resumeService.MarkBatchCompletedAsync(batchId, CancellationToken.None).ConfigureAwait(false);
 
-        return new AppUpdateResult(apps.Count, updatedCount, failedCount, skippedCount, wasCancelled);
+        return new AppUpdateResult(apps.Count, updatedCount, failedCount, skippedCount, wasCancelled)
+        {
+            RestartRequiredCount = restartRequiredCount,
+            UpdateUnavailableCount = updateUnavailableCount
+        };
     }
 
     private static BatchItemOutcome ToOutcome(AppUpdateItemStatus status) => status switch
@@ -194,6 +207,7 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         AppUpdateItemStatus.Updated => BatchItemOutcome.Updated,
         AppUpdateItemStatus.Failed => BatchItemOutcome.Failed,
         AppUpdateItemStatus.Skipped => BatchItemOutcome.Skipped,
+        AppUpdateItemStatus.Unavailable => BatchItemOutcome.UpdateUnavailable,
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
@@ -226,10 +240,15 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         ApplicationModel app,
         CancellationToken cancellationToken)
     {
+        // Read before any status change: a retry starts from Failed.
+        bool wasPresent = app.IsPresentAfterFailedUpdate || app.Status is ApplicationStatus.Installed or
+            ApplicationStatus.AlreadyInstalled or ApplicationStatus.UpdateAvailable;
+
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            ApplicationStatus previousStatus = app.Status;
             app.Status = ApplicationStatus.Updating;
             app.StatusMessage = Resources.Resources.Status_Updating;
 
@@ -239,12 +258,29 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
 
             app.LogOutput = result.Logs;
 
+            if (result.UpdateUnavailable)
+            {
+                // Nothing was changed and nothing proves it is up to date.
+                app.Status = previousStatus;
+                app.IsPresentAfterFailedUpdate = wasPresent && previousStatus == ApplicationStatus.Failed;
+                app.StatusMessage = result.UnavailableReason is null
+                    ? Resources.Resources.Status_UpdateUnavailable
+                    : result.Message;
+                return AppUpdateItemResult.Unavailable();
+            }
+
             if (result.Success)
             {
                 await RefreshUpdatedApplicationAsync(app, forceRefresh: true).ConfigureAwait(false);
-                return AppUpdateItemResult.Updated();
+                if (result.RestartRequired)
+                {
+                    app.StatusMessage = Resources.Resources.Status_RestartRequired;
+                }
+
+                return AppUpdateItemResult.Updated() with { RestartRequired = result.RestartRequired };
             }
 
+            app.IsPresentAfterFailedUpdate = wasPresent;
             app.Status = ApplicationStatus.Failed;
             app.StatusMessage = Resources.Resources.Status_Failed;
             app.ErrorMessage = result.Message;
@@ -258,6 +294,7 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         }
         catch (Exception ex)
         {
+            app.IsPresentAfterFailedUpdate = wasPresent;
             app.Status = ApplicationStatus.Failed;
             app.StatusMessage = Resources.Resources.Status_Failed;
             app.ErrorMessage = ex.Message;
@@ -309,11 +346,14 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
     {
         Updated,
         Failed,
-        Skipped
+        Skipped,
+        Unavailable
     }
 
     private sealed record AppUpdateItemResult(AppUpdateItemStatus Status)
     {
+        public bool RestartRequired { get; init; }
+        public static AppUpdateItemResult Unavailable() => new(AppUpdateItemStatus.Unavailable);
         public static AppUpdateItemResult Updated() => new(AppUpdateItemStatus.Updated);
         public static AppUpdateItemResult Failed() => new(AppUpdateItemStatus.Failed);
         public static AppUpdateItemResult Skipped() => new(AppUpdateItemStatus.Skipped);
