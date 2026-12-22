@@ -28,6 +28,18 @@ $root=Split-Path $PSScriptRoot -Parent
 $reportDirectory=Split-Path ([IO.Path]::GetFullPath($ReportPath)) -Parent
 $null=New-Item -ItemType Directory -Force -Path $reportDirectory
 $results=[Collections.Generic.List[object]]::new()
+
+# Fake launcher of the scheduled scenario. The task runs a protected copy of it, so the receipt
+# path is written into the script instead of being derived from the script's own folder.
+function New-AcceptanceLauncherContent {
+    param([Parameter(Mandatory)][string]$ReceiptPath)
+    $template=@'
+param([string]$ProfileName)
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+@{Identity=$identity;ProfilePath=$ProfileName;ProfileExists=(Test-Path -LiteralPath $ProfileName);LauncherDirectory=$PSScriptRoot} | ConvertTo-Json | Set-Content -LiteralPath '__RECEIPT__' -Encoding UTF8
+'@
+    $template.Replace('__RECEIPT__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($ReceiptPath))
+}
 $task=$null
 try {
     Import-Module "$root/Modules/ApplicationDatabase.psm1" -ErrorAction Stop
@@ -75,11 +87,7 @@ try {
     $null=New-Item -ItemType Directory -Path $fixture
     $receipt=Join-Path $fixture 'system.json'
     '{"Name":"Acceptance","Inherits":[],"Applications":[]}' | Set-Content -LiteralPath (Join-Path $fixture 'Acceptance.json')
-    @'
-param([string]$ProfileName)
-$identity=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-@{Identity=$identity;ProfilePath=$ProfileName;ProfileExists=(Test-Path -LiteralPath $ProfileName)} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'system.json')
-'@ | Set-Content -LiteralPath (Join-Path $fixture 'Deploy-Win11Environment.ps1')
+    New-AcceptanceLauncherContent -ReceiptPath $receipt | Set-Content -LiteralPath (Join-Path $fixture 'Deploy-Win11Environment.ps1') -Encoding UTF8
     $module=Get-Module ScheduledDeployment
     $previous=& $module { $script:RepositoryRoot }
     try {
@@ -94,6 +102,9 @@ $identity=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reportDirectory 'scheduled-task-info.json') -Encoding UTF8
         $actual=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
         if ($actual.Identity -ne 'S-1-5-18' -or -not $actual.ProfileExists) { throw 'SYSTEM execution or profile snapshot failed.' }
+        if ($actual.LauncherDirectory -ne $task.EnginePath -or (Split-Path $actual.ProfilePath -Parent) -ne (Split-Path $task.EnginePath -Parent)) {
+            throw 'SYSTEM did not run the protected engine copy with its profile snapshot.'
+        }
         $results.Add(@{Scenario='ScheduledSystem';Passed=$true;Identity=$actual.Identity})
     } finally { & $module { param($path) $script:RepositoryRoot=$path } $previous }
 } catch {

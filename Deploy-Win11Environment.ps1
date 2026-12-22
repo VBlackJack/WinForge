@@ -7,20 +7,37 @@
     - Environment detection (Sandbox/VM/Physical)
     - Prerequisites installation (auto-restart in PowerShell 7 if needed)
     - Profile-based application deployment (Sequential OR Parallel)
-    - System configuration
+    - System configuration and Start menu, only with -ApplySystemConfig
     - Comprehensive logging and reporting
 
 .PARAMETER ProfileName
     Name of the deployment profile (Base, Office, Gaming, Personnel) or path to custom JSON
 
 .PARAMETER TestMode
-    Run in test mode without actual installation
+    Run in test mode without actual installation or system change. The changes
+    -ApplySystemConfig would make are listed
 
 .PARAMETER SkipPrerequisites
     Skip prerequisite installation phase
 
+.PARAMETER ApplySystemConfig
+    Apply the Windows settings of the profile, organize the Start menu and pin
+    it (which rewrites the Default user's layout). Without this switch the
+    deployment installs applications only. The changes are listed first; there
+    is no rollback, the log records the previous DNS servers, service start
+    types and firewall state
+
 .PARAMETER SkipSystemConfig
-    Skip system configuration phase
+    Apply no system change at all. Wins over -ApplySystemConfig and
+    -ApplyStartupBlacklist
+
+.PARAMETER ApplyStartupBlacklist
+    Disable the startup entries listed in Config\startup-blacklist.json (off by
+    default, independent of -ApplySystemConfig). Entries under HKLM Run and in
+    the common Startup folder affect every account of the PC. Removed values,
+    shortcuts and disabled tasks are recorded below
+    %LOCALAPPDATA%\WinForge\Backups\Startup for a manual restore. Ignored with
+    -SkipSystemConfig or -TestMode
 
 .PARAMETER Force
     Force reinstallation of already installed applications
@@ -39,6 +56,9 @@
 
 .EXAMPLE
     .\Deploy-Win11Environment.ps1 -ProfileName "Gaming"
+
+.EXAMPLE
+    .\Deploy-Win11Environment.ps1 -ProfileName "Base" -ApplySystemConfig
 
 .EXAMPLE
     .\Deploy-Win11Environment.ps1 -ProfileName "Personnel" -Parallel -Force
@@ -97,7 +117,13 @@ param(
     [switch]$ValidateSources,
 
     [Parameter()]
-    [switch]$RepairSources
+    [switch]$RepairSources,
+
+    [Parameter()]
+    [switch]$ApplyStartupBlacklist,
+
+    [Parameter()]
+    [switch]$ApplySystemConfig
 )
 
 Set-StrictMode -Version Latest
@@ -120,7 +146,17 @@ $script:DeploymentStats = @{
     AlreadyInstalled = 0
     Failed = 0
     Skipped = 0
+    UpdateUnavailable = 0
+    RestartRequired = 0
 }
+# Requested Windows changes that failed, by name
+$script:SystemFailures = New-Object 'System.Collections.Generic.List[string]'
+
+# Execution policy of the PowerShell 7 child process
+$script:ChildExecutionPolicy = 'Bypass'
+# Set while the deployment runs in the PowerShell 7 child, to restart only once
+$script:RestartMarkerVariable = 'WINFORGE_PS7_RESTARTED'
+$script:MinimumParallelMajorVersion = 7
 
 # === LOGGING SETUP ===
 
@@ -223,13 +259,325 @@ function Invoke-OptionalModuleStep {
             & $Action
         } else {
             Write-Log -Message $MissingMessage -Level 'Warning'
+            $script:SystemFailures.Add($ModuleName)
         }
     }
     catch {
+        $script:SystemFailures.Add($ModuleName)
         Write-Log -Message "$ErrorMessage`: $($_.Exception.Message)" -Level 'Warning'
     }
 
     Write-Host ""
+}
+
+# === DEPLOYMENT HELPERS ===
+
+function Get-ResultValue {
+    <#
+    .SYNOPSIS
+        Reads an optional entry of a hashtable or property of an object.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        $InputObject,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    if ($null -eq $InputObject) {
+        return $null
+    }
+
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        if ($InputObject.Contains($Name)) {
+            return $InputObject[$Name]
+        }
+        return $null
+    }
+
+    $property = $InputObject.PSObject.Properties[$Name]
+    if ($property) {
+        return $property.Value
+    }
+    return $null
+}
+
+function Add-DeploymentResult {
+    <#
+    .SYNOPSIS
+        Counts one installation result and returns its outcome.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        $Result,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Stats
+    )
+
+    if (Get-ResultValue -InputObject $Result -Name 'RestartRequired') {
+        $Stats.RestartRequired++
+    }
+
+    $outcome = if (Get-ResultValue -InputObject $Result -Name 'Skipped') {
+        'Skipped'
+    } elseif (Get-ResultValue -InputObject $Result -Name 'UpdateUnavailable') {
+        # Installed, but no package manager can update it: neither a failure nor an update
+        'UpdateUnavailable'
+    } elseif (Get-ResultValue -InputObject $Result -Name 'AlreadyInstalled') {
+        'AlreadyInstalled'
+    } elseif (Get-ResultValue -InputObject $Result -Name 'Success') {
+        'InstalledSuccessfully'
+    } else {
+        'Failed'
+    }
+
+    $Stats[$outcome]++
+    return $outcome
+}
+
+function Invoke-SequentialInstallation {
+    <#
+    .SYNOPSIS
+        Installs the applications one by one. An application that throws is
+        counted as failed and the next ones are still processed.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Applications,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Stats,
+
+        [Parameter()]
+        [switch]$Force
+    )
+
+    foreach ($app in @($Applications | Sort-Object -Property Priority)) {
+        $appName = Get-ResultValue -InputObject $app -Name 'Name'
+
+        try {
+            Write-Log -Message "[$(Get-ResultValue -InputObject $app -Name 'Priority')] Processing: $appName ($(Get-ResultValue -InputObject $app -Name 'Category'))" -Level 'Info'
+
+            # Check environment compatibility
+            $restrictions = @(Get-ResultValue -InputObject $app -Name 'EnvironmentRestrictions' | Where-Object { $_ })
+            if ($restrictions.Count -gt 0) {
+                $currentEnv = Get-SystemEnvironmentType
+                if ($restrictions -contains $currentEnv) {
+                    Write-Log -Message "  [SKIP] $(Get-LocalizedString -Key 'install.skipping_environment' -Parameters @{ AppName = $appName; Environment = $currentEnv })" -Level 'Warning'
+                    $Stats.Skipped++
+                    Write-Host ""
+                    continue
+                }
+            }
+
+            # Attempt installation
+            $installResult = @(Install-Application -Application $app -Force:$Force) | Select-Object -Last 1
+
+            switch (Add-DeploymentResult -Result $installResult -Stats $Stats) {
+                'UpdateUnavailable' {
+                    Write-Log -Message "  [WARN] ${appName}: $(Get-ResultValue -InputObject $installResult -Name 'Message')" -Level 'Warning'
+                }
+                'AlreadyInstalled' {
+                    Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.already_installed' -Parameters @{ AppName = $appName })" -Level 'Success'
+                }
+                'InstalledSuccessfully' {
+                    Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.completed' -Parameters @{ AppName = $appName })" -Level 'Success'
+                }
+                'Failed' {
+                    Write-Log -Message "  [FAIL] $(Get-LocalizedString -Key 'install.failed' -Parameters @{ AppName = $appName; Message = (Get-ResultValue -InputObject $installResult -Name 'Message') })" -Level 'Error'
+
+                    if (Get-ResultValue -InputObject $app -Name 'Required') {
+                        Write-Log -Message "  [WARN] $(Get-LocalizedString -Key 'profile.applications.required' -Parameters @{ Count = 1 })" -Level 'Warning'
+                    }
+                }
+            }
+        }
+        catch {
+            $Stats.Failed++
+            Write-Log -Message "  [FAIL] $(Get-LocalizedString -Key 'install.failed' -Parameters @{ AppName = $appName; Message = $_.Exception.Message })" -Level 'Error'
+        }
+
+        Write-Host ""
+    }
+}
+
+function Write-PrerequisiteOutcome {
+    <#
+    .SYNOPSIS
+        Reports the end of the prerequisites workflow, naming the failed steps.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        $PrerequisiteResult
+    )
+
+    $failedSteps = @(Get-ResultValue -InputObject $PrerequisiteResult -Name 'FailedSteps' | Where-Object { $_ })
+    if ($failedSteps.Count -gt 0) {
+        Write-Log -Message (Get-LogString -Key 'deploy.prerequisites_incomplete' -Parameters @{ Steps = ($failedSteps -join ', ') } -DefaultValue 'Some prerequisite steps failed: {Steps}. The deployment continues.') -Level 'Warning'
+        return
+    }
+
+    Write-Log -Message (Get-LocalizedString -Key 'prerequisites.workflow.completed') -Level 'Success'
+}
+
+function Get-PowerShell7RestartPath {
+    <#
+    .SYNOPSIS
+        Returns the PowerShell 7 executable to restart into, or $null when the
+        deployment must stay in the current host.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        $PrerequisiteResult,
+
+        [Parameter(Mandatory)]
+        [int]$HostMajorVersion,
+
+        [Parameter(Mandatory)]
+        [bool]$AlreadyRestarted
+    )
+
+    if ($AlreadyRestarted -or $HostMajorVersion -ge $script:MinimumParallelMajorVersion) {
+        return $null
+    }
+
+    $powerShell7 = Get-ResultValue -InputObject $PrerequisiteResult -Name 'PowerShell7'
+    $path = [string](Get-ResultValue -InputObject $powerShell7 -Name 'ExecutablePath')
+    if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return $path
+    }
+    return $null
+}
+
+function Get-PowerShell7RestartArgument {
+    <#
+    .SYNOPSIS
+        Rebuilds the command line of this deployment from its bound parameters.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$ScriptPath,
+
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$BoundParameters
+    )
+
+    '-NoProfile'
+    '-ExecutionPolicy'
+    $script:ChildExecutionPolicy
+    '-File'
+    $ScriptPath
+
+    foreach ($name in $BoundParameters.Keys) {
+        if ($name -eq 'SkipPrerequisites') {
+            continue
+        }
+
+        $value = $BoundParameters[$name]
+        if ($value -is [switch] -or $value -is [bool]) {
+            if ([bool]$value) {
+                "-$name"
+            }
+        } else {
+            "-$name"
+            [string]$value
+        }
+    }
+
+    # The prerequisites have just been processed
+    '-SkipPrerequisites'
+}
+
+function Write-SystemChangePlan {
+    <#
+    .SYNOPSIS
+        Lists the Windows changes of -ApplySystemConfig without making any.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [hashtable]$Config,
+
+        [Parameter()]
+        [switch]$Preview
+    )
+
+    $titleKey = if ($Preview) { 'deploy.system_plan_preview_title' } else { 'deploy.system_plan_title' }
+    Write-Log -Message (Get-LogString -Key $titleKey) -Level 'Warning'
+
+    $lines = @(Get-SystemChangePlan -Config $Config)
+    $lines += Get-LogString -Key 'deploy.system_plan_start_menu_organization'
+    $lines += Get-LogString -Key 'deploy.system_plan_start_menu_pinning'
+    foreach ($line in $lines) {
+        Write-Log -Message "  $line" -Level 'Info'
+    }
+
+    $warning = Get-SystemConfigAccountWarning
+    if ($warning) {
+        Write-Log -Message $warning -Level 'Warning'
+    }
+}
+
+function Start-ModuleLogging {
+    <#
+    .SYNOPSIS
+        Sends the messages of the modules to the deployment log file, keeping
+        what the file already holds.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    # Initialize-Logging starts the file again with its header
+    $written = @(if (Test-Path -LiteralPath $Path) { Get-Content -LiteralPath $Path -Encoding UTF8 })
+    Initialize-Logging -LogPath $Path
+    if ($written.Count -gt 0) {
+        $written | Out-File -FilePath $Path -Append -Encoding UTF8
+    }
+}
+
+function Invoke-PowerShell7Restart {
+    <#
+    .SYNOPSIS
+        Runs the deployment in PowerShell 7 and returns only its exit code.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [string[]]$ArgumentList
+    )
+
+    [Environment]::SetEnvironmentVariable($script:RestartMarkerVariable, '1')
+    try {
+        # Out-Host keeps the child output out of the return value
+        & $Path @ArgumentList | Out-Host
+        return $LASTEXITCODE
+    } finally {
+        [Environment]::SetEnvironmentVariable($script:RestartMarkerVariable, $null)
+    }
 }
 
 # === ADMINISTRATOR CHECK ===
@@ -265,20 +613,6 @@ Write-Log -Message "=== $(Get-LocalizedString -Key 'setup.banner_title' -Paramet
 Write-Log -Message (Get-LocalizedString -Key 'setup.ps_version' -Parameters @{ Version = $PSVersionTable.PSVersion }) -Level 'Info'
 Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.starting') -Level 'Info'
 
-# Validate the PowerShell version required by parallel mode
-if ($Parallel -and $PSVersionTable.PSVersion.Major -lt 7) {
-    Write-Log -Message (Get-LocalizedString -Key 'parallel.requires_ps7') -Level 'Warning'
-    Write-Log -Message (Get-LocalizedString -Key 'parallel.current_version' -Parameters @{ Version = $PSVersionTable.PSVersion }) -Level 'Warning'
-    Write-Log -Message (Get-LocalizedString -Key 'parallel.fallback_sequential') -Level 'Warning'
-    $Parallel = $false
-}
-
-$modeText = if ($Parallel) {
-    "$(Get-LocalizedString -Key 'gui.deploy.mode_name_parallel') (Max $MaxParallelJobs threads)"
-} else {
-    Get-LocalizedString -Key 'gui.deploy.mode_name_sequential'
-}
-Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.mode_label' -Parameters @{ Mode = $modeText }) -Level 'Info'
 Write-Log -Message (Get-LocalizedString -Key 'launcher.log_file_path' -Parameters @{ Path = $LogFile }) -Level 'Info'
 Write-Host ""
 
@@ -295,6 +629,7 @@ try {
     foreach ($module in $requiredModules) {
         Import-DeploymentModule -Name $module.Name -RelativePath $module.Path -Required | Out-Null
     }
+    Start-ModuleLogging -Path $LogFile
 
 } catch {
     Write-Log -Message (Get-LocalizedString -Key 'launcher.load_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
@@ -359,6 +694,8 @@ Write-Host ""
 
 # === PREREQUISITES INSTALLATION ===
 
+$prereqResults = $null
+
 if (-not $SkipPrerequisites) {
     Write-Log -Message "=== $(Get-LocalizedString -Key 'prerequisites.title') ===" -Level 'Info'
 
@@ -370,39 +707,30 @@ if (-not $SkipPrerequisites) {
             $prereqResults = Start-PrerequisitesInstallation -Force:$Force
 
             Write-Host ""
-            Write-Log -Message (Get-LocalizedString -Key 'prerequisites.workflow.completed') -Level 'Success'
-
-            # Check if PowerShell 7 was just installed
-            if ($prereqResults.PowerShell7.Installed -and $PSVersionTable.PSVersion.Major -lt 7) {
-                Write-Host ""
-                Write-Log -Message (Get-LocalizedString -Key 'prerequisites.powershell.completed') -Level 'Success'
-                Write-Log -Message (Get-LocalizedString -Key 'prerequisites.powershell.restart_required') -Level 'Info'
-                Write-Host ""
-
-                # Build restart command
-                $pwshPath = 'pwsh.exe'
-                $restartArgs = @(
-                    '-ExecutionPolicy', 'Bypass',
-                    '-File', $PSCommandPath,
-                    '-ProfileName', $ProfileName
-                )
-                if ($Parallel) { $restartArgs += '-Parallel' }
-                if ($Force) { $restartArgs += '-Force' }
-                if ($TestMode) { $restartArgs += '-TestMode' }
-                if ($SkipPrerequisites) { $restartArgs += '-SkipPrerequisites' }
-
-                Write-Log -Message "Restarting with: pwsh.exe $($restartArgs -join ' ')" -Level 'Verbose'
-
-                # Restart in PowerShell 7
-                Start-Process -FilePath $pwshPath -ArgumentList $restartArgs -NoNewWindow -Wait
-
-                Write-Log -Message "PowerShell 7 deployment completed" -Level 'Success'
-                return (Stop-Deployment -ExitCode 0)
-            }
+            Write-PrerequisiteOutcome -PrerequisiteResult (@($prereqResults) | Select-Object -Last 1)
 
         } catch {
             Write-Log -Message (Get-LocalizedString -Key 'prerequisites.workflow.failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
             Write-Log -Message (Get-LocalizedString -Key 'prerequisites.some_missing') -Level 'Warning'
+            try {
+                $prereqResults = Test-Prerequisites
+            } catch {
+                Write-Log -Message $_.Exception.Message -Level 'Verbose'
+            }
+        }
+
+        # Continue in PowerShell 7 when it is installed and this host is older
+        $restartPath = Get-PowerShell7RestartPath -PrerequisiteResult (@($prereqResults) | Select-Object -Last 1) `
+            -HostMajorVersion $PSVersionTable.PSVersion.Major `
+            -AlreadyRestarted ([bool][Environment]::GetEnvironmentVariable($script:RestartMarkerVariable))
+
+        if ($restartPath) {
+            Write-Log -Message (Get-LogString -Key 'deploy.restarting_ps7' -Parameters @{ Path = $restartPath } -DefaultValue 'Restarting the deployment in PowerShell 7: {Path}') -Level 'Warning'
+            $restartArguments = @(Get-PowerShell7RestartArgument -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters)
+
+            $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments
+
+            return (Stop-Deployment -ExitCode $childExitCode)
         }
     }
 } else {
@@ -411,6 +739,20 @@ if (-not $SkipPrerequisites) {
     $prereqResults = Test-Prerequisites
 }
 
+# Validate the PowerShell version required by parallel mode
+if ($Parallel -and $PSVersionTable.PSVersion.Major -lt 7) {
+    Write-Log -Message (Get-LocalizedString -Key 'parallel.requires_ps7') -Level 'Warning'
+    Write-Log -Message (Get-LocalizedString -Key 'parallel.current_version' -Parameters @{ Version = $PSVersionTable.PSVersion }) -Level 'Warning'
+    Write-Log -Message (Get-LocalizedString -Key 'parallel.fallback_sequential') -Level 'Warning'
+    $Parallel = $false
+}
+
+$modeText = if ($Parallel) {
+    "$(Get-LocalizedString -Key 'gui.deploy.mode_name_parallel') (Max $MaxParallelJobs threads)"
+} else {
+    Get-LocalizedString -Key 'gui.deploy.mode_name_sequential'
+}
+Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.mode_label' -Parameters @{ Mode = $modeText }) -Level 'Info'
 Write-Host ""
 
 # === PROFILE LOADING ===
@@ -516,22 +858,12 @@ if (-not $TestMode) {
         Write-Log -Message (Get-LocalizedString -Key 'parallel.max_threads' -Parameters @{ Count = $MaxParallelJobs }) -Level 'Success'
         Write-Host ""
 
-        # Installation parallèle
+        # Parallel installation
         $installResults = Install-ApplicationsParallel -Applications $applications -Force:$Force -MaxParallel $MaxParallelJobs
 
         # Process installation results
-        foreach ($result in $installResults) {
-            # Check if Skipped property exists and is true
-            if ($result.PSObject.Properties['Skipped'] -and $result.Skipped) {
-                # App skipped due to environment restrictions
-                $script:DeploymentStats.Skipped++
-            } elseif ($result.AlreadyInstalled) {
-                $script:DeploymentStats.AlreadyInstalled++
-            } elseif ($result.Success) {
-                $script:DeploymentStats.InstalledSuccessfully++
-            } else {
-                $script:DeploymentStats.Failed++
-            }
+        foreach ($result in @($installResults)) {
+            Add-DeploymentResult -Result $result -Stats $script:DeploymentStats | Out-Null
         }
 
     } else {
@@ -540,57 +872,21 @@ if (-not $TestMode) {
         Write-Host ""
 
         # Sequential installation
-        $sortedApplications = $applications | Sort-Object -Property Priority
-
-        foreach ($app in $sortedApplications) {
-            $appName = $app.Name
-            $appCategory = $app.Category
-            $appRequired = $app.Required
-
-            Write-Log -Message "[$($app.Priority)] Processing: $appName ($appCategory)" -Level 'Info'
-
-            # Check environment compatibility
-            if ($app.EnvironmentRestrictions -and $app.EnvironmentRestrictions.Count -gt 0) {
-                $currentEnv = Get-SystemEnvironmentType
-                if ($app.EnvironmentRestrictions -contains $currentEnv) {
-                    Write-Log -Message "  [SKIP] $(Get-LocalizedString -Key 'install.skipping_environment' -Parameters @{ AppName = $appName; Environment = $currentEnv })" -Level 'Warning'
-                    $script:DeploymentStats.Skipped++
-                    Write-Host ""
-                    continue
-                }
-            }
-
-            # Attempt installation
-            $installResult = Install-Application -Application $app -Force:$Force
-
-            if ($installResult.AlreadyInstalled) {
-                Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.already_installed' -Parameters @{ AppName = $appName })" -Level 'Success'
-                $script:DeploymentStats.AlreadyInstalled++
-            }
-            elseif ($installResult.Success) {
-                Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.completed' -Parameters @{ AppName = $appName })" -Level 'Success'
-                $script:DeploymentStats.InstalledSuccessfully++
-            }
-            else {
-                Write-Log -Message "  [FAIL] $(Get-LocalizedString -Key 'install.failed' -Parameters @{ AppName = $appName; Message = $installResult.Message })" -Level 'Error'
-                $script:DeploymentStats.Failed++
-
-                if ($appRequired) {
-                    Write-Log -Message "  [WARN] $(Get-LocalizedString -Key 'profile.applications.required' -Parameters @{ Count = 1 })" -Level 'Warning'
-                }
-            }
-
-            Write-Host ""
-        }
+        Invoke-SequentialInstallation -Applications @($applications) -Stats $script:DeploymentStats -Force:$Force
     }
 } else {
     # Test mode - show the applications that would be installed
     $sortedApplications = $applications | Sort-Object -Property Priority
     foreach ($app in $sortedApplications) {
+        $appSources = Get-ResultValue -InputObject $app -Name 'Sources'
         $sources = @()
-        if ($app.Sources.Winget) { $sources += "Winget:$($app.Sources.Winget)" }
-        if ($app.Sources.Chocolatey) { $sources += "Choco:$($app.Sources.Chocolatey)" }
-        if ($app.Sources.Store) { $sources += "Store:$($app.Sources.Store)" }
+        foreach ($sourceName in @('Winget', 'Chocolatey', 'Store')) {
+            $sourceId = Get-ResultValue -InputObject $appSources -Name $sourceName
+            if ($sourceId) {
+                $label = if ($sourceName -eq 'Chocolatey') { 'Choco' } else { $sourceName }
+                $sources += "${label}:$sourceId"
+            }
+        }
 
         Write-Log -Message "[$($app.Priority)] $($app.Name) - Would install from: $($sources -join ' | ')" -Level 'Info'
     }
@@ -598,78 +894,100 @@ if (-not $TestMode) {
 
 # === SYSTEM CONFIGURATION ===
 
-if (-not $SkipSystemConfig -and -not $TestMode) {
-    Write-Log -Message "=== System Configuration ===" -Level 'Info'
+# -SkipSystemConfig covers every step that changes the system, not only the settings
+$applySystemChanges = -not $TestMode -and -not $SkipSystemConfig
 
-    if ($systemConfig -and $systemConfig.Count -gt 0) {
-        try {
-            # CRITICAL FIX: Convert all PSCustomObject configs to Hashtables
-            $convertedConfig = @{}
-            foreach ($key in $systemConfig.Keys) {
-                if ($systemConfig[$key] -is [PSCustomObject]) {
-                    # Use ProfileManager's ConvertTo-Hashtable function
-                    $convertedConfig[$key] = ConvertTo-Hashtable -InputObject $systemConfig[$key]
-                } elseif ($systemConfig[$key] -is [hashtable]) {
-                    $convertedConfig[$key] = $systemConfig[$key]
-                } else {
-                    $convertedConfig[$key] = $systemConfig[$key]
-                }
-            }
+if ($SkipSystemConfig -and -not $TestMode) {
+    Write-Log -Message (Get-LogString -Key 'deploy.system_changes_skip_switch') -Level 'Info'
+}
 
-            Set-SystemConfiguration -Config $convertedConfig
-        } catch {
-            Write-Log -Message "System configuration failed: $($_.Exception.Message)" -Level 'Error'
-        }
-    } else {
-        Write-Log -Message "No system configuration found in profile" -Level 'Info'
+$requestedConfig = @{}
+if ($systemConfig) {
+    foreach ($key in $systemConfig.Keys) {
+        $requestedConfig[$key] = ConvertTo-Hashtable -InputObject $systemConfig[$key]
     }
+}
 
-    Write-Host ""
+if ($applySystemChanges -and -not $ApplySystemConfig) {
+    Write-Log -Message (Get-LogString -Key 'deploy.system_changes_not_requested') -Level 'Info'
+}
+
+if (-not $SkipSystemConfig -and ($TestMode -or $ApplySystemConfig)) {
+    Write-SystemChangePlan -Config $requestedConfig -Preview:$TestMode
+}
+
+if ($applySystemChanges) {
+    if ($ApplySystemConfig) {
+        Write-Log -Message "=== System Configuration ===" -Level 'Info'
+
+        if ($requestedConfig.Count -gt 0) {
+            try {
+                # There is no rollback: record the current values before changing them
+                foreach ($line in @(Get-SystemConfigPreviousState -Config $requestedConfig)) {
+                    Write-Log -Message $line -Level 'Info'
+                }
+
+                Set-SystemConfiguration -Config $requestedConfig
+            } catch {
+                $script:SystemFailures.Add($_.Exception.Message)
+                Write-Log -Message "System configuration failed: $($_.Exception.Message)" -Level 'Error'
+            }
+        } else {
+            Write-Log -Message "No system configuration found in profile" -Level 'Info'
+        }
+
+        Write-Host ""
+    }
 }
 
 # === START MENU ORGANIZATION ===
 
-if (-not $TestMode) {
-    Invoke-OptionalModuleStep `
-        -Title "=== Start Menu Organization ===" `
-        -ModuleName 'StartMenuLayout' `
-        -RelativePath 'Modules\StartMenuLayout.psm1' `
-        -MissingMessage 'StartMenuLayout module not found, skipping organization' `
-        -ErrorMessage 'Error during Start Menu organization' `
-        -Action {
-            Write-Log -Message "Organizing desktop shortcuts in Start Menu by category..." -Level 'Info'
-            Invoke-StartMenuOrganization
+if ($applySystemChanges) {
+    if ($ApplySystemConfig) {
+        Invoke-OptionalModuleStep `
+            -Title "=== Start Menu Organization ===" `
+            -ModuleName 'StartMenuLayout' `
+            -RelativePath 'Modules\StartMenuLayout.psm1' `
+            -MissingMessage 'StartMenuLayout module not found, skipping organization' `
+            -ErrorMessage 'Error during Start Menu organization' `
+            -Action {
+                Write-Log -Message "Organizing desktop shortcuts in Start Menu by category..." -Level 'Info'
+                Invoke-StartMenuOrganization
 
-            Write-Log -Message "Start Menu organization completed" -Level 'Success'
-        }
+                Write-Log -Message "Start Menu organization completed" -Level 'Success'
+            }
+    }
 }
 
 # === START MENU PINNING ===
 
-if (-not $TestMode) {
-    Invoke-OptionalModuleStep `
-        -Title "=== Start Menu Pinning (start2.bin method) ===" `
-        -ModuleName 'StartMenuPinning' `
-        -RelativePath 'Modules\StartMenuPinning.psm1' `
-        -MissingMessage 'StartMenuPinning module not found, skipping pinning' `
-        -ErrorMessage 'Error during Start Menu pinning' `
-        -Action {
-            Write-Log -Message "Capturing current Start Menu pinned items..." -Level 'Info'
-            $pinningResult = Invoke-StartMenuPinning -BackupName "Deployment_$(Get-Date -Format 'yyyyMMdd_HHmmss')" -ApplyToCurrentUser
+if ($applySystemChanges) {
+    if ($ApplySystemConfig) {
+        Invoke-OptionalModuleStep `
+            -Title "=== Start Menu Pinning (start2.bin method) ===" `
+            -ModuleName 'StartMenuPinning' `
+            -RelativePath 'Modules\StartMenuPinning.psm1' `
+            -MissingMessage 'StartMenuPinning module not found, skipping pinning' `
+            -ErrorMessage 'Error during Start Menu pinning' `
+            -Action {
+                Write-Log -Message "Capturing current Start Menu pinned items..." -Level 'Info'
+                $pinningResult = Invoke-StartMenuPinning -BackupName "Deployment_$(Get-Date -Format 'yyyyMMdd_HHmmss')" -ApplyToCurrentUser
 
-            if ($pinningResult) {
-                Write-Log -Message "Start Menu pinning deployed to Default profile" -Level 'Success'
-                Write-Log -Message "Layout also applied to current user account" -Level 'Success'
-                Write-Log -Message "New user accounts will inherit current pinned items" -Level 'Info'
-            } else {
-                Write-Log -Message "Start Menu pinning deployment failed or was skipped" -Level 'Warning'
+                if ($pinningResult) {
+                    Write-Log -Message "Start Menu pinning deployed to Default profile" -Level 'Success'
+                    Write-Log -Message "Layout also applied to current user account" -Level 'Success'
+                    Write-Log -Message "New user accounts will inherit current pinned items" -Level 'Info'
+                } else {
+                    Write-Log -Message "Start Menu pinning deployment failed or was skipped" -Level 'Warning'
+                    $script:SystemFailures.Add('StartMenuPinning')
+                }
             }
-        }
+    }
 }
 
 # === STARTUP APPLICATIONS MANAGEMENT ===
 
-if (-not $TestMode) {
+if ($applySystemChanges -and $ApplyStartupBlacklist) {
     Invoke-OptionalModuleStep `
         -Title "=== Startup Applications Management ===" `
         -ModuleName 'StartupManager' `
@@ -677,11 +995,20 @@ if (-not $TestMode) {
         -MissingMessage 'StartupManager module not found, skipping startup management' `
         -ErrorMessage 'Error during startup management' `
         -Action {
-            Write-Log -Message "Applying startup blacklist configuration..." -Level 'Info'
-            Invoke-StartupBlacklist
+            $startupResult = Invoke-StartupBlacklist
+            if (-not $startupResult.Applied -or $startupResult.Failed -gt 0) {
+                $script:SystemFailures.Add('StartupBlacklist')
+            }
 
-            Write-Log -Message "Startup management completed" -Level 'Success'
+            if ($startupResult.Applied) {
+                $level = if ($startupResult.Failed -gt 0) { 'Warning' } else { 'Success' }
+                Write-Log -Message (Get-LogString -Key 'deploy.startup_blacklist_result' -Parameters @{ Disabled = $startupResult.Disabled; Failed = $startupResult.Failed } -DefaultValue 'Startup blacklist: {Disabled} entries disabled, {Failed} failed.') -Level $level
+            } else {
+                Write-Log -Message (Get-LogString -Key 'deploy.startup_blacklist_not_applied' -DefaultValue 'The startup blacklist could not be applied.') -Level 'Warning'
+            }
         }
+} elseif ($applySystemChanges) {
+    Write-Log -Message (Get-LogString -Key 'deploy.startup_blacklist_not_requested' -DefaultValue 'Startup programs left unchanged (use -ApplyStartupBlacklist to apply the blacklist).') -Level 'Info'
 }
 
 # === DEPLOYMENT SUMMARY ===
@@ -702,14 +1029,29 @@ if (-not $TestMode) {
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.success'): $($script:DeploymentStats.InstalledSuccessfully)" -Level 'Success'
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.skipped'): $($script:DeploymentStats.AlreadyInstalled + $script:DeploymentStats.Skipped)" -Level 'Info'
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.failed'): $($script:DeploymentStats.Failed)" -Level 'Error'
+    if ($script:DeploymentStats.UpdateUnavailable -gt 0) {
+        Write-Log -Message (Get-LogString -Key 'deploy.update_unavailable_count' -Parameters @{ Count = $script:DeploymentStats.UpdateUnavailable } -DefaultValue 'Installed, but cannot be updated: {Count}') -Level 'Warning'
+    }
 }
 
 Write-Host ""
 Write-Log -Message (Get-LocalizedString -Key 'launcher.log_file_path' -Parameters @{ Path = $LogFile }) -Level 'Info'
 
+if ($script:SystemFailures.Count -gt 0) {
+    Write-Log -Message (Get-LogString -Key 'deploy.system_changes_failed' -Parameters @{ Names = ($script:SystemFailures -join '; ') }) -Level 'Error'
+}
+if (Get-Command -Name Get-SystemConfigSkipped -ErrorAction SilentlyContinue) {
+    $skippedSettings = @(Get-SystemConfigSkipped)
+    if ($applySystemChanges -and $ApplySystemConfig -and $skippedSettings.Count -gt 0) {
+        Write-Log -Message (Get-LogString -Key 'deploy.system_changes_skipped' -Parameters @{ Names = ($skippedSettings -join '; ') }) -Level 'Warning'
+    }
+}
+
 # Determine overall deployment status and set exit code
 if ($script:DeploymentStats.Failed -gt 0) {
     Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.completed_with_failures' -Parameters @{ Code = $script:DeploymentStats.Failed }) -Level 'Error'
+    $exitCode = 1
+} elseif ($script:SystemFailures.Count -gt 0) {
     $exitCode = 1
 } elseif ($script:DeploymentStats.Skipped -gt 0) {
     Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.completed') -Level 'Warning'
@@ -717,6 +1059,10 @@ if ($script:DeploymentStats.Failed -gt 0) {
 } else {
     Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.completed') -Level 'Success'
     $exitCode = 0
+}
+
+if ($script:DeploymentStats.RestartRequired -gt 0) {
+    Write-Log -Message (Get-LogString -Key 'deploy.restart_required' -Parameters @{ Count = $script:DeploymentStats.RestartRequired } -DefaultValue 'Restart Windows to finish {Count} installation(s).') -Level 'Warning'
 }
 
 return (Stop-Deployment -ExitCode $exitCode)

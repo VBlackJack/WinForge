@@ -1,6 +1,6 @@
 {
   "Name": "Gaming",
-  "Description": "Gaming optimized profile - Office + gaming platforms (v3.7.2 - Database Mode)",
+  "Description": "Installs Office plus game platforms and Discord. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": ["Office"],
   "Applications": [
@@ -11,7 +11,8 @@
   ],
   "SystemConfig": {
     "Network": {
-      "GamingOptimizations": true
+      "GamingOptimizations": true,
+      "DnsServers": []
     },
     "Performance": {
       "DisableVisualEffects": true,

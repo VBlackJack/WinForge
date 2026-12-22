@@ -190,6 +190,42 @@ function script:Get-CachedFrameworkVersion {
     return 'Unknown'
 }
 
+# === PROFILE NAME RULES ===
+
+# Same rule as the scheduler: letters (accents included), digits, underscore,
+# space and dash. No dot and no path separator.
+$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+$'
+$script:MaxProfileNameLength = 64
+
+# === OPTIONAL PROPERTIES ===
+
+function script:Get-OptionalPropertyValue {
+    <#
+    .SYNOPSIS
+        Reads a property that may be absent, without failing under StrictMode.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [AllowNull()]
+        $InputObject,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    if ($null -eq $InputObject) {
+        return $null
+    }
+
+    $property = $InputObject.PSObject.Properties[$Name]
+    if ($null -eq $property) {
+        return $null
+    }
+
+    return , $property.Value
+}
+
 # === PROFILE CLASSES ===
 
 class DeploymentProfile {
@@ -244,19 +280,20 @@ function Get-ProfilePath {
     }
 
     # Strip .json extension if present for name validation
-    $nameToValidate = $ProfileName
+    $nameToValidate = $ProfileName.Trim()
     if ($nameToValidate.EndsWith('.json', [StringComparison]::OrdinalIgnoreCase)) {
         $nameToValidate = $nameToValidate.Substring(0, $nameToValidate.Length - 5)
     }
 
-    # Security: Validate profile name is safe (alphanumeric, dash, underscore only)
+    # Security: Validate profile name is safe (letters, digits, underscore, space, dash)
     # This prevents path traversal attacks
-    if ($nameToValidate -notmatch '^[a-zA-Z0-9_-]+$') {
+    $nameToValidate = $nameToValidate.Trim()
+    if ($nameToValidate -notmatch $script:ProfileNamePattern) {
         throw (Get-LogString -Key 'profile.validation.invalid_name' -Parameters @{ Name = $ProfileName })
     }
 
     # Security: Limit profile name length to prevent DoS
-    if ($nameToValidate.Length -gt 64) {
+    if ($nameToValidate.Length -gt $script:MaxProfileNameLength) {
         throw (Get-LogString -Key 'profile.validation.name_too_long')
     }
 
@@ -350,12 +387,13 @@ function Import-ProfileJson {
         $jsonObject = $jsonContent | ConvertFrom-Json -ErrorAction Stop
 
         $deploymentProfile = [DeploymentProfile]::new()
-        $deploymentProfile.Name = $jsonObject.Name
-        $deploymentProfile.Description = $jsonObject.Description
+        $deploymentProfile.Name = Get-OptionalPropertyValue -InputObject $jsonObject -Name 'Name'
+        $deploymentProfile.Description = Get-OptionalPropertyValue -InputObject $jsonObject -Name 'Description'
 
         # Use profile version if specified, otherwise use cached framework version
-        if ($jsonObject.Version) {
-            $deploymentProfile.Version = $jsonObject.Version
+        $jsonVersion = Get-OptionalPropertyValue -InputObject $jsonObject -Name 'Version'
+        if ($jsonVersion) {
+            $deploymentProfile.Version = $jsonVersion
         } else {
             $deploymentProfile.Version = Get-CachedFrameworkVersion
         }
@@ -363,23 +401,22 @@ function Import-ProfileJson {
         $deploymentProfile.ProfilePath = $Path
 
         # Handle inheritance
-        if ($jsonObject.Inherits) {
-            if ($jsonObject.Inherits -is [array]) {
-                $deploymentProfile.Inherits = $jsonObject.Inherits
-            } else {
-                $deploymentProfile.Inherits = @($jsonObject.Inherits)
-            }
+        $jsonInherits = Get-OptionalPropertyValue -InputObject $jsonObject -Name 'Inherits'
+        if ($jsonInherits) {
+            $deploymentProfile.Inherits = @($jsonInherits)
         }
 
         # Load applications
-        if ($jsonObject.Applications) {
-            $deploymentProfile.Applications = $jsonObject.Applications
+        $jsonApplications = Get-OptionalPropertyValue -InputObject $jsonObject -Name 'Applications'
+        if ($jsonApplications) {
+            $deploymentProfile.Applications = $jsonApplications
         }
 
         # Load system configuration
-        if ($jsonObject.SystemConfig) {
+        $jsonSystemConfig = Get-OptionalPropertyValue -InputObject $jsonObject -Name 'SystemConfig'
+        if ($jsonSystemConfig) {
             $deploymentProfile.SystemConfig = @{}
-            $jsonObject.SystemConfig.PSObject.Properties | ForEach-Object {
+            $jsonSystemConfig.PSObject.Properties | ForEach-Object {
                 $deploymentProfile.SystemConfig[$_.Name] = $_.Value
             }
         }
@@ -670,15 +707,16 @@ function Resolve-ApplicationReference {
             }
 
             # Convert from database
-            # Use $null -ne to handle explicit Priority = 0 (highest priority)
-            $priority = if ($null -ne $AppReference.Priority) { $AppReference.Priority } else { $null }
-            $required = if ($null -ne $AppReference.Required) { $AppReference.Required } else { $null }
+            # A null value means "use the database default"; 0 is an explicit priority.
+            $priority = Get-OptionalPropertyValue -InputObject $AppReference -Name 'Priority'
+            $required = Get-OptionalPropertyValue -InputObject $AppReference -Name 'Required'
 
             $app = ConvertTo-ProfileApplication -App $dbApp -Priority $priority -Required $required
 
             # Apply overrides if specified
-            if ($AppReference.Overrides) {
-                foreach ($prop in $AppReference.Overrides.PSObject.Properties) {
+            $overrides = Get-OptionalPropertyValue -InputObject $AppReference -Name 'Overrides'
+            if ($overrides) {
+                foreach ($prop in $overrides.PSObject.Properties) {
                     if ($app.PSObject.Properties[$prop.Name]) {
                         $app.($prop.Name) = $prop.Value
                     } else {
@@ -772,6 +810,9 @@ function ConvertTo-Hashtable {
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory, ValueFromPipeline)]
+        [AllowNull()]
+        [AllowEmptyString()]
+        [AllowEmptyCollection()]
         $InputObject
     )
 
@@ -790,7 +831,8 @@ function ConvertTo-Hashtable {
         }
 
         # PSCustomObject - convert to hashtable
-        if ($InputObject -is [PSCustomObject]) {
+        # [PSCustomObject] would also match any wrapped value, such as a piped string
+        if ($InputObject -is [System.Management.Automation.PSCustomObject]) {
             $output = @{}
             foreach ($property in $InputObject.PSObject.Properties) {
                 $output[$property.Name] = ConvertTo-Hashtable -InputObject $property.Value
@@ -798,13 +840,41 @@ function ConvertTo-Hashtable {
             return $output
         }
 
-        # Array - recursively convert each element
+        # Array - recursively convert each element. The unary comma keeps an empty or
+        # single-element array an array.
         if ($InputObject -is [array]) {
-            return @($InputObject | ForEach-Object { ConvertTo-Hashtable -InputObject $_ })
+            $items = @(foreach ($item in $InputObject) { ConvertTo-Hashtable -InputObject $item })
+            return , $items
         }
 
         # Primitive type - return as-is
         return $InputObject
+    }
+}
+
+function script:Merge-ConfigTable {
+    <#
+    .SYNOPSIS
+        Merges one configuration table into another, key by key.
+    .DESCRIPTION
+        Nested tables are merged recursively; any other value, arrays included, is
+        replaced by the source value. The target must be a private copy.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Target,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Source
+    )
+
+    foreach ($key in $Source.Keys) {
+        if ($Target.ContainsKey($key) -and $Target[$key] -is [hashtable] -and $Source[$key] -is [hashtable]) {
+            Merge-ConfigTable -Target $Target[$key] -Source $Source[$key]
+        } else {
+            $Target[$key] = $Source[$key]
+        }
     }
 }
 
@@ -839,24 +909,9 @@ function Merge-ProfileSystemConfig {
 
         Write-Status -Message "Merging system config from: $($profileItem.Name)" -Level 'Verbose'
 
-        foreach ($key in $profileItem.SystemConfig.Keys) {
-            $value = $profileItem.SystemConfig[$key]
-
-            # Deep merge for nested hashtables
-            if ($mergedConfig.ContainsKey($key)) {
-                if ($value -is [hashtable] -and $mergedConfig[$key] -is [hashtable]) {
-                    # Merge nested properties
-                    foreach ($nestedKey in $value.Keys) {
-                        $mergedConfig[$key][$nestedKey] = $value[$nestedKey]
-                    }
-                } else {
-                    # Override with new value
-                    $mergedConfig[$key] = $value
-                }
-            } else {                # CRITICAL FIX: Recursively convert PSCustomObject to Hashtable
-                $mergedConfig[$key] = ConvertTo-Hashtable -InputObject $value
-            }
-        }
+        # The conversion returns a copy, so cached profiles are never mutated
+        $profileConfig = ConvertTo-Hashtable -InputObject $profileItem.SystemConfig
+        Merge-ConfigTable -Target $mergedConfig -Source $profileConfig
     }
 
     return $mergedConfig
@@ -1036,7 +1091,7 @@ function Test-ProfileValid {
             }
 
             # Legacy format: Applications are objects with Name, Sources, Priority
-            if ([string]::IsNullOrWhiteSpace($app.Name)) {
+            if ([string]::IsNullOrWhiteSpace((Get-OptionalPropertyValue -InputObject $app -Name 'Name'))) {
                 $result.Valid = $false
                 $result.Errors += "Application with missing name found"
                 continue
@@ -1049,8 +1104,9 @@ function Test-ProfileValid {
 
             # Check for sources
             $hasSources = $false
-            if ($app.Sources) {
-                if ($app.Sources.Winget -or $app.Sources.Chocolatey -or $app.Sources.Store -or $app.Sources.DirectUrl) {
+            $sources = Get-OptionalPropertyValue -InputObject $app -Name 'Sources'
+            foreach ($sourceName in @('Winget', 'Chocolatey', 'Store', 'DirectUrl')) {
+                if (Get-OptionalPropertyValue -InputObject $sources -Name $sourceName) {
                     $hasSources = $true
                 }
             }
@@ -1062,7 +1118,7 @@ function Test-ProfileValid {
             }
 
             # Check priority
-            if ($null -eq $app.Priority) {
+            if ($null -eq (Get-OptionalPropertyValue -InputObject $app -Name 'Priority')) {
                 $result.Warnings += "Application '$($app.Name)' has no priority"
             }
         }

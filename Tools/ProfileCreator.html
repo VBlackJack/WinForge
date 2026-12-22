@@ -566,6 +566,7 @@
                                 <select id="cfg_startAlignment">
                                     <option value="left">Gauche</option>
                                     <option value="center">Centre</option>
+                                    <option value="">(ne pas modifier)</option>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -574,6 +575,7 @@
                                     <option value="hidden">Caché</option>
                                     <option value="icon_only" selected>Icône uniquement</option>
                                     <option value="box">Boîte de recherche</option>
+                                    <option value="">(ne pas modifier)</option>
                                 </select>
                             </div>
                         </div>
@@ -592,7 +594,7 @@
                             <h4>🔒 Confidentialité</h4>
                             <div class="checkbox-group">
                                 <input type="checkbox" id="cfg_disableTelemetry" checked>
-                                <label for="cfg_disableTelemetry">Désactiver la télémétrie</label>
+                                <label for="cfg_disableTelemetry">Réduire la télémétrie au minimum permis par l'édition</label>
                             </div>
                             <div class="checkbox-group">
                                 <input type="checkbox" id="cfg_minimalData" checked>
@@ -613,6 +615,7 @@
                                     <option value="Balanced" selected>Équilibré</option>
                                     <option value="High Performance">Hautes performances</option>
                                     <option value="Power Saver">Économie d'énergie</option>
+                                    <option value="">(ne pas modifier)</option>
                                 </select>
                             </div>
                         </div>
@@ -897,7 +900,77 @@
                 Firewall: document.getElementById('cfg_firewall').checked
             };
 
+            profile.SystemConfig = keepImportedValues(profile.SystemConfig);
+
             return profile;
+        }
+
+        // Windows settings are applied only when the user filled step 5
+        let systemConfigFilled = false;
+        ['input', 'change'].forEach(type => document.addEventListener(type, event => {
+            if (event.target.closest && event.target.closest('#step5')) {
+                systemConfigFilled = true;
+            }
+        }));
+
+        // Step 5 fields and the profile values they stand for
+        const configFields = [
+            ['cfg_showHidden', 'Explorer', 'ShowHiddenFiles'],
+            ['cfg_showExtensions', 'Explorer', 'ShowFileExtensions'],
+            ['cfg_navPane', 'Explorer', 'NavigationPaneOptimized'],
+            ['cfg_disableWidgets', 'Taskbar', 'DisableWidgets'],
+            ['cfg_startAlignment', 'Taskbar', 'StartAlignment'],
+            ['cfg_searchMode', 'Taskbar', 'SearchMode'],
+            ['cfg_dns', 'Network', 'DnsServers'],
+            ['cfg_disableTelemetry', 'Privacy', 'DisableTelemetry'],
+            ['cfg_minimalData', 'Privacy', 'MinimalDataCollection'],
+            ['cfg_optimizeServices', 'Performance', 'OptimizeServices'],
+            ['cfg_powerPlan', 'Performance', 'PowerPlan'],
+            ['cfg_defender', 'Security', 'WindowsDefender'],
+            ['cfg_firewall', 'Security', 'Firewall']
+        ];
+        const checkboxFields = ['cfg_showHidden', 'cfg_showExtensions', 'cfg_navPane', 'cfg_disableWidgets',
+            'cfg_disableTelemetry', 'cfg_minimalData', 'cfg_optimizeServices', 'cfg_defender', 'cfg_firewall'];
+        // System configuration of the imported profile, null when none was imported
+        let importedConfig = null;
+
+        function applyImportedConfig(config) {
+            importedConfig = config;
+            configFields.forEach(([id, section, key]) => {
+                const value = (config[section] || {})[key];
+                const field = document.getElementById(id);
+                if (checkboxFields.includes(id)) {
+                    field.checked = value === true;
+                } else if (Array.isArray(value)) {
+                    field.value = value.join(',');
+                } else {
+                    // An absent value selects the empty choice
+                    field.value = value === 'search_box' ? 'box' : (value || '');
+                }
+            });
+        }
+
+        // Writes back what was imported, and only what the user added to it
+        function keepImportedValues(generated) {
+            if (importedConfig === null) {
+                return generated;
+            }
+            const result = JSON.parse(JSON.stringify(importedConfig));
+            configFields.forEach(([id, section, key]) => {
+                const value = generated[section][key];
+                const imported = (importedConfig[section] || {})[key] !== undefined;
+                const empty = value === false || value === '' || (Array.isArray(value) && value.length === 0);
+                if (imported || !empty) {
+                    result[section] = result[section] || {};
+                    result[section][key] = value;
+                }
+            });
+            return result;
+        }
+
+        function buildDeployCommand(profileName, applySystemConfig) {
+            const command = '.\\Deploy-Win11Environment.ps1 -ProfileName "' + profileName + '"';
+            return applySystemConfig ? command + ' -ApplySystemConfig' : command;
         }
 
         function downloadJSON() {
@@ -914,7 +987,7 @@
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
 
-            alert('✅ Profil téléchargé !\n\nPlacez le fichier dans le dossier Profiles/ de WinForge et lancez :\n.\Deploy-Win11Environment.ps1 -ProfileName "' + profile.Name + '"');
+            alert('✅ Profil téléchargé !\n\nPlacez le fichier dans le dossier Profiles/ de WinForge et lancez :\n' + buildDeployCommand(profile.Name, systemConfigFilled));
         }
 
         function addCustomApp() {
@@ -1069,32 +1142,9 @@
                     // Step 4: Custom Apps (already loaded above)
                     updateCustomAppsList();
 
-                    // Step 5: System Config
-                    if (profile.SystemConfig) {
-                        // Explorer
-                        if (profile.SystemConfig.Explorer) {
-                            document.getElementById('cfg_showHidden').checked = profile.SystemConfig.Explorer.ShowHiddenFiles || false;
-                            document.getElementById('cfg_showExtensions').checked = profile.SystemConfig.Explorer.ShowFileExtensions || false;
-                            document.getElementById('cfg_navPane').checked = profile.SystemConfig.Explorer.NavigationPaneOptimized || false;
-                        }
-                        // Taskbar
-                        if (profile.SystemConfig.Taskbar) {
-                            document.getElementById('cfg_taskbarSearch').checked = profile.SystemConfig.Taskbar.SearchBoxMode === 'Hidden';
-                            document.getElementById('cfg_taskbarWidgets').checked = profile.SystemConfig.Taskbar.HideWidgets || false;
-                            document.getElementById('cfg_taskbarChat').checked = profile.SystemConfig.Taskbar.HideChat || false;
-                            document.getElementById('cfg_taskbarTaskView').checked = profile.SystemConfig.Taskbar.HideTaskView || false;
-                        }
-                        // Privacy
-                        if (profile.SystemConfig.Privacy) {
-                            document.getElementById('cfg_telemetry').checked = profile.SystemConfig.Privacy.DisableTelemetry || false;
-                            document.getElementById('cfg_ads').checked = profile.SystemConfig.Privacy.DisableAdvertising || false;
-                        }
-                        // Performance
-                        if (profile.SystemConfig.Performance) {
-                            document.getElementById('cfg_animations').checked = profile.SystemConfig.Performance.DisableAnimations || false;
-                            document.getElementById('cfg_autostart').checked = profile.SystemConfig.Performance.OptimizeStartup || false;
-                        }
-                    }
+                    // Step 5: System Config (the flag is set last, once every field is restored)
+                    applyImportedConfig(profile.SystemConfig || {});
+                    systemConfigFilled = Object.keys(importedConfig).length > 0;
 
                     // Update stats and go to step 1
                     updateStats();

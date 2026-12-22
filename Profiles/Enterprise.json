@@ -1,6 +1,6 @@
 {
   "Name": "Enterprise",
-  "Description": "Enterprise security profile with compliance tools, hardened configuration, and IT management utilities (v3.7.2)",
+  "Description": "Installs Base plus collaboration, remote administration, network and document tools. No hardening, password, audit or compliance policy is applied. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": ["Base"],
   "Applications": [
@@ -24,30 +24,23 @@
     "Explorer": {
       "ShowHiddenFiles": true,
       "ShowFileExtensions": true,
-      "ShowSystemFiles": false,
       "NavigationPaneOptimized": true
     },
     "Taskbar": {
       "DisableWidgets": true,
       "StartAlignment": "left",
-      "SearchMode": "icon_only",
-      "DisableCortana": true
+      "SearchMode": "icon_only"
     },
     "Network": {
       "DnsServers": [
         "9.9.9.9",
         "149.112.112.112"
-      ],
-      "DisableNetBIOS": true,
-      "DisableLLMNR": true,
-      "EnableSMBSigning": true
+      ]
     },
     "Privacy": {
       "DisableTelemetry": true,
       "MinimalDataCollection": true,
-      "DisableAdvertisingId": true,
-      "DisableActivityHistory": true,
-      "DisableLocationTracking": true
+      "DisableActivityHistory": true
     },
     "Performance": {
       "DisableVisualEffects": false,
@@ -56,30 +49,7 @@
     },
     "Security": {
       "WindowsDefender": true,
-      "Firewall": true,
-      "EnableSecureBoot": true,
-      "EnableBitLocker": true,
-      "RequireAdminApproval": true,
-      "DisableAutoPlay": true,
-      "DisableRemoteAssistance": true,
-      "AuditPolicyEnabled": true,
-      "PasswordPolicy": {
-        "MinLength": 12,
-        "RequireComplexity": true,
-        "MaxAge": 90
-      },
-      "AccountLockout": {
-        "Threshold": 5,
-        "Duration": 30,
-        "ResetCounter": 30
-      }
-    },
-    "Compliance": {
-      "EnableEventLogging": true,
-      "LogRetentionDays": 90,
-      "EnablePowerShellLogging": true,
-      "EnableScriptBlockLogging": true,
-      "EnableModuleLogging": true
+      "Firewall": true
     }
   }
 }
