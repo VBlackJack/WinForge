@@ -36,7 +36,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - Saving a profile keeps the applications that the catalog does not know.
 - mpv.net no longer installs the different player mpv when WinForge uses Chocolatey.
 - Only one operation runs at a time, and closing WinForge during work asks first.
-- A profile whose name has a curly apostrophe can be scheduled, and a name can no longer run a command.
+- The name of a profile, an application or a folder can no longer run a command.
 - A selection is never widened: "Update selected" in the context menu updates only selected applications.
 - After a batch, the summary names what failed and why, offers to retry it, and the history records the real outcome.
 - Settings and favorites are no longer lost; an unreadable settings file is kept aside and reported.

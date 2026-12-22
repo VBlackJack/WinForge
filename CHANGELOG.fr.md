@@ -36,7 +36,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Enregistrer un profil conserve les applications que le catalogue ne connaît pas.
 - mpv.net n'installe plus un autre lecteur, mpv, quand WinForge passe par Chocolatey.
 - Une seule opération à la fois, et fermer WinForge pendant un travail demande confirmation.
-- Un profil dont le nom contient une apostrophe typographique peut être planifié, et un nom ne peut plus exécuter de commande.
+- Le nom d'un profil, d'une application ou d'un dossier ne peut plus faire exécuter une commande.
 - Une sélection n'est jamais élargie : "Mettre à jour la sélection" du menu contextuel ne touche que les applications choisies.
 - Après un lot, le résumé nomme les échecs et leur cause, propose de réessayer, et l'historique dit le vrai résultat.
 - Les réglages et les favoris ne se perdent plus ; un fichier de réglages illisible est mis de côté et signalé.
