@@ -48,11 +48,16 @@ BeforeAll {
     }
     $script:Ambient = @($script:Ambient | Where-Object { @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', $script:Me) -notcontains $_ } | Select-Object -Unique)
 
-    # Protected list: the current user, SYSTEM and Administrators, then what the test adds
+    # Owned by the current user, with a protected list: that user, SYSTEM and Administrators,
+    # then what the test adds
     function script:New-TestFolder {
         param([string]$Name, [string[]]$Grant = @(), [string]$Path)
         if (-not $Path) { $Path = Join-Path $TestDrive "$Name $([guid]::NewGuid().ToString('N'))" }
         $null = New-Item -ItemType Directory -Path $Path -Force
+        # An elevated session creates folders owned by Administrators
+        $null = & icacls.exe $Path /setowner "*$($script:Me)"
+        $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        if ($owner -ne $script:Me) { throw "Test setup: $Path is owned by $owner, not by the current user" }
         $rules = @("*$($script:Me):(OI)(CI)F", '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F') + $Grant
         $null = & icacls.exe $Path /inheritance:r /grant:r $rules
         if ($LASTEXITCODE -ne 0) { throw "icacls failed on $Path" }
@@ -108,7 +113,7 @@ Describe 'Chocolatey install folder trust' {
         $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
         $before = (Get-Acl -LiteralPath $folder).Sddl
 
-        { script:Invoke-Check -Path $folder } | Should -Throw "*$account*administrator*"
+        { script:Invoke-Check -Path $folder } | Should -Throw "*$folder can be changed by $account*administrator*"
 
         (Get-Acl -LiteralPath $folder).Sddl | Should -Be $before
     }
@@ -121,7 +126,7 @@ Describe 'Chocolatey install folder trust' {
         $folder = script:New-TestFolder -Name 'writable' -Grant "*$($Sid):(OI)(CI)M"
         $account = [System.Security.Principal.SecurityIdentifier]::new($Sid).Translate([System.Security.Principal.NTAccount]).Value
 
-        { script:Invoke-Check -Path $folder -TrustMe } | Should -Throw "*$account*"
+        { script:Invoke-Check -Path $folder -TrustMe } | Should -Throw "*$folder can be changed by $account*"
     }
 
     It 'refuses a right inherited from the parent' {
@@ -129,7 +134,7 @@ Describe 'Chocolatey install folder trust' {
         $folder = Join-Path $parent 'chocolatey'
         $null = New-Item -ItemType Directory -Path $folder
 
-        { script:Invoke-Check -Path $folder -TrustMe } | Should -Throw '*can be changed by*'
+        { script:Invoke-Check -Path $folder -TrustMe } | Should -Throw "*$folder can be changed by*"
     }
 
     It 'refuses a protected folder that others can move out of its parent' {
@@ -142,7 +147,7 @@ Describe 'Chocolatey install folder trust' {
     It 'refuses a missing folder below a parent others control' {
         $parent = script:New-TestFolder -Name 'controlled' -Grant '*S-1-5-32-545:(OI)(CI)F'
 
-        { script:Invoke-Check -Path (Join-Path $parent 'chocolatey') -TrustMe } | Should -Throw '*can be changed by*'
+        { script:Invoke-Check -Path (Join-Path $parent 'chocolatey') -TrustMe } | Should -Throw "*$parent, above it, can be changed by*"
     }
 
     It 'refuses a junction' {
@@ -220,7 +225,8 @@ Describe 'Chocolatey install folder trust' {
         }
         $null = script:New-TestFolder -Path (Join-Path $folder 'lib') -Grant '*S-1-5-32-545:(OI)(CI)M'
 
-        { script:Invoke-Check -Path $folder -TrustMe -MachineValue $folder } | Should -Throw '*can be changed by*'
+        # Something inside the folder is named, not the folder or a folder above it
+        { script:Invoke-Check -Path $folder -TrustMe -MachineValue $folder } | Should -Throw "*$folder\* can be changed by*"
     }
 
     It 'does not take the machine value from the process environment' {
@@ -230,7 +236,7 @@ Describe 'Chocolatey install folder trust' {
         try {
             $env:ChocolateyInstall = $folder
 
-            { script:Invoke-Check -Path $folder -TrustMe } | Should -Throw '*can be changed by*'
+            { script:Invoke-Check -Path $folder -TrustMe } | Should -Throw "*$(Join-Path $folder 'bin') can be changed by*"
         }
         finally {
             $env:ChocolateyInstall = $saved
@@ -325,7 +331,7 @@ Describe 'Install-Chocolatey on a folder somebody prepared' {
         Mock Get-DownloadSources { [pscustomobject]@{ prerequisites = [pscustomobject]@{ chocolatey = [pscustomobject]@{ downloadUrl = 'http://localhost.invalid/choco'; expectedPublisher = 'none' } } } } -ModuleName Prerequisites
         Mock Invoke-WebRequest { throw 'download attempted' } -ModuleName Prerequisites
 
-        { Install-Chocolatey } | Should -Throw '*can be changed by*'
+        { Install-Chocolatey } | Should -Throw "*$($script:Planted) can be changed by*"
 
         Should -Invoke Invoke-WebRequest -ModuleName Prerequisites -Times 0 -Exactly
         @(Get-ChildItem -LiteralPath $script:Planted).Count | Should -Be 0
@@ -350,6 +356,8 @@ Describe 'Install-Chocolatey checks what it is about to use' {
     BeforeEach {
         # The current user stands for a standard account unless a test says otherwise
         Mock Get-AdministratorSid {} -ModuleName DirectoryTrust
+        # The choco of this machine is not judged here, whatever the session
+        Mock Test-ElevatedProcess { $false } -ModuleName Prerequisites
         Mock Write-Status {} -ModuleName Prerequisites
         Mock Set-ExecutionPolicy {} -ModuleName Prerequisites
         Mock Get-DownloadSources { [pscustomobject]@{ prerequisites = [pscustomobject]@{ chocolatey = [pscustomobject]@{ downloadUrl = 'http://localhost.invalid/choco'; expectedPublisher = 'none' } } } } -ModuleName Prerequisites
@@ -362,7 +370,7 @@ Describe 'Install-Chocolatey checks what it is about to use' {
         Mock Test-CommandAvailable { $true } -ModuleName Prerequisites
         Mock Invoke-WebRequest { throw 'download attempted' } -ModuleName Prerequisites
 
-        { Install-Chocolatey -Force } | Should -Throw '*can be changed by*'
+        { Install-Chocolatey -Force } | Should -Throw "*$($script:Planted) can be changed by*"
 
         Should -Invoke Invoke-WebRequest -ModuleName Prerequisites -Times 0 -Exactly
     }
@@ -414,7 +422,7 @@ Describe 'Install-Chocolatey and a choco already on the PATH' {
         Mock Test-ElevatedProcess { $true } -ModuleName Prerequisites
         Mock Get-ChocolateyCommandPath { $script:Found } -ModuleName Prerequisites
 
-        { Install-Chocolatey } | Should -Throw '*can be changed by*'
+        { Install-Chocolatey } | Should -Throw "*$folder can be changed by*"
     }
 
     It 'accepts, when elevated, a choco.exe only trusted accounts can change' {
@@ -477,13 +485,15 @@ Describe 'Chocolatey refused is never run' {
 
         $result.Chocolatey['Refused'] | Should -BeTrue
         $result.Chocolatey.Installed | Should -BeTrue
+        $folder = Split-Path $script:Found -Parent
+        Should -Invoke Write-Status -ModuleName Prerequisites -ParameterFilter { $Message -like "*$folder can be changed by*" }
         $script:Marker | Should -Not -Exist
     }
 
     It 'installs nothing with a refused one' {
         script:New-Program -Grant '*S-1-5-32-545:(OI)(CI)M'
 
-        { Install-Chocolatey } | Should -Throw '*can be changed by*'
+        { Install-Chocolatey } | Should -Throw "*$(Split-Path $script:Found -Parent) can be changed by*"
         $null = Install-PowerShell7 -Force
         $null = Install-DotNetRuntime -Force
         $null = Install-VCRedist -Force
@@ -547,14 +557,15 @@ Describe 'An administrator as owner' {
         Mock Get-AdministratorSid { 'S-1-5-21-1-2-3-500' } -ModuleName DirectoryTrust
         $folder = script:New-OwnedFolder
 
-        { script:Test-ChocolateyItem -Path $folder } | Should -Throw '*can be changed by*'
+        { script:Test-ChocolateyItem -Path $folder } | Should -Throw "*$folder can be changed by*"
         script:Test-ScheduledCopy -Path $folder | Should -BeFalse
     }
 
     It 'is refused when standard users may write' {
         Mock Get-AdministratorSid { $script:Me } -ModuleName DirectoryTrust
         $folder = script:New-OwnedFolder -Grant '*S-1-5-32-545:(OI)(CI)M'
+        $users = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545').Translate([System.Security.Principal.NTAccount]).Value
 
-        { script:Test-ChocolateyItem -Path $folder } | Should -Throw '*can be changed by*'
+        { script:Test-ChocolateyItem -Path $folder } | Should -Throw "*$folder can be changed by $users*"
     }
 }

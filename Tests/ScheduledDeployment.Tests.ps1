@@ -771,19 +771,35 @@ Describe 'ScheduledDeployment folder trust' {
         }
     }
 
-    It 'refuses a file a user owns inside a tree' -Skip:$script:IsAdmin {
+    It 'refuses a file a user owns inside a tree' {
         $folder = Join-Path $TestDrive 'user tree'
         $null = New-Item -ItemType Directory $folder
-        'x' | Set-Content (Join-Path $folder 'file.txt')
+        $file = Join-Path $folder 'file.txt'
+        'x' | Set-Content $file
+        # Only the owner is wrong: the list gives that user no right to change the file
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $null = & icacls.exe $file /setowner "*$me"
+        $null = & icacls.exe $file /inheritance:r /grant:r "*$($me):RX" '*S-1-5-18:F' '*S-1-5-32-544:F'
+        (Get-Acl -LiteralPath $file).GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be $me
+        # The folder passes, so that the file is what gets judged
+        Mock Get-Acl {
+            $security = [System.Security.AccessControl.DirectorySecurity]::new()
+            $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+            $security
+        } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -eq $folder }
 
         { InModuleScope ScheduledDeployment -Parameters @{ Path = $folder } { param($Path) Assert-ScheduledTreeTrusted -Path $Path } } |
-            Should -Throw '*cannot be trusted*'
+            Should -Throw "*$file cannot be trusted*"
     }
 
     # Needs an administrator: only an elevated session may give ownership to Administrators
     It 'gives ownership to Administrators' -Skip:(-not $script:IsAdmin) {
         $file = Join-Path $TestDrive 'to administrators.txt'
         'x' | Set-Content $file
+        # An elevated session already creates it owned by Administrators: start from another owner
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $null = & icacls.exe $file /setowner "*$me"
+        (Get-Acl -LiteralPath $file).GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be $me
 
         InModuleScope ScheduledDeployment -Parameters @{ Path = $file } { param($Path) Set-ScheduledItemOwner -Path $Path }
 
