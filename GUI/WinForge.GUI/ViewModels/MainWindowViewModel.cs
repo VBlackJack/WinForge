@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Threading;
@@ -43,6 +44,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ILoggingService _logger;
     private bool _disposed;
     private bool _batchResumePromptHandled;
+    private RunningOperation _resumedOperation;
+    private readonly FavoritesKeeper? _favoritesKeeper;
 
     [ObservableProperty]
     private string _windowTitle = Loc.App_Name;
@@ -63,7 +66,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IPowerShellBridge powerShellBridge,
         IDialogService dialogService,
         IToastService toastService,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        IAppSettingsService? settingsService = null,
+        ICloseGuard? closeGuard = null)
     {
         _undoService = undoService ?? throw new ArgumentNullException(nameof(undoService));
         DashboardViewModel = dashboardViewModel ?? throw new ArgumentNullException(nameof(dashboardViewModel));
@@ -78,6 +83,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<MainWindowViewModel>();
+
+        if (settingsService != null)
+        {
+            _favoritesKeeper = new FavoritesKeeper(
+                settingsService,
+                RequireApplicationCollection(AppsViewModel.FilteredApplications.SourceCollection),
+                AppsViewModel.UpdateSelectedCount,
+                loggerFactory);
+        }
+
+        if (closeGuard != null)
+        {
+            closeGuard.Probe = GetRunningOperation;
+        }
 
         ShowKeyboardShortcutsCommand = new AsyncRelayCommand(ShowKeyboardShortcutsAsync);
         UndoCommand = new AsyncRelayCommand(UndoAsync, () => CanUndo);
@@ -253,6 +272,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 WeakReferenceMessenger.Default.Send(new NavigateMessage(ViewIndex.Apps));
                 try
                 {
+                    _resumedOperation = latest.OperationKind switch
+                    {
+                        BatchOperationKind.Update => RunningOperation.Update,
+                        BatchOperationKind.Uninstall => RunningOperation.Uninstall,
+                        _ => RunningOperation.Install
+                    };
                     await AppsViewModel.ResumeBatchAsync(latest);
                     await _batchResumeService.DeleteCheckpointAsync(latest.BatchId);
                 }
@@ -261,6 +286,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     _logger.LogError("Failed to finish the resumed batch", ex);
                     await dialogService.ShowInfoAsync(Loc.Resume_Title, ex.Message);
                 }
+                finally
+                {
+                    _resumedOperation = RunningOperation.None;
+                }
+
                 break;
 
             case false:
@@ -285,6 +315,41 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// What closing the application would interrupt.
+    /// </summary>
+    internal RunningOperation GetRunningOperation() => ResolveRunningOperation(
+        AppsViewModel, PrerequisitesViewModel, DeploymentViewModel.IsDeploying, _resumedOperation);
+
+    /// <summary>
+    /// Reads flags, not running commands: a command also runs while its confirmation is
+    /// unanswered. The application page answers for its own operations.
+    /// </summary>
+    internal static RunningOperation ResolveRunningOperation(
+        AppsViewModel apps,
+        PrerequisitesViewModel prerequisites,
+        bool isDeploying,
+        RunningOperation resumed)
+    {
+        RunningOperation applications = apps.CurrentOperation;
+        if (applications != RunningOperation.None)
+        {
+            return applications;
+        }
+
+        return prerequisites.IsInstalling || isDeploying
+            ? RunningOperation.Install
+            : resumed;
+    }
+
+    /// <summary>
+    /// Favourites and the running state watch the application list: another kind of
+    /// collection must stop the start, not silently stop the saving.
+    /// </summary>
+    internal static ObservableCollection<ApplicationModel> RequireApplicationCollection(object source) =>
+        source as ObservableCollection<ApplicationModel>
+        ?? throw new InvalidOperationException("The application list cannot be watched.");
+
+    /// <summary>
     /// Releases all resources used by the MainWindowViewModel.
     /// </summary>
     public void Dispose()
@@ -304,6 +369,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (disposing)
         {
             _undoService.StateChanged -= _undoStateChangedHandler;
+            _favoritesKeeper?.Dispose();
         }
 
         _disposed = true;

@@ -49,6 +49,11 @@ public partial class RegistryDetectionService
     }
 
     /// <summary>
+    /// Whether the last scan could not read one of the uninstall keys.
+    /// </summary>
+    internal bool LastScanFailed { get; private set; }
+
+    /// <summary>
     /// Compiled regex patterns for normalizing application names.
     /// These remove version suffixes and architecture indicators.
     /// </summary>
@@ -72,6 +77,8 @@ public partial class RegistryDetectionService
     public async Task<Dictionary<string, InstalledPackageInfo>> ScanInstalledApplicationsAsync()
     {
         Dictionary<string, InstalledPackageInfo> results = new Dictionary<string, InstalledPackageInfo>(StringComparer.OrdinalIgnoreCase);
+
+        bool failed = false;
 
         await Task.Run(() =>
         {
@@ -107,6 +114,7 @@ public partial class RegistryDetectionService
                 }
                 catch (Exception ex)
                 {
+                    failed = true;
                     _logger.LogWarning($"Registry scan error for {scanTask.path}: {ex.Message}");
                 }
             });
@@ -127,13 +135,14 @@ public partial class RegistryDetectionService
             }
         });
 
+        LastScanFailed = failed;
         return results;
     }
 
     /// <summary>
     /// Scans a specific registry path for installed applications.
     /// </summary>
-    private void ScanRegistryPath(
+    protected internal virtual void ScanRegistryPath(
         RegistryKey root,
         string path,
         bool isUserScope,

@@ -35,6 +35,11 @@ public class InstallResult : IValidatableObject
     /// <summary>Result message (success or error description).</summary>
     public string Message { get; init; } = string.Empty;
 
+    /// <summary>
+    /// What a successful operation still has to tell the user, localized; null when nothing.
+    /// </summary>
+    public string? Notice { get; init; }
+
     /// <summary>Full installation log output.</summary>
     public string Logs { get; init; } = string.Empty;
 
@@ -68,7 +73,7 @@ public class InstallResult : IValidatableObject
     /// <summary>
     /// Creates a successful installation result.
     /// </summary>
-    public static InstallResult Successful(string message, string logs, string method = "", bool alreadyInstalled = false, string? installedVersion = null)
+    public static InstallResult Successful(string message, string logs, string method = "", bool alreadyInstalled = false, string? installedVersion = null, string? notice = null)
     {
         return new InstallResult
         {
@@ -78,7 +83,8 @@ public class InstallResult : IValidatableObject
             Method = method,
             MethodType = method.ToInstallationMethod(),
             AlreadyInstalled = alreadyInstalled,
-            InstalledVersion = installedVersion
+            InstalledVersion = installedVersion,
+            Notice = notice
         };
     }
 

@@ -253,6 +253,12 @@ public class JsonApplicationDetectionService
         try
         {
             DetectionProbeResult result = await _probe.ProbeAsync(config, PathValidationPolicy.Strict);
+            if (result.Outcome == DetectionOutcome.Error)
+            {
+                // Without this line the application only looks not installed.
+                _logger.LogWarning($"Detection undetermined for {appId}: {result.Detail}");
+            }
+
             if (result.Outcome != DetectionOutcome.Found)
             {
                 return (result.Outcome == DetectionOutcome.NotFound, null);

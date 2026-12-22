@@ -27,4 +27,7 @@ public partial class SettingsView : UserControl
     {
         InitializeComponent();
     }
+
+    private void ScheduledTime_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) =>
+        (DataContext as ViewModels.SettingsViewModel)?.CommitScheduledTime();
 }

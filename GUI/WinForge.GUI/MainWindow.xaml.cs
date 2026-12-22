@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -45,6 +46,7 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
     private MainWindowViewModel? _viewModel;
     private readonly IPowerShellBridge? _powerShellBridge;
     private readonly IDeploymentHistoryService? _historyService;
+    private readonly ICloseGuard? _closeGuard;
     private readonly IAppSettingsService? _settingsService;
     private readonly IProfileExportService? _profileExportService;
     private readonly ToastService? _toastService;
@@ -155,6 +157,7 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
             _profileExportService = App.GetService<IProfileExportService>();
             _toastService = App.GetService<ToastService>();
             _navigationService = App.GetService<INavigationService>();
+            _closeGuard = App.GetService<ICloseGuard>();
 
             SubscribeToViewModel();
 
@@ -282,6 +285,12 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
     /// </summary>
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
+        if (_closeGuard?.ConfirmClose() == false)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         SaveWindowPlacement();
         Dispose();
     }
@@ -359,6 +368,31 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
             NavigateTo);
     }
 
+    private void OnCorruptSettingsPreserved(object? sender, EventArgs e)
+    {
+        _settingsService!.CorruptSettingsPreserved -= OnCorruptSettingsPreserved;
+        // Raised inside the settings lock: show the notice afterwards
+        Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                await ShowCorruptSettingsNoticeAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("Failed to announce the kept settings file", ex);
+            }
+        });
+    }
+
+    private Task ShowCorruptSettingsNoticeAsync() =>
+        App.GetService<IDialogService>().ShowInfoAsync(
+            Loc.Settings_CorruptFile_Title,
+            string.Format(
+                CultureInfo.CurrentCulture,
+                Loc.Settings_CorruptFile_Kept,
+                _settingsService!.CorruptSettingsBackupPath));
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         try
@@ -380,6 +414,17 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
             // If a previous batch (Install / Update / Uninstall) was interrupted by a
             // crash, BSOD, or forced reboot, offer the user to resume / discard /
             // postpone the decision before any other UI flow takes over.
+            // The settings were loaded at startup: say once if the file had to be set aside
+            if (_settingsService?.CorruptSettingsBackupPath != null)
+            {
+                await ShowCorruptSettingsNoticeAsync();
+            }
+            else if (_settingsService != null)
+            {
+                // The file may only be set aside at a later save
+                _settingsService.CorruptSettingsPreserved += OnCorruptSettingsPreserved;
+            }
+
             await _viewModel.PromptBatchResumeIfPendingAsync(dialogService);
 
             // Check for first run and show onboarding
@@ -642,7 +687,13 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
     private async Task InitializeDashboardAsync()
     {
         DashboardViewModel? dashboardViewModel = _viewModel?.DashboardViewModel;
-        if (_dashboardInitialized || dashboardViewModel == null) return;
+        if (dashboardViewModel == null) return;
+
+        if (_dashboardInitialized)
+        {
+            await dashboardViewModel.RefreshHistoryAsync();
+            return;
+        }
 
         await dashboardViewModel.InitializeAsync();
         _dashboardInitialized = true;

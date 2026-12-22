@@ -55,6 +55,18 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool _isLoadingSettings;
     private bool _settingsLoaded;
     private bool? _reducedMotionOverride;
+    private readonly ICloseGuard? _closeGuard;
+    private bool _scheduledTimeEdited;
+
+    // The date the user picked: a recurring schedule may show a later one
+    private DateTime _pickedScheduleDate;
+
+    // The settings the page shows: saving its fields over others would lose them
+    private AppSettings? _pageSettings;
+    private bool _movingScheduleDate;
+
+    private static readonly string[] AcceptedTimeFormats = ["HH:mm", "H:mm"];
+    private static readonly TimeSpan DefaultScheduleDelay = TimeSpan.FromHours(1);
 
     /// <summary>
     /// Available application themes.
@@ -196,6 +208,18 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty]
     private DateTime _newScheduledTime = DateTime.Now.AddHours(1);
+
+    /// <summary>
+    /// Time of day of the new deployment, as typed.
+    /// </summary>
+    [ObservableProperty]
+    private string _newScheduledTimeText = string.Empty;
+
+    /// <summary>
+    /// Why the typed time cannot be used, shown next to the field.
+    /// </summary>
+    [ObservableProperty]
+    private string? _scheduledTimeError;
 
     /// <summary>
     /// Trigger type for new scheduled deployment.
@@ -369,8 +393,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         IDialogService? dialogService = null,
         IRepositoryPathService? pathService = null,
         IScheduledDeploymentService? scheduledDeploymentService = null,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        ICloseGuard? closeGuard = null)
     {
+        _closeGuard = closeGuard;
+        _pickedScheduleDate = _newScheduledTime.Date;
+        _newScheduledTimeText = FormatTime(_newScheduledTime);
         _settingsService = settingsService;
         _themeService = themeService ?? new ThemeService(settingsService);
         _historyService = historyService;
@@ -421,6 +449,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             LoadCurrentSettings();
         }
 
+        // The view may open long after startup: do not offer a time already gone
+        if (!_scheduledTimeEdited && NewScheduledTime < DateTime.Now)
+        {
+            ResetScheduledTime(DateTime.Now + DefaultScheduleDelay);
+        }
+
         // Load version and scheduled deployments in parallel
         Task<string> versionTask = _powerShellBridge.GetWinForgeVersionAsync();
         Task deploymentsTask = LoadScheduledDeploymentsAsync();
@@ -438,6 +472,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         try
         {
             AppSettings settings = _settingsService.LoadSettings();
+
+            _pageSettings = settings;
 
             AvailableThemes = new ObservableCollection<ThemeDescriptor>(_themeService.AvailableThemes);
             _themeService.ApplyTheme(settings.ThemeName);
@@ -579,6 +615,108 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private static string FormatTime(DateTime time) => time.ToString("t", CultureInfo.CurrentCulture);
+
+    private void ResetScheduledTime(DateTime time)
+    {
+        _pickedScheduleDate = time.Date;
+        NewScheduledTime = time;
+        NewScheduledTimeText = FormatTime(time);
+        _scheduledTimeEdited = false;
+    }
+
+    partial void OnNewScheduledTimeTextChanged(string value)
+    {
+        _scheduledTimeEdited = true;
+        // Not on every key: "1:00" typed on the way to another time must not move the date
+        _ = TryGetScheduledTime(out _, moveDate: false);
+    }
+
+    partial void OnNewScheduledTimeChanged(DateTime value)
+    {
+        if (_movingScheduleDate)
+        {
+            return;
+        }
+
+        _pickedScheduleDate = value.Date;
+        _ = TryGetScheduledTime(out _);
+    }
+
+    /// <summary>
+    /// The time box was left: a recurring schedule shows its next occurrence.
+    /// </summary>
+    public void CommitScheduledTime() => _ = TryGetScheduledTime(out _);
+
+    private void ShowScheduleDate(DateTime date)
+    {
+        if (NewScheduledTime.Date == date)
+        {
+            return;
+        }
+
+        _movingScheduleDate = true;
+        NewScheduledTime = date + NewScheduledTime.TimeOfDay;
+        _movingScheduleDate = false;
+    }
+
+    partial void OnNewScheduledTriggerTypeChanged(ScheduledTriggerType value) => _ = TryGetScheduledTime(out _);
+
+    /// <summary>
+    /// Combines the chosen date with the typed time, or says why it cannot be used.
+    /// Startup and logon triggers have no time.
+    /// </summary>
+    private bool TryGetScheduledTime(out DateTime scheduledTime, bool moveDate = true)
+    {
+        scheduledTime = NewScheduledTime;
+        if (NewScheduledTriggerType is ScheduledTriggerType.AtStartup or ScheduledTriggerType.AtLogon)
+        {
+            ScheduledTimeError = null;
+            return true;
+        }
+
+        string[] formats = [CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern, .. AcceptedTimeFormats];
+        if (!DateTime.TryParseExact(
+                NewScheduledTimeText,
+                formats,
+                CultureInfo.CurrentCulture,
+                DateTimeStyles.AllowWhiteSpaces,
+                out DateTime typed))
+        {
+            ScheduledTimeError = string.Format(
+                CultureInfo.CurrentCulture,
+                Resources.Resources.ScheduledDeployment_InvalidTime,
+                FormatTime(DateTime.Today.AddHours(14)));
+            return false;
+        }
+
+        scheduledTime = _pickedScheduleDate + typed.TimeOfDay;
+        int repeatDays = NewScheduledTriggerType switch
+        {
+            ScheduledTriggerType.Daily => 1,
+            ScheduledTriggerType.Weekly => 7,
+            _ => 0
+        };
+        while (repeatDays > 0 && scheduledTime <= DateTime.Now)
+        {
+            scheduledTime = scheduledTime.AddDays(repeatDays);
+        }
+
+        if (moveDate)
+        {
+            ShowScheduleDate(scheduledTime.Date);
+        }
+
+        if (scheduledTime <= DateTime.Now)
+        {
+            ScheduledTimeError = Resources.Resources.ScheduledDeployment_PastTime;
+            return false;
+        }
+
+        ScheduledTimeError = null;
+        return true;
+    }
+
     /// <summary>
     /// Applies the selected language and saves settings.
     /// </summary>
@@ -615,22 +753,27 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void RestartApplication()
     {
+        // A language picked without "Apply" must survive the restart
+        if (!TrySaveSettings())
+        {
+            if (StatusMessage != Resources.Resources.Settings_Reloaded)
+            {
+                StatusMessage = Resources.Resources.Settings_RestartSaveFailed;
+            }
+
+            return;
+        }
+
         try
         {
-            string? currentExecutablePath = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(currentExecutablePath))
-            {
-                _processLauncher.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = currentExecutablePath,
-                    UseShellExecute = true
-                });
-                _applicationLifetimeService.RequestShutdown();
-            }
+            ApplicationRestart.TryRestart(_closeGuard, _processLauncher, _applicationLifetimeService);
         }
         catch (Exception ex)
         {
+            // A refused elevation prompt ends here
             _logger.LogError("Failed to restart application", ex);
+            StatusMessage = string.Format(CultureInfo.CurrentCulture, Resources.Resources.Settings_RestartFailed, ex.Message);
+            _toastService?.ShowError(StatusMessage);
         }
     }
 
@@ -641,6 +784,15 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     {
         // Load existing settings to preserve fields not managed by this view
         AppSettings settings = _settingsService.LoadSettings();
+        if (_pageSettings != null && !ReferenceEquals(settings, _pageSettings))
+        {
+            // The page shows stand-in values: show the real ones and save nothing
+            LoadCurrentSettings();
+            StatusMessage = Resources.Resources.Settings_Reloaded;
+            _toastService?.ShowError(StatusMessage);
+            return false;
+        }
+
         settings.ThemeName = SelectedTheme?.Name ?? ThemeNames.Default;
         settings.AccentTintName = SelectedAccentTint?.Name ?? ThemeNames.DefaultAccentTint;
         settings.IsHighContrastEnabled = IsHighContrastEnabled;
@@ -791,6 +943,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
                 if (importedSettings != null)
                 {
+                    if (importedSettings.FavoriteApplicationIds is not { Count: > 0 })
+                    {
+                        importedSettings.FavoriteApplicationIds = _settingsService.LoadSettings().FavoriteApplicationIds;
+                    }
+
                     importedSettings.ThemeName = ThemeService.NormalizeThemeName(importedSettings.ThemeName);
                     importedSettings.AccentTintName = ThemeService.NormalizeAccentTintName(importedSettings.AccentTintName);
                     if (!_settingsService.SaveSettings(importedSettings))
@@ -831,7 +988,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
         try
         {
-            AppSettings defaultSettings = new AppSettings();
+            AppSettings defaultSettings = _settingsService.CreateDefaultSettings();
+            // Favourites are the user's data, not a setting
+            defaultSettings.FavoriteApplicationIds = _settingsService.LoadSettings().FavoriteApplicationIds;
             if (!_settingsService.SaveSettings(defaultSettings))
             {
                 StatusMessage = Resources.Resources.Settings_SaveFailed;
@@ -907,11 +1066,17 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        if (!TryGetScheduledTime(out DateTime scheduledTime))
+        {
+            StatusMessage = ScheduledTimeError;
+            return;
+        }
+
         try
         {
             string? deploymentId = await _scheduledDeploymentService.CreateScheduledDeploymentAsync(
                 NewScheduledProfile,
-                NewScheduledTime,
+                scheduledTime,
                 NewScheduledTriggerType);
 
             if (!string.IsNullOrEmpty(deploymentId))

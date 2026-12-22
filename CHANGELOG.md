@@ -6,6 +6,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Added
+
+- Select the applications with an update, retry failed items, and export or import a selection.
+
 ### Security
 
 - Scheduled deployments run as SYSTEM from a protected copy of the engine and of the profiles, that a standard user cannot modify. **Recreate the schedules made with an earlier version**: they still run from the installation folder. The old folder `%ProgramData%\WinForge\ScheduledProfiles` is not used any more and can be deleted by an administrator.
@@ -35,6 +39,15 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The application editor keeps every field that it does not show, and writes the download hash where the engine checks it.
 - Saving a profile keeps the applications that the catalog does not know.
 - mpv.net no longer installs the different player mpv when WinForge uses Chocolatey.
+- Only one operation runs at a time, and closing WinForge during work asks first.
+- The name of a profile, an application or a folder can no longer run a command.
+- A selection is never widened: "Update selected" in the context menu updates only selected applications.
+- After a batch, the summary names what failed and why, offers to retry it, and the history records the real outcome.
+- Settings and favorites are no longer lost; an unreadable settings file is kept aside and reported.
+- WinForge opens once per session, and applications started from it do not run as administrator.
+- An uninstall that leaves a Chocolatey entry behind says so and gives the command to run.
+- Old schedules are marked to be created again, refusals show their reason, and past times are rejected.
+- A detection that could not finish is logged, and a failed update check keeps the known updates.
 
 ### Changed
 

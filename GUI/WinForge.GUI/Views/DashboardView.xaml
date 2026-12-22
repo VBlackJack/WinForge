@@ -568,7 +568,14 @@
                                                        FontSize="{StaticResource FontSizeBody}"/>
                                             <TextBlock FontSize="{StaticResource FontSizeCaption}"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                                                <Run Text="{Binding Summary, Mode=OneWay}"/>
+                                                <Run>
+                                                    <Run.Text>
+                                                        <MultiBinding StringFormat="{x:Static loc:Resources.Dashboard_History_Summary}" Mode="OneWay">
+                                                            <Binding Path="SuccessfulApps"/>
+                                                            <Binding Path="TotalApps"/>
+                                                        </MultiBinding>
+                                                    </Run.Text>
+                                                </Run>
                                                 <Run Text=" - "/>
                                                 <Run Text="{Binding FormattedDuration, Mode=OneWay}"/>
                                             </TextBlock>

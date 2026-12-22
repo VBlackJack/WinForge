@@ -35,6 +35,9 @@ internal static class WinForgePathNames
     public const string LogsDirectoryName = "Logs";
     public const string JsonLogsDirectoryName = "json";
     public const string JsonFileExtension = ".json";
+
+    /// <summary>Appended to a file name for the previous version of that file.</summary>
+    public const string BackupFileExtension = ".bak";
     public const string SettingsFileName = "settings.json";
     public const string DeploymentHistoryFileName = "history.json";
     public const string ProfilesDirectoryName = "Profiles";

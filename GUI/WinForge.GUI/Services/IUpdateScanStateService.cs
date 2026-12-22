@@ -29,6 +29,27 @@ public interface IUpdateScanStateService
     event EventHandler<UpdateScanCompletedEventArgs>? UpdateScanCompleted;
 
     /// <summary>
+    /// Raised when a scan that will publish its result starts reading the applications.
+    /// </summary>
+    event EventHandler? UpdateScanStarted
+    {
+        add { }
+        remove { }
+    }
+
+    /// <summary>
+    /// Announces the start of a scan.
+    /// </summary>
+    void PublishUpdateScanStarted()
+    {
+    }
+
+    /// <summary>
+    /// Last published result, for a consumer that was created after it.
+    /// </summary>
+    UpdateScanCompletedEventArgs? LastScan => null;
+
+    /// <summary>
     /// Publishes refreshed application statuses.
     /// </summary>
     void PublishUpdateScanCompleted(

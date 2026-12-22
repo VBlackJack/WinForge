@@ -74,7 +74,7 @@
     <value>Version :</value>
   </data>
   <data name="Dashboard_Repository_Prefix" xml:space="preserve">
-    <value>Repertoire :</value>
+    <value>Répertoire :</value>
   </data>
   <data name="Dashboard_SystemInfo_Title" xml:space="preserve">
     <value>Informations système</value>
@@ -95,7 +95,7 @@
     <value>Version</value>
   </data>
   <data name="Dashboard_Sys_Hostname" xml:space="preserve">
-    <value>Nom d'hote :</value>
+    <value>Nom d'hôte :</value>
   </data>
   <data name="Dashboard_Sys_OS" xml:space="preserve">
     <value>Système :</value>
@@ -129,7 +129,7 @@
     <value>Configuration</value>
   </data>
   <data name="Breadcrumb_Deploy" xml:space="preserve">
-    <value>Deployer</value>
+    <value>Déployer</value>
   </data>
   <!-- Undo/Redo Actions -->
   <data name="Undo_ActionUndone" xml:space="preserve">
@@ -188,7 +188,7 @@
     <value>Catégorie</value>
   </data>
   <data name="Col_Priority" xml:space="preserve">
-    <value>Priorite</value>
+    <value>Priorité</value>
   </data>
   <data name="Col_Required" xml:space="preserve">
     <value>Requis</value>
@@ -286,10 +286,10 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Mode simulation</value>
   </data>
   <data name="Lbl_DryRun_Hint" xml:space="preserve">
-    <value>Aucune modification ne sera effectuee</value>
+    <value>Aucune modification ne sera effectuée</value>
   </data>
   <data name="Deploy_DryRunBanner" xml:space="preserve">
-    <value>MODE SIMULATION ACTIF : Aucune modification ne sera effectuee</value>
+    <value>MODE SIMULATION ACTIF : Aucune modification ne sera effectuée</value>
   </data>
   <!-- Status Messages -->
   <data name="Status_Pending" xml:space="preserve">
@@ -420,7 +420,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Données</value>
   </data>
   <data name="Settings_Theme" xml:space="preserve">
-    <value>Theme</value>
+    <value>Thème</value>
   </data>
   <data name="Settings_Theme_Desc" xml:space="preserve">
     <value>Choisir le thème de l'application</value>
@@ -652,7 +652,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Afficher les journaux de déploiement et d'erreurs</value>
   </data>
   <data name="Settings_Section_About" xml:space="preserve">
-    <value>A propos</value>
+    <value>À propos</value>
   </data>
   <data name="About_Author" xml:space="preserve">
     <value>Auteur :</value>
@@ -732,7 +732,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Colonnes</value>
   </data>
   <data name="Apps_ResetColumns" xml:space="preserve">
-    <value>Reinitialiser</value>
+    <value>Réinitialiser</value>
   </data>
   <data name="Status_ManualRequired" xml:space="preserve">
     <value>Installation manuelle requise</value>
@@ -857,7 +857,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Gestionnaires de paquets</value>
   </data>
   <data name="Prerequisites_CategoryRuntimes" xml:space="preserve">
-    <value>Environnements d'execution</value>
+    <value>Environnements d'exécution</value>
   </data>
   <data name="Prerequisites_Required" xml:space="preserve">
     <value>Requis</value>
@@ -913,7 +913,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Application des paramètres de langue...</value>
   </data>
   <data name="Splash_ApplyingTheme" xml:space="preserve">
-    <value>Application du theme...</value>
+    <value>Application du thème...</value>
   </data>
   <data name="Splash_LoadingInterface" xml:space="preserve">
     <value>Chargement de l'interface...</value>
@@ -1000,7 +1000,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Erreur</value>
   </data>
   <data name="Dialog_Error_Details" xml:space="preserve">
-    <value>Details techniques</value>
+    <value>Détails techniques</value>
   </data>
   <data name="Dialog_Cancel" xml:space="preserve">
     <value>Annuler</value>
@@ -1009,17 +1009,17 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Fermer</value>
   </data>
   <data name="Dialog_CopyDetails" xml:space="preserve">
-    <value>Copier les details</value>
+    <value>Copier les détails</value>
   </data>
   <data name="Dialog_Copied" xml:space="preserve">
-    <value>Copie !</value>
+    <value>Copié !</value>
   </data>
   <!-- Keyboard Shortcuts Help -->
   <data name="Help_KeyboardShortcuts" xml:space="preserve">
     <value>Raccourcis clavier</value>
   </data>
   <data name="Help_Section_General" xml:space="preserve">
-    <value>General</value>
+    <value>Général</value>
   </data>
   <data name="Help_Section_AppManager" xml:space="preserve">
     <value>Applications</value>
@@ -1118,7 +1118,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Explorez plus de 100 applications, marquéz vos favoris et sélectionnez ce dont vous avez besoin</value>
   </data>
   <data name="Onboarding_Step3_Title" xml:space="preserve">
-    <value>Deployer avec des profils</value>
+    <value>Déployer avec des profils</value>
   </data>
   <data name="Onboarding_Step3_Desc" xml:space="preserve">
     <value>Utilisez des profils de déploiement pour les installations groupées ou installéz les applications individuellement</value>
@@ -1137,7 +1137,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   </data>
   <!-- Progress Time Estimates -->
   <data name="Progress_TimeRemaining" xml:space="preserve">
-    <value>Temps restant estime : {0}</value>
+    <value>Temps restant estimé : {0}</value>
   </data>
   <data name="Progress_TimeMinutes" xml:space="preserve">
     <value>{0} min</value>
@@ -1165,14 +1165,14 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Import terminé : {0} éléments</value>
   </data>
   <data name="Toast_ViewDetails" xml:space="preserve">
-    <value>Voir les details</value>
+    <value>Voir les détails</value>
   </data>
   <!-- Form Validation -->
   <data name="Validation_InvalidChars" xml:space="preserve">
     <value>Contient des caractères invalides</value>
   </data>
   <data name="Validation_TooLong" xml:space="preserve">
-    <value>Maximum {0} caractères autorises</value>
+    <value>Maximum {0} caractères autorisés</value>
   </data>
   <data name="Validation_AlreadyExists" xml:space="preserve">
     <value>Un profil avec ce nom existe déjà</value>
@@ -1230,7 +1230,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Démarrer l'installation de toutes les applications du profil sélectionné</value>
   </data>
   <data name="Help_Tooltip_DryRun" xml:space="preserve">
-    <value>Mode simulation : Previsualiser ce qui serait installé sans effectuer de modifications</value>
+    <value>Mode simulation : Prévisualiser ce qui serait installé sans effectuer de modifications</value>
   </data>
   <data name="Help_SelectProfile" xml:space="preserve">
     <value>Choisissez un profil de déploiement qui définit les applications à installer. Les profils peuvent hériter d'autres profils.</value>
@@ -1341,7 +1341,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Scanner la sélection</value>
   </data>
   <data name="Error_LaunchFailed" xml:space="preserve">
-    <value>Impossible de lancer {0}. L'application n'est peut-être pas installée ou l'executable n'a pas été trouvé.</value>
+    <value>Impossible de lancer {0}. L'application n'est peut-être pas installée ou l'exécutable n'a pas été trouvé.</value>
   </data>
   <data name="Status_UpdateAvailable" xml:space="preserve">
     <value>Mise à jour disponible</value>
@@ -1449,10 +1449,10 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Fusionner les sélections</value>
   </data>
   <data name="Profile_Update_Success" xml:space="preserve">
-    <value>Profil « {0} » mis à jour avec {1} application(s).</value>
+    <value>Profil « {0} » mis à jour avec {1} application(s). La version précédente est conservée dans un fichier .bak.</value>
   </data>
   <data name="Profile_Update_InheritedWarning" xml:space="preserve">
-    <value>Profil « {0} » mis à jour avec {1} application(s) directe(s). {2} application(s) héritée(s) restent sélectionnées car elles viennent des profils parents.</value>
+    <value>Profil « {0} » mis à jour avec {1} application(s) directe(s). {2} application(s) héritée(s) restent sélectionnées car elles viennent des profils parents. La version précédente est conservée dans un fichier .bak.</value>
   </data>
   <data name="Profile_Update_Error" xml:space="preserve">
     <value>Échec de la mise à jour du profil « {0} » : {1}</value>
@@ -1462,7 +1462,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Vérification du système...</value>
   </data>
   <data name="Dashboard_Hero_Ready" xml:space="preserve">
-    <value>Prêt a deployer</value>
+    <value>Prêt à déployer</value>
   </data>
   <data name="Dashboard_Hero_NeedPrereqs" xml:space="preserve">
     <value>{0} prérequis manquant(s)</value>
@@ -1670,7 +1670,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Dernier résultat</value>
   </data>
   <data name="ScheduledDeployment_RunNow" xml:space="preserve">
-    <value>Executer maintenant</value>
+    <value>Exécuter maintenant</value>
   </data>
   <data name="ScheduledDeployment_Remove" xml:space="preserve">
     <value>Supprimer</value>
@@ -1691,7 +1691,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Supprimer le déploiement planifié</value>
   </data>
   <data name="ScheduledDeployment_Removed" xml:space="preserve">
-    <value>Déploiement planifié supprime</value>
+    <value>Déploiement planifié supprimé</value>
   </data>
   <data name="ScheduledDeployment_RemoveError" xml:space="preserve">
     <value>Échec de la suppression du déploiement planifié</value>
@@ -1709,7 +1709,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Au démarrage</value>
   </data>
   <data name="ScheduledDeployment_AtLogon" xml:space="preserve">
-    <value>A la connexion</value>
+    <value>À la connexion</value>
   </data>
   <data name="ScheduledDeployment_Daily" xml:space="preserve">
     <value>Quotidien a</value>
@@ -1902,7 +1902,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Sources</value>
   </data>
   <data name="AppCatalog_Col_Priority" xml:space="preserve">
-    <value>Priorite</value>
+    <value>Priorité</value>
   </data>
   <data name="AppCatalog_Col_Verified" xml:space="preserve">
     <value>Vérifié</value>
@@ -2036,7 +2036,7 @@ Cette action est irréversible.</value>
   </data>
   <!-- Application Editor Dialog -->
   <data name="AppEditor_Tab_General" xml:space="preserve">
-    <value>General</value>
+    <value>Général</value>
   </data>
   <data name="AppEditor_Tab_Sources" xml:space="preserve">
     <value>Sources</value>
@@ -2060,7 +2060,7 @@ Cette action est irréversible.</value>
     <value>URL de la page d'accueil</value>
   </data>
   <data name="AppEditor_DefaultRequired" xml:space="preserve">
-    <value>Requis par defaut dans les profils</value>
+    <value>Requis par défaut dans les profils</value>
   </data>
   <data name="AppEditor_AddNewCategory" xml:space="preserve">
     <value>+ Ajouter une nouvelle catégorie...</value>
@@ -2087,10 +2087,10 @@ Cette action est irréversible.</value>
     <value>Méthode de détection</value>
   </data>
   <data name="AppEditor_DetectionPath" xml:space="preserve">
-    <value>Chemin (cle de registre, chemin de fichier ou commande)</value>
+    <value>Chemin (clé de registre, chemin de fichier ou commande)</value>
   </data>
   <data name="AppEditor_VersionKey" xml:space="preserve">
-    <value>Cle de version (nom de la valeur de registre)</value>
+    <value>Clé de version (nom de la valeur de registre)</value>
   </data>
   <data name="AppEditor_MinVersion" xml:space="preserve">
     <value>Version minimum</value>
@@ -2117,7 +2117,7 @@ Cette action est irréversible.</value>
     <value>Entrez le nom de la nouvelle catégorie :</value>
   </data>
   <data name="AppEditor_SourceSearchTitle" xml:space="preserve">
-    <value>Decouvrir des packages par source</value>
+    <value>Découvrir des packages par source</value>
   </data>
   <data name="AppEditor_SourceSearchDescription" xml:space="preserve">
     <value>Recherchez dans Winget, Chocolatey ou Microsoft Store puis appliquez le package sélectionné à cette entrée du catalogue.</value>
@@ -2172,7 +2172,7 @@ Cette action est irréversible.</value>
   </data>
   <!-- Source Editor Controls -->
   <data name="SourceEditor_EnableDisable" xml:space="preserve">
-    <value>Activer/Desactiver cette source d'installation</value>
+    <value>Activer/Désactiver cette source d'installation</value>
   </data>
   <data name="SourceEditor_Version" xml:space="preserve">
     <value>Version (optionnel)</value>
@@ -2187,7 +2187,7 @@ Cette action est irréversible.</value>
     <value>Vérifier que le package existe dans le dépôt</value>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format : 12 caractères alphanumeriques (ex: 9NBLGGH4NNS1)</value>
+    <value>Format : 12 caractères alphanumériques (ex: 9NBLGGH4NNS1)</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
     <value>Type d'installéur</value>
@@ -2196,7 +2196,7 @@ Cette action est irréversible.</value>
     <value>Arguments silencieux</value>
   </data>
   <data name="SourceEditor_Checksum" xml:space="preserve">
-    <value>Somme de controle (optionnel)</value>
+    <value>Somme de contrôle (optionnel)</value>
   </data>
   <data name="SourceEditor_ChecksumHint" xml:space="preserve">
     <value>Format : 'sha256:' suivi de 64 caractères hexadécimaux</value>
@@ -2276,7 +2276,7 @@ Cette action est irréversible.</value>
     <value>Commande</value>
   </data>
   <data name="Detection_Method_WindowsFeature" xml:space="preserve">
-    <value>Fonctionnalite Windows</value>
+    <value>Fonctionnalité Windows</value>
   </data>
   <data name="Detection_Method_StoreApp" xml:space="preserve">
     <value>Application Store</value>
@@ -2306,10 +2306,10 @@ Cette action est irréversible.</value>
     <value>La commande doit retourner le code 0 si l'application est installée</value>
   </data>
   <data name="Detection_WindowsFeature_Title" xml:space="preserve">
-    <value>Détection de fonctionnalite Windows</value>
+    <value>Détection de fonctionnalité Windows</value>
   </data>
   <data name="Detection_WindowsFeature_Name" xml:space="preserve">
-    <value>Nom de la fonctionnalite (ex: Microsoft-Windows-Subsystem-Linux)</value>
+    <value>Nom de la fonctionnalité (ex: Microsoft-Windows-Subsystem-Linux)</value>
   </data>
   <data name="Detection_StoreApp_Title" xml:space="preserve">
     <value>Détection d'application Store</value>
@@ -2324,10 +2324,10 @@ Cette action est irréversible.</value>
     <value>Tester si l'application est détectée sur ce système</value>
   </data>
   <data name="Detection_Found" xml:space="preserve">
-    <value>Detecte</value>
+    <value>Détecté</value>
   </data>
   <data name="Detection_NotFound" xml:space="preserve">
-    <value>Non detecte</value>
+    <value>Non détecté</value>
   </data>
   <data name="Detection_Version" xml:space="preserve">
     <value>Version : {0}</value>
@@ -2345,7 +2345,7 @@ Cette action est irréversible.</value>
     <value>Sélectionner le fichier a détecter</value>
   </data>
   <data name="Detection_FeatureCheckNotSupported" xml:space="preserve">
-    <value>La détection de fonctionnalite Windows nécessite PowerShell</value>
+    <value>La détection de fonctionnalité Windows nécessite PowerShell</value>
   </data>
   <!-- UX Improvements - Deployment Result Banner -->
   <data name="Deployment_Result_Success" xml:space="preserve">
@@ -2375,7 +2375,7 @@ Cette action est irréversible.</value>
   </data>
   <!-- UX Improvements - Empty State Accessibility -->
   <data name="A11y_EmptyStateIcon" xml:space="preserve">
-    <value>Icône decorative</value>
+    <value>Icône décorative</value>
   </data>
   <data name="A11y_NoHistoryIcon" xml:space="preserve">
     <value>Icône aucun historique de déploiement</value>
@@ -2395,7 +2395,7 @@ Cette action est irréversible.</value>
   </data>
   <!-- UX Improvements - Copy Feedback -->
   <data name="Toast_CopiedToClipboard" xml:space="preserve">
-    <value>Copie dans le presse-papiers</value>
+    <value>Copié dans le presse-papiers</value>
   </data>
   <!-- UX Improvements - Keyboard Shortcuts Help -->
   <data name="Help_Shortcut_DataGrid" xml:space="preserve">
@@ -2470,7 +2470,7 @@ Cette action est irréversible.</value>
     <value>Corriger les prérequis</value>
   </data>
   <data name="A11y_Settings_ThemeToggle" xml:space="preserve">
-    <value>Basculer le theme sombre</value>
+    <value>Basculer le thème sombre</value>
   </data>
   <data name="A11y_Settings_ThemePicker" xml:space="preserve">
     <value>Sélecteur de thème</value>
@@ -2479,16 +2479,16 @@ Cette action est irréversible.</value>
     <value>Sélecteur d'accent</value>
   </data>
   <data name="A11y_Settings_ReducedMotion" xml:space="preserve">
-    <value>Basculer les animations reduites</value>
+    <value>Basculer les animations réduites</value>
   </data>
   <data name="A11y_Settings_HighContrast" xml:space="preserve">
-    <value>Basculer le mode contraste eleve</value>
+    <value>Basculer le mode contraste élevé</value>
   </data>
   <data name="A11y_Settings_Language" xml:space="preserve">
     <value>Sélectionner la langue</value>
   </data>
   <data name="A11y_Profile_Overwrite" xml:space="preserve">
-    <value>Ecraser le profil existant</value>
+    <value>Écraser le profil existant</value>
   </data>
   <data name="A11y_Profile_SaveNew" xml:space="preserve">
     <value>Enregistrer comme nouveau profil</value>
@@ -2537,7 +2537,7 @@ Cette action est irréversible.</value>
     <value>Échec du chargement de la vue : {0}</value>
   </data>
   <data name="Detection_InvalidExpandedPath" xml:space="preserve">
-    <value>Chemin invalide apres expansion des variables d'environnement</value>
+    <value>Chemin invalide après expansion des variables d'environnement</value>
   </data>
   <data name="Detection_InvalidCommandPath" xml:space="preserve">
     <value>Chemin de commande invalide : contient des caractères potentiellement dangereux</value>
@@ -2549,7 +2549,7 @@ Cette action est irréversible.</value>
     <value>Chemin de registre invalide</value>
   </data>
   <data name="Detection_CommandTimeout" xml:space="preserve">
-    <value>La commande a expiré apres 5 secondes</value>
+    <value>La commande a expiré après 5 secondes</value>
   </data>
   <data name="Undo_Title" xml:space="preserve">
     <value>Annuler</value>
@@ -2843,10 +2843,10 @@ Cette action est irréversible.</value>
     <value>Minimiser les animations pour l'accessibilité</value>
   </data>
   <data name="Settings_HighContrast" xml:space="preserve">
-    <value>Contraste eleve</value>
+    <value>Contraste élevé</value>
   </data>
   <data name="Settings_HighContrast_Desc" xml:space="preserve">
-    <value>Augmenter le contraste pour ameliorer la lisibilite</value>
+    <value>Augmenter le contraste pour améliorer la lisibilité</value>
   </data>
   <data name="Settings_TimePlaceholder" xml:space="preserve">
     <value>HH:mm</value>
@@ -3378,5 +3378,107 @@ Cette action est irréversible.</value>
   </data>
   <data name="Profile_App_NotInCatalog" xml:space="preserve">
     <value>Retirée du catalogue</value>
+  </data>
+  <data name="Apps_Error_OperationRunning" xml:space="preserve">
+    <value>Une autre opération est en cours. Attendez qu'elle se termine, puis réessayez.</value>
+  </data>
+  <data name="Dialog_StopOperation" xml:space="preserve">
+    <value>Arrêter le déploiement</value>
+  </data>
+  <data name="Dialog_ContinueOperation" xml:space="preserve">
+    <value>Continuer</value>
+  </data>
+  <data name="Settings_RestartSaveFailed" xml:space="preserve">
+    <value>Les paramètres n'ont pas pu être enregistrés : WinForge n'a pas été redémarré.</value>
+  </data>
+  <data name="ScheduledDeployment_InvalidTime" xml:space="preserve">
+    <value>Saisissez une heure telle que {0}.</value>
+  </data>
+  <data name="ScheduledDeployment_PastTime" xml:space="preserve">
+    <value>Cette date et cette heure sont passées.</value>
+  </data>
+  <data name="ScheduledDeployment_Col_Notice" xml:space="preserve">
+    <value>Attention</value>
+  </data>
+  <data name="ScheduledDeployment_NeedsRecreation" xml:space="preserve">
+    <value>Planification ancienne non protégée : supprimez-la, puis recréez-la.</value>
+  </data>
+  <data name="History_Operation_Install" xml:space="preserve">
+    <value>Installation</value>
+  </data>
+  <data name="History_Operation_Update" xml:space="preserve">
+    <value>Mise à jour</value>
+  </data>
+  <data name="History_Operation_Uninstall" xml:space="preserve">
+    <value>Désinstallation</value>
+  </data>
+  <data name="Dashboard_History_Summary" xml:space="preserve">
+    <value>{0} applications réussies sur {1}</value>
+  </data>
+  <data name="Closing_Title" xml:space="preserve">
+    <value>Opération en cours</value>
+  </data>
+  <data name="Closing_Message" xml:space="preserve">
+    <value>{0} est en cours et sera interrompue. Fermer WinForge quand même ?</value>
+  </data>
+  <data name="Closing_Operation_Install" xml:space="preserve">
+    <value>Une installation</value>
+  </data>
+  <data name="Closing_Operation_Update" xml:space="preserve">
+    <value>Une mise à jour</value>
+  </data>
+  <data name="Closing_Operation_Uninstall" xml:space="preserve">
+    <value>Une désinstallation</value>
+  </data>
+  <data name="Settings_CorruptFile_Title" xml:space="preserve">
+    <value>Paramètres illisibles</value>
+  </data>
+  <data name="Settings_CorruptFile_Kept" xml:space="preserve">
+    <value>Le fichier des paramètres n'a pas pu être lu. Il a été conservé sous le nom {0} et les paramètres par défaut sont utilisés.</value>
+  </data>
+  <data name="Apps_StatusFailed" xml:space="preserve">
+    <value>En échec</value>
+  </data>
+  <data name="Apps_UpdateCheckFailed" xml:space="preserve">
+    <value>La recherche de mises à jour a échoué. Les mises à jour connues sont conservées.</value>
+  </data>
+  <data name="Summary_RetryFailed" xml:space="preserve">
+    <value>Relancer les échecs</value>
+  </data>
+  <data name="Summary_RetryFailedTooltip" xml:space="preserve">
+    <value>Relancer la même opération sur les seules applications en échec</value>
+  </data>
+  <data name="Apps_SelectUpdates" xml:space="preserve">
+    <value>Sélectionner les mises à jour</value>
+  </data>
+  <data name="Apps_SelectUpdatesTooltip" xml:space="preserve">
+    <value>Sélectionner les applications affichées qui ont une mise à jour</value>
+  </data>
+  <data name="Apps_UpdateSelectedTooltip" xml:space="preserve">
+    <value>Mettre à jour les applications sélectionnées qui ont une mise à jour</value>
+  </data>
+  <data name="Apps_SelectionFile" xml:space="preserve">
+    <value>Fichier de sélection</value>
+  </data>
+  <data name="Apps_SelectionFileTooltip" xml:space="preserve">
+    <value>Exporter ou importer la sélection</value>
+  </data>
+  <data name="Apps_ExportSelectionTooltip" xml:space="preserve">
+    <value>Enregistrer les applications sélectionnées dans un fichier</value>
+  </data>
+  <data name="Apps_ImportSelectionTooltip" xml:space="preserve">
+    <value>Sélectionner les applications listées dans un fichier</value>
+  </data>
+  <data name="Launch_DesktopShellRefused" xml:space="preserve">
+    <value>L'application n'a pas été lancée : le bureau Windows appartient à un autre compte que celui qui exécute WinForge, elle aurait donc été exécutée en administrateur. Lancez-la depuis le menu Démarrer.</value>
+  </data>
+  <data name="Settings_Reloaded" xml:space="preserve">
+    <value>Les paramètres n'avaient pas pu être lus. Ils viennent d'être rechargés et rien n'a été enregistré : refaites votre modification.</value>
+  </data>
+  <data name="Settings_RestartFailed" xml:space="preserve">
+    <value>WinForge n'a pas pu redémarrer : {0}</value>
+  </data>
+  <data name="Apps_NothingToUpdateInSelection" xml:space="preserve">
+    <value>Rien à mettre à jour dans la sélection.</value>
   </data>
 </root>

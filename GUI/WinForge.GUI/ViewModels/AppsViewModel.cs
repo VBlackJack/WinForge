@@ -38,7 +38,10 @@ public enum StatusFilterOption
     NotInstalled,
     Selected,
     Favorites,
-    HasUpdates
+    HasUpdates,
+
+    // The value is persisted: new filters go at the end.
+    Failed
 }
 
 /// <summary>
@@ -138,6 +141,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(InstallSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(UpdateSelectedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UpdateOutdatedInSelectionCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallSelectedCommand))]
     private int _selectedCount;
 
@@ -145,6 +149,11 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     /// Whether a batch installation is in progress.
     /// </summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UpdateAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RetryFailedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(UpdateSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(PauseCommand))]
@@ -176,6 +185,10 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     /// Whether a batch uninstallation is in progress.
     /// </summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UpdateAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RetryFailedCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(UpdateSelectedCommand))]
@@ -190,6 +203,12 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     /// Whether a batch update is in progress.
     /// </summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UpdateAppCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RetryFailedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallSelectedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(UpdateSelectedCommand))]
     [NotifyCanExecuteChangedFor(nameof(PauseCommand))]
     [NotifyCanExecuteChangedFor(nameof(ResumeCommand))]
@@ -348,7 +367,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         IRepositoryPathService? pathService = null,
         IUpdateScanStateService? updateScanStateService = null,
         IClipboardService? clipboardService = null,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        OperationGate? operationGate = null)
     {
         _powerShellBridge = powerShellBridge;
         _settingsService = settingsService;
@@ -358,6 +378,9 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         _updateCoordinator = updateCoordinator;
         _uninstallCoordinator = uninstallCoordinator;
         _pauseGate = pauseGate;
+        _operationGate = operationGate ?? new OperationGate();
+        _operationGate.Changed += OnOperationGateChanged;
+        PropertyChanged += OnOperationStateChanged;
         _dialogService = dialogService ?? new DialogService();
         _fileDialogService = fileDialogService ?? new FileDialogService();
         _toastService = toastService;
@@ -376,7 +399,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
 
         // Restore persisted filter state from settings
         _searchText = settings.AppsLastSearchText ?? string.Empty;
-        _selectedStatusFilter = (StatusFilterOption)Math.Clamp(settings.AppsLastStatusFilter, 0, 5);
+        _selectedStatusFilter = (StatusFilterOption)Math.Clamp(
+            settings.AppsLastStatusFilter, 0, Enum.GetValues<StatusFilterOption>().Length - 1);
         _showFavoritesColumn = settings.AppsShowFavoritesColumn;
         _showVersionColumn = settings.AppsShowVersionColumn;
         _showStatusColumn = settings.AppsShowStatusColumn;
@@ -388,10 +412,20 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         // Register for filter messages from Dashboard
         WeakReferenceMessenger.Default.Register<ApplyFilterMessage>(this, async (r, m) =>
         {
+            if (m.Filter == StatusFilterOption.HasUpdates)
+            {
+                // A leftover search or category would hide the updates the user came for.
+                SearchText = string.Empty;
+                if (Categories.Count > 0)
+                {
+                    SelectedCategory = Categories[0];
+                }
+            }
+
             SelectedStatusFilter = m.Filter;
 
-            // Trigger scan if requested (e.g., when coming from Dashboard "View Updates")
-            if (m.TriggerScan && CanScan)
+            // A scan resets the statuses: known updates are shown as they are.
+            if (m.TriggerScan && CanScan && !_allApplications.Any(InstalledState.IsUpdatable))
             {
                 await ScanAsync();
             }
@@ -418,8 +452,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
                 }
                 else
                 {
-                    // Cannot scan - notify completion with 0
-                    _externalCompletionCallback?.Invoke(0);
+                    // Cannot scan now: report what is known
+                    _externalCompletionCallback?.Invoke(UpdatesAvailableCount);
                 }
             }
             finally
@@ -433,6 +467,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         if (_updateScanStateService is not null)
         {
             _updateScanStateService.UpdateScanCompleted += OnUpdateScanCompleted;
+            _updateScanStateService.UpdateScanStarted += OnUpdateScanStarted;
         }
     }
 
@@ -466,7 +501,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
 
         try
         {
-            _allApplications = await _powerShellBridge.GetAllApplicationsAsync();
+            bool isFirstLoad = _allApplications.Count == 0;
+            _allApplications = RemoveDuplicateIds(await _powerShellBridge.GetAllApplicationsAsync());
             TotalApplicationsCount = _allApplications.Count;
 
             // Sync to ObservableCollection for CollectionView
@@ -491,14 +527,17 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             // Restore persisted category filter, or default to "All Categories"
             AppSettings settings = _settingsService.LoadSettings();
             string persistedCategory = settings.AppsLastSelectedCategory;
-            if (!string.IsNullOrEmpty(persistedCategory) && Categories.Contains(persistedCategory))
+            // Arriving on the updates filter: a saved category or search would hide them.
+            bool showsUpdates = isFirstLoad && SelectedStatusFilter == StatusFilterOption.HasUpdates;
+            if (showsUpdates)
             {
-                SelectedCategory = persistedCategory;
+                SearchText = string.Empty;
             }
-            else
-            {
-                SelectedCategory = Categories[0];
-            }
+
+            SelectedCategory =
+                !showsUpdates && !string.IsNullOrEmpty(persistedCategory) && Categories.Contains(persistedCategory)
+                    ? persistedCategory
+                    : Categories[0];
 
             // Initialize status filters (status filter is already restored in constructor)
             StatusFilters = new ObservableCollection<StatusFilterOption>(
@@ -508,6 +547,15 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             List<string> profiles = await _powerShellBridge.GetAvailableProfilesAsync();
             AvailableProfiles = new ObservableCollection<string>(profiles);
             await PreloadProfilesCacheAsync(profiles);
+
+            // Updates found before this page existed, typically by the dashboard.
+            if (isFirstLoad && _updateScanStateService?.LastScan is UpdateScanCompletedEventArgs lastScan)
+            {
+                ApplyExternalUpdateScanResult(
+                    lastScan.Applications,
+                    _scanCoordinator.LastUpdateCheckFailed,
+                    _scanCoordinator.LastUncheckedIds);
+            }
 
             // Apply initial filter
             ApplyFilter();
@@ -549,6 +597,28 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
+    /// Ids are compared without case everywhere: the first entry of an id wins.
+    /// </summary>
+    private List<ApplicationModel> RemoveDuplicateIds(List<ApplicationModel> applications)
+    {
+        HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<ApplicationModel> unique = new List<ApplicationModel>(applications.Count);
+        foreach (ApplicationModel app in applications)
+        {
+            if (seenIds.Add(app.AppId))
+            {
+                unique.Add(app);
+            }
+            else
+            {
+                _logger.LogWarning($"Duplicate application id ignored: {app.AppId}");
+            }
+        }
+
+        return unique;
+    }
+
+    /// <summary>
     /// Updates the count of selected applications.
     /// </summary>
     public void UpdateSelectedCount()
@@ -564,6 +634,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         ScanUpdatesCommand.NotifyCanExecuteChanged();
         InstallSelectedCommand.NotifyCanExecuteChanged();
         UpdateSelectedCommand.NotifyCanExecuteChanged();
+        UpdateOutdatedInSelectionCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>
@@ -571,19 +642,20 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void UpdateCounters()
     {
-        InstalledCount = _allApplications.Count(a =>
-            a.Status == ApplicationStatus.Installed ||
-            a.Status == ApplicationStatus.AlreadyInstalled ||
-            a.Status == ApplicationStatus.UpdateAvailable);
-        UpdatesAvailableCount = _allApplications.Count(a =>
-            a.Status == ApplicationStatus.UpdateAvailable);
+        InstalledCount = _allApplications.Count(a => InstalledState.IsInstalled(a.Status));
+        UpdatesAvailableCount = _allApplications.Count(InstalledState.IsUpdatable);
     }
 
-    private void ApplyExternalUpdateScanResult(IReadOnlyCollection<ApplicationModel> scannedApplications)
+    private void ApplyExternalUpdateScanResult(
+        IReadOnlyCollection<ApplicationModel> scannedApplications,
+        bool checkFailed,
+        IReadOnlyCollection<string>? uncheckedIds)
     {
         Dictionary<string, ApplicationModel> applicationsById = _allApplications
             .Where(app => !string.IsNullOrWhiteSpace(app.AppId))
             .ToDictionary(app => app.AppId, StringComparer.OrdinalIgnoreCase);
+
+        List<KnownUpdate> knownUpdates = CaptureKnownUpdates(_allApplications);
 
         foreach (ApplicationModel scannedApplication in scannedApplications)
         {
@@ -599,14 +671,34 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             targetApplication.ErrorMessage = scannedApplication.ErrorMessage;
         }
 
+        if (checkFailed)
+        {
+            RestoreKnownUpdates(knownUpdates, uncheckedIds);
+        }
+
+        ShowUpdateCheckFailure(checkFailed);
         UpdateCounters();
         ApplyFilter();
         RefreshSelectionActionState();
     }
 
+    // What an operation changes from here on is newer than what the scan reads.
+    private void OnUpdateScanStarted(object? sender, EventArgs e) => _changedByOperation.Clear();
+
     private void OnUpdateScanCompleted(object? sender, UpdateScanCompletedEventArgs e)
     {
-        ApplyExternalUpdateScanResult(e.Applications);
+        DeferredScan scan = new DeferredScan(
+            e.Applications,
+            _scanCoordinator.LastUpdateCheckFailed,
+            _scanCoordinator.LastUncheckedIds);
+        if (CurrentOperation != RunningOperation.None)
+        {
+            // Applied when the operation ends.
+            _deferredScan = scan;
+            return;
+        }
+
+        ApplyPublishedScan(scan);
     }
 
     /// <summary>
@@ -635,9 +727,13 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             if (_updateScanStateService is not null)
             {
                 _updateScanStateService.UpdateScanCompleted -= OnUpdateScanCompleted;
+                _updateScanStateService.UpdateScanStarted -= OnUpdateScanStarted;
             }
 
             // Unsubscribe from events
+            _operationGate.Changed -= OnOperationGateChanged;
+            _operationGate.Exit(this);
+            PropertyChanged -= OnOperationStateChanged;
             _deploymentStateService.PauseRequested -= OnPauseRequested;
             _deploymentStateService.ResumeRequested -= OnResumeRequested;
             _deploymentStateService.CancelRequested -= OnCancelRequested;

@@ -6,6 +6,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Ajouté
+
+- Sélectionner les applications à mettre à jour, réessayer les échecs, exporter ou importer une sélection.
+
 ### Sécurité
 
 - Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation. L'ancien dossier `%ProgramData%\WinForge\ScheduledProfiles` n'est plus utilisé et peut être supprimé par un administrateur.
@@ -35,6 +39,15 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - L'éditeur d'application conserve tous les champs qu'il n'affiche pas, et écrit l'empreinte du téléchargement là où le moteur la vérifie.
 - Enregistrer un profil conserve les applications que le catalogue ne connaît pas.
 - mpv.net n'installe plus un autre lecteur, mpv, quand WinForge passe par Chocolatey.
+- Une seule opération à la fois, et fermer WinForge pendant un travail demande confirmation.
+- Le nom d'un profil, d'une application ou d'un dossier ne peut plus faire exécuter une commande.
+- Une sélection n'est jamais élargie : "Mettre à jour la sélection" du menu contextuel ne touche que les applications choisies.
+- Après un lot, le résumé nomme les échecs et leur cause, propose de réessayer, et l'historique dit le vrai résultat.
+- Les réglages et les favoris ne se perdent plus ; un fichier de réglages illisible est mis de côté et signalé.
+- WinForge ne s'ouvre qu'une fois par session, et les applications lancées depuis lui ne sont pas en administrateur.
+- Une désinstallation qui laisse une entrée dans Chocolatey le dit et donne la commande à lancer.
+- Les anciennes planifications sont à recréer, les refus affichent leur cause et une heure passée est rejetée.
+- Une détection qui n'a pas abouti est journalisée, et une vérification en échec garde les mises à jour connues.
 
 ### Modifié
 
