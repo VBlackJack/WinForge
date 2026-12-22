@@ -10,6 +10,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 - Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation. L'ancien dossier `%ProgramData%\WinForge\ScheduledProfiles` n'est plus utilisé et peut être supprimé par un administrateur.
 - La suppression d'une planification n'efface des fichiers que dans un dossier que les utilisateurs standard ne peuvent pas modifier.
+- Chocolatey n'est plus installé dans un dossier qu'un utilisateur standard a préparé ou peut modifier, et un réglage utilisateur ne peut plus choisir ce dossier.
+- Les fichiers d'un déploiement planifié appartiennent aux administrateurs, et la planification est refusée sinon.
+- Une exécution élevée contrôle aussi un Chocolatey déjà installé trouvé par PATH, et l'application de bureau ne garde plus une valeur utilisateur de son dossier d'installation.
+- Un Chocolatey dont les fichiers appartiennent à un compte administrateur est accepté, et un Chocolatey refusé est signalé comme tel et n'est pas exécuté pendant l'installation des prérequis.
 
 ### Corrigé
 
