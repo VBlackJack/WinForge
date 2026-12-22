@@ -25,6 +25,12 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - A setting that a profile inherits is merged key by key: a child profile no longer drops the other settings of its parent.
 - A schedule keeps its local hour when daylight saving time changes.
 - One unreadable scheduled task no longer hides the others.
+- An application is shown as installed only when it is really there: a name that merely looks alike no longer counts. The application and the engine now give the same answer.
+- A detection that failed or timed out is no longer taken for an absent application.
+- An update is offered only for the edition that the catalog updates. Python 3.13 is no longer offered an update that changed Python 3.12.
+- The application editor keeps every field that it does not show, and writes the download hash where the engine checks it.
+- Saving a profile keeps the applications that the catalog does not know.
+- mpv.net no longer installs the different player mpv when WinForge uses Chocolatey.
 
 ### Changed
 
@@ -32,6 +38,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The profiles list only settings that WinForge really applies. The Enterprise profile no longer announces hardening, password, audit or compliance policies that were never applied.
 - DNS servers are changed only on the network adapters in use, never on a VPN or on a domain-joined PC. The previous values are written to the deployment log.
 - The startup blacklist is applied only with `-ApplyStartupBlacklist`, and the removed entries can be restored.
+- The catalog goes from 195 to 201 applications. Added: System Informer, Yubico Authenticator, .NET Desktop Runtime 10, Visual C++ x86, GitHub Desktop, Ubisoft Connect, LocalSend, ONLYOFFICE and ChatGPT. Removed, without a working source: LDPlayer, Windsurf and Perplexity.
+- System Informer replaces Process Hacker, and Yubico Authenticator replaces YubiKey Manager, in the shipped profiles.
 - The weekly checks run in their own workflow, so a quiet period no longer switches off the required pull request checks.
 - Missing or insufficient coverage and files that could not be analyzed now fail the build.
 - The catalog freshness report skips sources already declared unavailable and flags Store identifiers declared as winget packages.

@@ -25,6 +25,12 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Un réglage hérité est fusionné clé par clé : un profil enfant ne fait plus disparaître les autres réglages de son parent.
 - Une planification garde son heure locale au changement d'heure.
 - Une tâche planifiée illisible ne masque plus les autres.
+- Une application est affichée comme installée seulement si elle est vraiment là : un nom simplement ressemblant ne compte plus. L'application et le moteur donnent maintenant la même réponse.
+- Une détection en échec ou trop longue n'est plus prise pour une application absente.
+- Une mise à jour n'est proposée que pour l'édition que le catalogue met à jour. Python 3.13 ne se voit plus proposer une mise à jour qui modifiait Python 3.12.
+- L'éditeur d'application conserve tous les champs qu'il n'affiche pas, et écrit l'empreinte du téléchargement là où le moteur la vérifie.
+- Enregistrer un profil conserve les applications que le catalogue ne connaît pas.
+- mpv.net n'installe plus un autre lecteur, mpv, quand WinForge passe par Chocolatey.
 
 ### Modifié
 
@@ -32,6 +38,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Les profils ne contiennent plus que des réglages réellement appliqués par WinForge. Le profil Enterprise n'annonce plus de durcissement, de politique de mots de passe, d'audit ou de conformité, qui n'étaient jamais appliqués.
 - Les serveurs DNS ne sont modifiés que sur les cartes réseau utilisées, jamais sur un VPN ni sur un PC joint à un domaine. Les valeurs précédentes sont écrites dans le journal du déploiement.
 - La liste noire du démarrage n'est appliquée qu'avec `-ApplyStartupBlacklist`, et les entrées retirées peuvent être restaurées.
+- Le catalogue passe de 195 à 201 applications. Ajouts : System Informer, Yubico Authenticator, .NET Desktop Runtime 10, Visual C++ x86, GitHub Desktop, Ubisoft Connect, LocalSend, ONLYOFFICE et ChatGPT. Retraits, faute de source valide : LDPlayer, Windsurf et Perplexity.
+- System Informer remplace Process Hacker, et Yubico Authenticator remplace YubiKey Manager, dans les profils fournis.
 - Les contrôles hebdomadaires ont leur propre workflow : une période calme ne coupe plus les contrôles obligatoires des pull requests.
 - Une couverture absente ou insuffisante et les fichiers non analysés font maintenant échouer la construction.
 - Le rapport de fraîcheur du catalogue ignore les sources déjà déclarées indisponibles et signale les identifiants du Store déclarés comme paquets winget.
