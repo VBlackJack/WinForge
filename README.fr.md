@@ -37,7 +37,7 @@ Pour découvrir WinForge, commencez par quelques applications avant d'appliquer 
 | **Office** | Bureautique, documents, PDF et collaboration |
 | **Gaming** | Plateformes de jeux et communication |
 | **Personnel** | Développement et poste personnel avancé |
-| **Enterprise** | Outils IT, sécurité et poste professionnel |
+| **Enterprise** | Outils IT et de sécurité pour poste professionnel (sans stratégies de durcissement) |
 
 Un profil peut inclure des applications héritées d'un parent. Vérifiez la sélection complète avant l'installation : le profil est un point de départ, pas une obligation.
 
@@ -57,6 +57,7 @@ Pour réutiliser votre sélection, enregistrez-la comme nouveau profil. Pour mod
 
 - Le catalogue contient **195 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
 - Installation et validation du fonctionnement sont distinctes. Le fonctionnement des applications de virtualisation est hors du périmètre des essais dans notre VM jetable. Il doit être vérifié sur du matériel physique adapté ou une configuration de virtualisation imbriquée prise en charge.
+- Un déploiement installe seulement des applications. Les réglages Windows et le menu Démarrer ne sont modifiés qu'avec `-ApplySystemConfig`.
 - Le retour arrière peut supprimer les nouveaux paquets pris en charge. Il ne restaure ni une ancienne version d'application ni la configuration Windows.
 - Les reçus de l'interface et les plans de déploiement PowerShell utilisent des formats distincts.
 - Le [rapport de validation](Docs/Validation/20260908/README.fr.md) décrit les affichages, parcours vocaux et installations testés, ainsi que les écarts connus, dont la détection de version VLC et les sources LDPlayer indisponibles.

@@ -35,6 +35,8 @@ Envoyez un corps JSON tel que `{"profile":"Base","testMode":true}`, avec la clé
 
 Interrogez `GET /api/status` pour suivre `Running`, `Completed` ou `Failed`. Un second déploiement est refusé pendant le démarrage ou l’exécution. La réussite exige un résultat explicite du script. La progression vaut actuellement 0 pendant l’exécution et 100 à la réussite ; ce processus ne diffuse pas la progression par application.
 
+Un déploiement lancé par l'API installe seulement des applications : il ne modifie aucun réglage Windows, ni le menu Démarrer, ni les programmes de démarrage.
+
 ## Configuration
 
 Les paramètres se trouvent dans `Config/api-settings.json`. Les commandes de `Core/RestApiServer.psm1` gèrent les clés stockées avec DPAPI.

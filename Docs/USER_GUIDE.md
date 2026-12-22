@@ -31,11 +31,61 @@ Current framework display version: `2026090801`.
 - `Office`: Productivity-focused setup.
 - `Gaming`: Games and communication tools.
 - `Personnel`: Developer-oriented stack.
-- `Enterprise`: Security-oriented configuration.
+- `Enterprise`: Security and IT management tools. Its privacy and firewall settings apply only with `-ApplySystemConfig`.
+  It does not apply hardening, password, audit or compliance policies.
 
 Profiles can inherit from other profiles. For example, `Gaming` builds on
 `Office`, and `Office` builds on `Base`.
 
+System settings are merged key by key: a child profile overrides only the keys it
+declares, and lists such as `DnsServers` are replaced as a whole.
+
+### Command-Line Options
+
+A deployment installs applications only, unless you ask for more.
+
+`Deploy-Win11Environment.ps1` accepts, among others:
+
+- `-ApplySystemConfig`: applies the Windows settings of the profile, organizes
+  the Start menu and pins it (which rewrites the layout of the default user). The
+  changes are listed before they are made. There is no rollback: the deployment
+  log records the previous DNS servers per adapter, service start types and
+  firewall state, so that you can restore them by hand.
+- `-TestMode`: lists the same changes and makes none.
+- `-SkipSystemConfig`: applies no system change, even with the other switches.
+- `-ApplyStartupBlacklist`: disables the startup entries listed in
+  `Config/startup-blacklist.json`. Off by default. Entries under `HKLM` Run and in
+  the common Startup folder affect every account of the PC.
+
+To restore a startup entry, open its record under
+`%LOCALAPPDATA%\WinForge\Backups\Startup`: recreate the registry value (key,
+name, type, data), move the shortcut back to its original path, or run
+`Enable-ScheduledTask -TaskName <name> -TaskPath <path>`.
+
+With `-ApplySystemConfig`, per-user settings go to the account that runs the
+deployment (named in the list, with a warning when it is not the user of the
+desktop). The DNS servers of a domain-joined PC are not changed; elsewhere only
+physical adapters and Hyper-V external adapters that are up and have an IPv4
+default gateway are changed; no other virtual adapter, such as a VPN, is touched. Widgets are hidden for all accounts.
+
+### Restoring Windows settings
+
+The deployment log records each value before it is changed. To undo, use the log
+of the **first** run: a later one records the values set by WinForge itself. In
+an elevated PowerShell, keeping the single quotes (a key can contain `{...}`):
+
+- Registry value: `Set-ItemProperty -Path '<key>' -Name '<name>' -Value <data>`; if
+  the log says it did not exist,
+  `Remove-ItemProperty -Path '<key>' -Name '<name>'`.
+- DNS of an adapter on DHCP:
+  `Set-DnsClientServerAddress -InterfaceIndex <index> -ResetServerAddresses`;
+  otherwise `-ServerAddresses <addresses>` instead of the last switch.
+- Service: `Set-Service -Name <name> -StartupType <type>`; for a delayed start,
+  `sc.exe config <name> start= delayed-auto`.
+- Firewall: `Set-NetFirewallProfile -Profile <profile> -Enabled False`.
+- Power plan: `powercfg.exe /setactive <guid>`.
+- Start menu layout: copy the file back from
+  `%LOCALAPPDATA%\WinForge\Backups\StartMenu`.
 ### Edit an Existing Profile
 
 1. Open `Applications`.
@@ -66,7 +116,15 @@ those inherited applications, or save a new profile without that parent.
 
 Open the scheduled deployments tab in Settings with administrator privileges. Select a profile, a trigger and a date/time, then create the deployment.
 
-Scheduling captures the selected user profile and all inherited profiles. User profiles take precedence over packaged defaults. Later profile edits do not change an existing schedule; recreate the schedule to use those edits. Keep the WinForge installation at its original location so the scheduled launcher remains available.
+Scheduling captures the selected user profile and all inherited profiles. User profiles take precedence over packaged defaults. Later profile edits do not change an existing schedule; recreate the schedule to use those edits.
+
+The task runs as SYSTEM, so it does not run the installation folder. Scheduling copies the engine and the profiles into `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`, which only administrators and SYSTEM can access, and checks every copied file against its source. A schedule therefore keeps the WinForge version it was created with: recreate it after an update. The installation folder can then be moved or removed. Removing a schedule deletes its folder, and is refused while the task is running. A one-time schedule that has already run stays until you remove it. During a scheduled run, the temporary folder is inside the deployment folder.
+
+Scheduling is refused when a folder under `%ProgramData%\WinForgeProtected` is owned by another account, or can be changed by anybody other than administrators and SYSTEM. The message names the folder: an administrator must delete it, then create the schedules again. Schedules made by an earlier version used `%ProgramData%\WinForge\ScheduledProfiles`. That folder is no longer used and is never changed, even when such a schedule is removed: you may delete it by hand.
+
+A schedule created by an earlier version still runs from the installation folder, which a standard user may be able to modify. It is reported as needing to be recreated (`NeedsRecreation`); remove it and create it again. It is never changed automatically.
+
+New Start menu layout backups are written to `%LOCALAPPDATA%\WinForge\Backups\StartMenuLayouts`, or to `%ProgramData%\WinForge\Backups\StartMenuLayouts` for a SYSTEM deployment. Backups in the `Backups` folder of the installation are still listed.
 
 ## Rollback and Recovery
 
