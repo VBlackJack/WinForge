@@ -126,7 +126,7 @@ public class PowerShellExecutionPolicyTests
         List<string> offenders = scanned
             .Where(path =>
             {
-                string source = File.ReadAllText(Path.Combine(sourceRoot, path));
+                string source = File.ReadAllText(Path.Join(sourceRoot, path));
                 return source.Contains("RemoteSigned", StringComparison.OrdinalIgnoreCase) ||
                        literalPolicy.IsMatch(source);
             })
@@ -140,7 +140,7 @@ public class PowerShellExecutionPolicyTests
 
     private static string WriteProbeModule(TestWorkspace workspace)
     {
-        string modulePath = Path.Combine(workspace.RootPath, "Probe.psm1");
+        string modulePath = Path.Join(workspace.RootPath, "Probe.psm1");
         File.WriteAllText(modulePath, ModuleContent);
         return modulePath;
     }
