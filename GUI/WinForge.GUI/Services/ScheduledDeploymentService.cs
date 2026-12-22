@@ -41,7 +41,7 @@ public sealed class ScheduledDeploymentService : IScheduledDeploymentService
         string result = await _powerShellBridge.ExecuteCommandAsync($@"
 {GetModuleImportScript()}
 @{{
-    TaskSchedulerAvailable = Test-ScheduledTasksAvailable
+    TaskSchedulerAvailable = Test-ScheduledTasksAvailable 6>$null
     IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }} | ConvertTo-Json -Compress
 ", cancellationToken);
@@ -59,7 +59,7 @@ public sealed class ScheduledDeploymentService : IScheduledDeploymentService
     {
         string result = await _powerShellBridge.ExecuteCommandAsync($@"
 {GetModuleImportScript()}
-Get-ScheduledDeployment | ForEach-Object {{
+Get-ScheduledDeployment 6>$null | ForEach-Object {{
     @{{
         Id = $_.Id
         ProfileName = $_.ProfileName
@@ -70,6 +70,8 @@ Get-ScheduledDeployment | ForEach-Object {{
         CreatedAt = $_.CreatedAt.ToString('o')
         LastRunTime = if ($_.LastRunTime -and $_.LastRunTime -ne [datetime]::MinValue) {{ $_.LastRunTime.ToString('o') }} else {{ $null }}
         LastRunResult = $_.LastRunResult
+        NeedsRecreation = [bool]$_.NeedsRecreation
+        DaysOfWeek = @($_.Options.DaysOfWeek | Where-Object {{ $_ }})
     }}
 }} | ConvertTo-Json -Compress
 ", cancellationToken);
@@ -99,9 +101,14 @@ Get-ScheduledDeployment | ForEach-Object {{
         string userProfiles = EscapePowerShellSingleQuotedString(_pathService.UserProfilesDirectory);
         string defaults = EscapePowerShellSingleQuotedString(_pathService.DefaultProfilesDirectory);
 
+        // Without a day the engine takes Monday
+        string daysArgument = triggerType == ScheduledTriggerType.Weekly
+            ? $" -DaysOfWeek '{scheduledTime.DayOfWeek}'"
+            : string.Empty;
+
         string result = await _powerShellBridge.ExecuteCommandAsync($@"
 {GetModuleImportScript()}
-$deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDirectories @('{userProfiles}', '{defaults}') -ScheduledTime ([datetime]'{scheduledTimeText}') -TriggerType '{triggerTypeText}'
+$deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDirectories @('{userProfiles}', '{defaults}') -ScheduledTime ([datetime]'{scheduledTimeText}') -TriggerType '{triggerTypeText}'{daysArgument} 6>$null
 @{{
     Success = $true
     Id = $deployment.Id
@@ -142,7 +149,7 @@ Start-ScheduledDeployment -Id '{escapedId}'
     private string GetModuleImportScript()
     {
         string repoRoot = EscapePowerShellSingleQuotedString(_powerShellBridge.RepositoryRoot);
-        return $"Import-Module (Join-Path '{repoRoot}' 'Modules\\ScheduledDeployment.psm1') -Force -ErrorAction Stop";
+        return $"Import-Module (Join-Path '{repoRoot}' 'Modules\\ScheduledDeployment.psm1') -Force -ErrorAction Stop 6>$null";
     }
 
     private static string EscapePowerShellSingleQuotedString(string value)
@@ -188,8 +195,25 @@ Start-ScheduledDeployment -Id '{escapedId}'
             CreatedBy = json.CreatedBy ?? string.Empty,
             CreatedAt = DateTime.TryParse(json.CreatedAt, out DateTime createdAt) ? createdAt : DateTime.Now,
             LastRunTime = DateTime.TryParse(json.LastRunTime, out DateTime lastRunTime) ? lastRunTime : null,
-            LastRunResult = json.LastRunResult
+            LastRunResult = json.LastRunResult,
+            NeedsRecreation = json.NeedsRecreation,
+            DaysOfWeek = triggerType == ScheduledTriggerType.Weekly ? ParseDays(json.DaysOfWeek) : []
         };
+    }
+
+    // A schedule saved without a day was registered for Monday by the engine
+    private static DayOfWeek[] ParseDays(IReadOnlyList<string>? names)
+    {
+        List<DayOfWeek> days = [];
+        foreach (string name in names ?? [])
+        {
+            if (Enum.TryParse(name, ignoreCase: true, out DayOfWeek day))
+            {
+                days.Add(day);
+            }
+        }
+
+        return days.Count > 0 ? [.. days] : [DayOfWeek.Monday];
     }
 
     private sealed class ScheduledDeploymentJson
@@ -203,5 +227,7 @@ Start-ScheduledDeployment -Id '{escapedId}'
         public string? CreatedAt { get; set; }
         public string? LastRunTime { get; set; }
         public string? LastRunResult { get; set; }
+        public bool NeedsRecreation { get; set; }
+        public List<string>? DaysOfWeek { get; set; }
     }
 }

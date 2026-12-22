@@ -82,11 +82,18 @@ public partial class ApplicationModel : ObservableValidator
     /// </summary>
     public bool IsPresentAfterFailedUpdate { get; set; }
 
+    /// <summary>
+    /// Whether the last failure was a removal, which left the application there.
+    /// Meaningful only while the status is Failed.
+    /// </summary>
+    public bool IsPresentAfterFailedUninstall { get; set; }
+
     partial void OnStatusChanged(ApplicationStatus value)
     {
         if (value != ApplicationStatus.Failed)
         {
             IsPresentAfterFailedUpdate = false;
+            IsPresentAfterFailedUninstall = false;
         }
     }
 

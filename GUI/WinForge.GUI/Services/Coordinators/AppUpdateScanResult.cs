@@ -22,4 +22,8 @@ namespace WinForge.GUI.Services.Coordinators;
 public sealed record AppUpdateScanResult(
     int Total,
     int UpdatesAvailableCount,
-    bool WasCancelled);
+    bool WasCancelled)
+{
+    /// <summary>Applications whose update check gave no answer.</summary>
+    public int FailedCount { get; init; }
+}

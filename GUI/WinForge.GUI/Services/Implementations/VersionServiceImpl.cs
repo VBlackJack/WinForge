@@ -349,29 +349,28 @@ public partial class VersionServiceImpl : IVersionService
         if (string.IsNullOrEmpty(v1)) return -1;
         if (string.IsNullOrEmpty(v2)) return 1;
 
-        int[] parts1 = v1.Split('.', '-').Select(p =>
-        {
-            Match numMatch = LeadingDigitsPattern().Match(p);
-            return numMatch.Success ? int.Parse(numMatch.Value) : 0;
-        }).ToArray();
-
-        int[] parts2 = v2.Split('.', '-').Select(p =>
-        {
-            Match numMatch = LeadingDigitsPattern().Match(p);
-            return numMatch.Success ? int.Parse(numMatch.Value) : 0;
-        }).ToArray();
+        string[] parts1 = v1.Split('.', '-').Select(ReadNumber).ToArray();
+        string[] parts2 = v2.Split('.', '-').Select(ReadNumber).ToArray();
 
         int maxLength = Math.Max(parts1.Length, parts2.Length);
 
         for (int i = 0; i < maxLength; i++)
         {
-            int p1 = i < parts1.Length ? parts1[i] : 0;
-            int p2 = i < parts2.Length ? parts2[i] : 0;
+            string p1 = i < parts1.Length ? parts1[i] : string.Empty;
+            string p2 = i < parts2.Length ? parts2[i] : string.Empty;
 
-            if (p1 < p2) return -1;
-            if (p1 > p2) return 1;
+            // Digits without leading zeros: the longer number is the larger one, so
+            // components of any length (dates, build stamps) compare without overflow.
+            int order = p1.Length != p2.Length
+                ? p1.Length.CompareTo(p2.Length)
+                : string.CompareOrdinal(p1, p2);
+
+            if (order != 0) return Math.Sign(order);
         }
 
         return 0;
     }
+
+    private static string ReadNumber(string component) =>
+        LeadingDigitsPattern().Match(component).Value.TrimStart('0');
 }

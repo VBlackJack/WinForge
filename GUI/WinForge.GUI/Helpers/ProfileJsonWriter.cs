@@ -18,6 +18,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WinForge.GUI.Configuration;
 
 namespace WinForge.GUI.Helpers;
 
@@ -36,10 +37,19 @@ internal static class ProfileJsonWriter
             payload[change.Key] = JsonSerializer.SerializeToNode(change.Value);
         }
 
+        Publish(path, payload.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), overwrite);
+    }
+
+    /// <summary>Keeps one copy of the version about to be replaced, next to the profile.</summary>
+    public static void KeepPreviousVersion(string path, string previousJson) =>
+        Publish(path + WinForgePathNames.BackupFileExtension, previousJson, overwrite: true);
+
+    private static void Publish(string path, string content, bool overwrite)
+    {
         string temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporaryPath, payload.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            File.WriteAllText(temporaryPath, content, new UTF8Encoding(false));
             File.Move(temporaryPath, path, overwrite);
         }
         finally

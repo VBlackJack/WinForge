@@ -17,6 +17,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using WinForge.GUI.Localization;
 using WinForge.GUI.Resources;
 using WinForge.GUI.Services.PowerShell;
 
@@ -47,6 +48,30 @@ public class AppSettingsService : IAppSettingsService
     private readonly SemaphoreSlim _asyncLoadGate = new(1, 1);
 
     private AppSettings? _cachedSettings;
+
+    /// <summary>
+    /// Windows display language, captured before the saved choice changes the process culture.
+    /// </summary>
+    private static readonly CultureInfo SystemDisplayLanguage = CultureInfo.CurrentUICulture;
+
+    private const string CorruptFileMarker = ".corrupt-";
+    private const string CorruptFileDateFormat = "yyyyMMdd-HHmmssfff";
+
+    private CultureInfo _displayLanguage = SystemDisplayLanguage;
+    private bool _preservationPending;
+    private bool _readFailed;
+
+    // Handed out while the file cannot be read: it must never be written over that file
+    private AppSettings? _unreadFallback;
+
+    private const int ReadAttempts = 4;
+    private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(100);
+
+    /// <inheritdoc/>
+    public string? CorruptSettingsBackupPath { get; private set; }
+
+    /// <inheritdoc/>
+    public event EventHandler? CorruptSettingsPreserved;
 
     static AppSettingsService()
     {
@@ -85,6 +110,170 @@ public class AppSettingsService : IAppSettingsService
             : settingsFilePath;
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<AppSettingsService>();
         _validation = new ValidationService();
+    }
+
+    /// <summary>
+    /// Initializes a service that sees the given Windows display language. Used by tests.
+    /// </summary>
+    internal AppSettingsService(string settingsFilePath, CultureInfo displayLanguage)
+        : this(settingsFilePath)
+    {
+        _displayLanguage = displayLanguage;
+    }
+
+    /// <inheritdoc/>
+    public AppSettings CreateDefaultSettings()
+    {
+        return new AppSettings { LanguageCode = SupportedLocales.Resolve(_displayLanguage.Name) };
+    }
+
+    /// <summary>
+    /// Without a saved language, follows the Windows display language. A saved choice always wins.
+    /// </summary>
+    private void ApplyDefaultLanguage(AppSettings settings, string json)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("languageCode", out _)
+            && !document.RootElement.TryGetProperty("LanguageCode", out _))
+        {
+            settings.LanguageCode = SupportedLocales.Resolve(_displayLanguage.Name);
+        }
+    }
+
+    /// <summary>
+    /// Sets an unreadable settings file aside under a dated name, so that no save overwrites it.
+    /// </summary>
+    private void PreserveUnreadableFile()
+    {
+        if (!File.Exists(_settingsFilePath))
+        {
+            _preservationPending = false;
+            return;
+        }
+
+        string backupPath = Path.Join(
+            Path.GetDirectoryName(_settingsFilePath),
+            Path.GetFileNameWithoutExtension(_settingsFilePath)
+                + CorruptFileMarker
+                + DateTime.Now.ToString(CorruptFileDateFormat, CultureInfo.InvariantCulture)
+                + Path.GetExtension(_settingsFilePath));
+        try
+        {
+            File.Move(_settingsFilePath, backupPath);
+            CorruptSettingsBackupPath = backupPath;
+            _preservationPending = false;
+            _logger.LogWarning($"Unreadable settings file kept as '{backupPath}'.");
+            CorruptSettingsPreserved?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            _preservationPending = true;
+            _logger.LogError("Failed to keep the unreadable settings file; settings will not be saved over it", ex);
+        }
+    }
+
+    private static bool IsTransientReadError(Exception ex) => ex is IOException or UnauthorizedAccessException;
+
+    /// <summary>
+    /// Reads the settings file, waiting out a lock held for a moment.
+    /// </summary>
+    private string ReadSettingsText()
+    {
+        // Once a read has failed, later ones do not wait again
+        int attempts = _readFailed ? 1 : ReadAttempts;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(_settingsFilePath);
+            }
+            catch (Exception ex) when (IsTransientReadError(ex) && attempt < attempts)
+            {
+                Thread.Sleep(ReadRetryDelay);
+            }
+        }
+    }
+
+    private async Task<string> ReadSettingsTextAsync(CancellationToken cancellationToken)
+    {
+        int attempts = _readFailed ? 1 : ReadAttempts;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await File.ReadAllTextAsync(_settingsFilePath, cancellationToken);
+            }
+            catch (Exception ex) when (IsTransientReadError(ex) && attempt < attempts)
+            {
+                await Task.Delay(ReadRetryDelay, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The file may be fine: it is left in place, nothing is cached and saving waits.
+    /// </summary>
+    private AppSettings ReadFailed(Exception ex)
+    {
+        _logger.LogError("Failed to read the settings file; it will not be saved over until it can be read", ex);
+        lock (_cacheLock)
+        {
+            _readFailed = true;
+            return _unreadFallback ??= CreateDefaultSettings();
+        }
+    }
+
+    private string CreateTemporaryPath()
+    {
+        string? directory = Path.GetDirectoryName(_settingsFilePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        return _settingsFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+    }
+
+    /// <summary>
+    /// Replaces the settings file only after the complete content has been written.
+    /// </summary>
+    private void WriteSettingsFile(AppSettings settings, string json)
+    {
+        if (ReferenceEquals(settings, _unreadFallback))
+        {
+            throw new IOException("These are stand-in settings for a file that could not be read.");
+        }
+
+        if (_readFailed)
+        {
+            // Throws while the file still cannot be read
+            if (File.Exists(_settingsFilePath))
+            {
+                ReadSettingsText();
+            }
+
+            _readFailed = false;
+        }
+
+        if (_preservationPending)
+        {
+            PreserveUnreadableFile();
+            if (_preservationPending)
+            {
+                throw new IOException("The unreadable settings file could not be set aside.");
+            }
+        }
+
+        string temporaryPath = CreateTemporaryPath();
+        try
+        {
+            File.WriteAllText(temporaryPath, json);
+            File.Move(temporaryPath, _settingsFilePath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
     }
 
     /// <summary>
@@ -171,12 +360,14 @@ public class AppSettingsService : IAppSettingsService
             {
                 if (File.Exists(_settingsFilePath))
                 {
-                    string json = File.ReadAllText(_settingsFilePath);
+                    string json = ReadSettingsText();
+                    _readFailed = false;
                     if (!string.IsNullOrEmpty(json))
                     {
                         AppSettings? settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                         if (settings != null)
                         {
+                            ApplyDefaultLanguage(settings, json);
                             settings = NormalizeSettings(settings);
 
                             if (TryMigrateThemeSettings(settings, json))
@@ -187,17 +378,23 @@ public class AppSettingsService : IAppSettingsService
                             _cachedSettings = settings;
                             return settings;
                         }
+
+                        PreserveUnreadableFile();
                     }
                 }
             }
+            catch (JsonException ex)
+            {
+                _logger.LogError("Failed to load settings (using defaults)", ex);
+                PreserveUnreadableFile();
+            }
             catch (Exception ex)
             {
-                // If file is corrupted, return defaults
-                _logger.LogError("Failed to load settings (using defaults)", ex);
+                return ReadFailed(ex);
             }
 
             // Return default settings
-            _cachedSettings = new AppSettings();
+            _cachedSettings = CreateDefaultSettings();
             return _cachedSettings;
         }
     }
@@ -209,14 +406,7 @@ public class AppSettingsService : IAppSettingsService
         {
             try
             {
-                string? directory = Path.GetDirectoryName(_settingsFilePath);
-                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                {
-                    Directory.CreateDirectory(directory);
-                }
-
-                string json = JsonSerializer.Serialize(settings, JsonOptions);
-                File.WriteAllText(_settingsFilePath, json);
+                WriteSettingsFile(settings, JsonSerializer.Serialize(settings, JsonOptions));
                 _cachedSettings = settings;
                 return true;
             }
@@ -256,12 +446,18 @@ public class AppSettingsService : IAppSettingsService
 
             if (File.Exists(_settingsFilePath))
             {
-                string json = await File.ReadAllTextAsync(_settingsFilePath, cancellationToken);
+                string json = await ReadSettingsTextAsync(cancellationToken);
+                lock (_cacheLock)
+                {
+                    _readFailed = false;
+                }
+
                 if (!string.IsNullOrEmpty(json))
                 {
                     AppSettings? settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                     if (settings != null)
                     {
+                        ApplyDefaultLanguage(settings, json);
                         settings = NormalizeSettings(settings);
 
                         bool migrated = TryMigrateThemeSettings(settings, json);
@@ -277,6 +473,11 @@ public class AppSettingsService : IAppSettingsService
 
                         return settings;
                     }
+
+                    lock (_cacheLock)
+                    {
+                        PreserveUnreadableFile();
+                    }
                 }
             }
         }
@@ -284,10 +485,17 @@ public class AppSettingsService : IAppSettingsService
         {
             throw;
         }
+        catch (JsonException ex)
+        {
+            _logger.LogError("Failed to load settings async (using defaults)", ex);
+            lock (_cacheLock)
+            {
+                PreserveUnreadableFile();
+            }
+        }
         catch (Exception ex)
         {
-            // If file is corrupted, return defaults
-            _logger.LogError("Failed to load settings async (using defaults)", ex);
+            return ReadFailed(ex);
         }
         finally
         {
@@ -295,7 +503,7 @@ public class AppSettingsService : IAppSettingsService
         }
 
         // Return and cache default settings
-        AppSettings defaultSettings = new AppSettings();
+        AppSettings defaultSettings = CreateDefaultSettings();
         lock (_cacheLock)
         {
             _cachedSettings ??= defaultSettings;
@@ -304,24 +512,20 @@ public class AppSettingsService : IAppSettingsService
     }
 
     /// <inheritdoc/>
-    public async Task<bool> SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken = default)
+    public Task<bool> SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken = default)
     {
         try
         {
-            string? directory = Path.GetDirectoryName(_settingsFilePath);
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
+            cancellationToken.ThrowIfCancellationRequested();
             string json = JsonSerializer.Serialize(settings, JsonOptions);
-            await File.WriteAllTextAsync(_settingsFilePath, json, cancellationToken);
 
+            // The file is small: writing it under the lock keeps sync and async saves ordered
             lock (_cacheLock)
             {
+                WriteSettingsFile(settings, json);
                 _cachedSettings = settings;
             }
-            return true;
+            return Task.FromResult(true);
         }
         catch (OperationCanceledException)
         {
@@ -331,7 +535,7 @@ public class AppSettingsService : IAppSettingsService
         {
             // Settings persistence is non-critical, but log for diagnostics
             _logger.LogError("Failed to save settings async", ex);
-            return false;
+            return Task.FromResult(false);
         }
     }
 
@@ -497,14 +701,7 @@ public class AppSettingsService : IAppSettingsService
     {
         try
         {
-            string? directory = Path.GetDirectoryName(_settingsFilePath);
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            string json = JsonSerializer.Serialize(settings, JsonOptions);
-            File.WriteAllText(_settingsFilePath, json);
+            WriteSettingsFile(settings, JsonSerializer.Serialize(settings, JsonOptions));
         }
         catch (Exception ex)
         {
@@ -518,6 +715,11 @@ public class AppSettingsService : IAppSettingsService
 /// </summary>
 public interface IAppSettingsService
 {
+    /// <summary>
+    /// Raised when an unreadable settings file has been set aside.
+    /// </summary>
+    event EventHandler? CorruptSettingsPreserved { add { } remove { } }
+
     /// <summary>
     /// Loads settings from disk synchronously.
     /// Prefer LoadSettingsAsync for non-blocking operations.
@@ -551,6 +753,16 @@ public interface IAppSettingsService
     /// Must be called on UI thread.
     /// </summary>
     void ApplySettings(AppSettings settings);
+
+    /// <summary>
+    /// Default settings for this machine.
+    /// </summary>
+    AppSettings CreateDefaultSettings() => new AppSettings();
+
+    /// <summary>
+    /// Where an unreadable settings file was kept during this session, if one was found.
+    /// </summary>
+    string? CorruptSettingsBackupPath => null;
 }
 
 /// <summary>
@@ -616,6 +828,11 @@ public class AppSettings : System.ComponentModel.DataAnnotations.IValidatableObj
     /// </summary>
     [System.ComponentModel.DataAnnotations.Range(1, 30, ErrorMessage = "Update scan timeout must be between 1 and 30 minutes")]
     public int UpdateScanTimeoutMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// Identifiers of the applications marked as favourites.
+    /// </summary>
+    public List<string> FavoriteApplicationIds { get; set; } = [];
 
     /// <summary>
     /// Whether this is the first run of the application.

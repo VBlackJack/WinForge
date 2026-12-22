@@ -2261,11 +2261,11 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <comment>Merge selected profile applications into the current manual selection</comment>
   </data>
   <data name="Profile_Update_Success" xml:space="preserve">
-    <value>Profile '{0}' updated with {1} application(s).</value>
+    <value>Profile '{0}' updated with {1} application(s). The previous version was kept as a .bak file.</value>
     <comment>Success message after updating an existing profile. {0} = profile name, {1} = selected app count.</comment>
   </data>
   <data name="Profile_Update_InheritedWarning" xml:space="preserve">
-    <value>Profile '{0}' updated with {1} direct application(s). {2} inherited application(s) remain selected because they come from parent profiles.</value>
+    <value>Profile '{0}' updated with {1} direct application(s). {2} inherited application(s) remain selected because they come from parent profiles. The previous version was kept as a .bak file.</value>
     <comment>Warning after updating an inherited profile. {0} = profile name, {1} = direct app count, {2} = inherited app count that cannot be removed from this profile.</comment>
   </data>
   <data name="Profile_Update_Error" xml:space="preserve">
@@ -4411,5 +4411,107 @@ This action cannot be undone.</value>
   <data name="Profile_App_NotInCatalog" xml:space="preserve">
     <value>No longer in the catalogue</value>
     <comment>Profile entry whose application left the catalogue</comment>
+  </data>
+  <data name="Apps_Error_OperationRunning" xml:space="preserve">
+    <value>Another operation is running. Wait for it to finish, then try again.</value>
+  </data>
+  <data name="Dialog_StopOperation" xml:space="preserve">
+    <value>Stop the deployment</value>
+  </data>
+  <data name="Dialog_ContinueOperation" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="Settings_RestartSaveFailed" xml:space="preserve">
+    <value>The settings could not be saved, so WinForge was not restarted.</value>
+  </data>
+  <data name="ScheduledDeployment_InvalidTime" xml:space="preserve">
+    <value>Enter a time such as {0}.</value>
+  </data>
+  <data name="ScheduledDeployment_PastTime" xml:space="preserve">
+    <value>This date and time are in the past.</value>
+  </data>
+  <data name="ScheduledDeployment_Col_Notice" xml:space="preserve">
+    <value>Attention</value>
+  </data>
+  <data name="ScheduledDeployment_NeedsRecreation" xml:space="preserve">
+    <value>Old, unprotected schedule: delete it, then create it again.</value>
+  </data>
+  <data name="History_Operation_Install" xml:space="preserve">
+    <value>Installation</value>
+  </data>
+  <data name="History_Operation_Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="History_Operation_Uninstall" xml:space="preserve">
+    <value>Uninstallation</value>
+  </data>
+  <data name="Dashboard_History_Summary" xml:space="preserve">
+    <value>{0} of {1} applications succeeded</value>
+  </data>
+  <data name="Closing_Title" xml:space="preserve">
+    <value>Operation in progress</value>
+  </data>
+  <data name="Closing_Message" xml:space="preserve">
+    <value>{0} is running and will be interrupted. Close WinForge anyway?</value>
+  </data>
+  <data name="Closing_Operation_Install" xml:space="preserve">
+    <value>An installation</value>
+  </data>
+  <data name="Closing_Operation_Update" xml:space="preserve">
+    <value>An update</value>
+  </data>
+  <data name="Closing_Operation_Uninstall" xml:space="preserve">
+    <value>An uninstallation</value>
+  </data>
+  <data name="Settings_CorruptFile_Title" xml:space="preserve">
+    <value>Settings could not be read</value>
+  </data>
+  <data name="Settings_CorruptFile_Kept" xml:space="preserve">
+    <value>The settings file could not be read. It was kept as {0} and default settings are used.</value>
+  </data>
+  <data name="Apps_StatusFailed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="Apps_UpdateCheckFailed" xml:space="preserve">
+    <value>Update check failed. Known updates are kept.</value>
+  </data>
+  <data name="Summary_RetryFailed" xml:space="preserve">
+    <value>Retry failed</value>
+  </data>
+  <data name="Summary_RetryFailedTooltip" xml:space="preserve">
+    <value>Run the same operation again on the failed applications only</value>
+  </data>
+  <data name="Apps_SelectUpdates" xml:space="preserve">
+    <value>Select updates</value>
+  </data>
+  <data name="Apps_SelectUpdatesTooltip" xml:space="preserve">
+    <value>Select the shown applications that have an update</value>
+  </data>
+  <data name="Apps_UpdateSelectedTooltip" xml:space="preserve">
+    <value>Update the selected applications that have an update</value>
+  </data>
+  <data name="Apps_SelectionFile" xml:space="preserve">
+    <value>Selection file</value>
+  </data>
+  <data name="Apps_SelectionFileTooltip" xml:space="preserve">
+    <value>Export or import the selection</value>
+  </data>
+  <data name="Apps_ExportSelectionTooltip" xml:space="preserve">
+    <value>Save the selected applications to a file</value>
+  </data>
+  <data name="Apps_ImportSelectionTooltip" xml:space="preserve">
+    <value>Select the applications listed in a file</value>
+  </data>
+  <data name="Launch_DesktopShellRefused" xml:space="preserve">
+    <value>The application was not started: the Windows desktop belongs to another account than the one running WinForge, so it would have run as administrator. Start it from the Start menu.</value>
+  </data>
+  <data name="Settings_Reloaded" xml:space="preserve">
+    <value>The settings could not be read earlier. They have now been reloaded and nothing was saved: make your change again.</value>
+  </data>
+  <data name="Settings_RestartFailed" xml:space="preserve">
+    <value>WinForge could not restart: {0}</value>
+  </data>
+  <data name="Apps_NothingToUpdateInSelection" xml:space="preserve">
+    <value>Nothing to update in the selection.</value>
   </data>
 </root>

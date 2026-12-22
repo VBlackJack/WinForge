@@ -18,6 +18,7 @@ using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.Coordinators;
 
 namespace WinForge.GUI.ViewModels;
 
@@ -80,9 +81,7 @@ public partial class AppsViewModel
         if (app == null) return;
 
         // Only launch installed apps
-        if (app.Status != ApplicationStatus.Installed &&
-            app.Status != ApplicationStatus.AlreadyInstalled &&
-            app.Status != ApplicationStatus.UpdateAvailable)
+        if (!InstalledState.IsInstalled(app.Status))
         {
             return;
         }

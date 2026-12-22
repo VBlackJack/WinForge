@@ -204,15 +204,41 @@
                                            FontSize="{StaticResource FontSizeBody}"
                                            Margin="0,12,0,0"
                                            Visibility="{Binding BatchNotice, Converter={StaticResource NullableToVisibilityConverter}}"/>
+
+                                <!-- What failed and why -->
+                                <ScrollViewer MaxHeight="180" MaxWidth="420" Margin="0,12,0,0"
+                                              VerticalScrollBarVisibility="Auto"
+                                              Visibility="{Binding HasBatchFailures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <ItemsControl x:Name="SummaryFailures" ItemsSource="{Binding BatchFailures}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,8">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                               FontSize="{StaticResource FontSizeBody}"/>
+                                                    <TextBlock Text="{Binding Reason}" TextWrapping="Wrap"
+                                                               FontSize="{StaticResource FontSizeCaption}"
+                                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
                             </StackPanel>
 
                             <!-- Dialog Actions -->
-                            <ui:Button Grid.Row="2"
-                                       Content="{loc:Loc Summary_Close}"
-                                       Style="{StaticResource PrimaryButton}"
-                                       AutomationProperties.Name="{loc:Loc Summary_Close}"
-                                       Command="{Binding CloseSummaryDialogCommand}"
-                                       HorizontalAlignment="Right"/>
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <ui:Button Content="{loc:Loc Summary_RetryFailed}"
+                                           Style="{StaticResource SecondaryButton}"
+                                           Margin="{StaticResource InlineGapSmall}"
+                                           ToolTip="{loc:Loc Summary_RetryFailedTooltip}"
+                                           AutomationProperties.Name="{loc:Loc Summary_RetryFailed}"
+                                           Command="{Binding RetryFailedCommand}"
+                                           Visibility="{Binding HasBatchFailures, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <ui:Button Content="{loc:Loc Summary_Close}"
+                                           Style="{StaticResource PrimaryButton}"
+                                           AutomationProperties.Name="{loc:Loc Summary_Close}"
+                                           Command="{Binding CloseSummaryDialogCommand}"/>
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </Grid>
@@ -602,6 +628,36 @@
                     </ui:Button.Style>
                 </ui:Button>
 
+                <ui:Button Content="{loc:Loc Apps_SelectUpdates}"
+                           Command="{Binding SelectWithUpdatesCommand}"
+                           Style="{StaticResource CompactSecondaryButton}"
+                           Margin="0,0,4,0"
+                           ToolTip="{loc:Loc Apps_SelectUpdatesTooltip}"
+                           AutomationProperties.Name="{loc:Loc Apps_SelectUpdates}"/>
+                <ui:DropDownButton x:Name="SelectionFileButton"
+                                   Style="{StaticResource IconDropDownButton}"
+                                   Margin="{StaticResource InlineGapSmall}"
+                                   ToolTip="{loc:Loc Apps_SelectionFileTooltip}"
+                                   AutomationProperties.Name="{loc:Loc Apps_SelectionFile}">
+                    <ui:DropDownButton.Content>
+                        <ui:SymbolIcon Symbol="Save24"
+                                       FontSize="{StaticResource FontSizeSubtitle}"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                    </ui:DropDownButton.Content>
+                    <ui:DropDownButton.Flyout>
+                        <ContextMenu>
+                            <MenuItem Header="{loc:Loc Btn_ExportSelection}"
+                                      Command="{Binding ExportSelectionCommand}"
+                                      ToolTip="{loc:Loc Apps_ExportSelectionTooltip}"
+                                      AutomationProperties.Name="{loc:Loc Btn_ExportSelection}"/>
+                            <MenuItem Header="{loc:Loc Btn_ImportSelection}"
+                                      Command="{Binding ImportSelectionCommand}"
+                                      ToolTip="{loc:Loc Apps_ImportSelectionTooltip}"
+                                      AutomationProperties.Name="{loc:Loc Btn_ImportSelection}"/>
+                        </ContextMenu>
+                    </ui:DropDownButton.Flyout>
+                </ui:DropDownButton>
+
                 <!-- Help icon (after selection helpers, contextual) -->
                 <ui:SymbolIcon Grid.Column="6"
                                Symbol="QuestionCircle24"
@@ -617,6 +673,27 @@
                             Orientation="Horizontal"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center">
+                    <TextBlock x:Name="UpdateCheckNoticeText"
+                               Text="{Binding UpdateCheckNotice}"
+                               AutomationProperties.Name="{Binding UpdateCheckNotice}"
+                               AutomationProperties.LiveSetting="Polite"
+                               IsVisibleChanged="LiveRegion_IsVisibleChanged"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSizeCaption}"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               VerticalAlignment="Center"
+                               Margin="{StaticResource InlineGapSmall}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding UpdateCheckNotice}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
                     <!-- Active filter badges -->
                     <Border Style="{StaticResource HoverBadgeStyle}"
                             Background="{DynamicResource PrimaryHueMidBrush}"
@@ -1015,6 +1092,15 @@
                                 </MenuItem.Icon>
                             </MenuItem>
                             <Separator/>
+                            <MenuItem x:Name="MenuUpdateSelected"
+                                      Header="{loc:Loc Btn_UpdateSelected}"
+                                      Command="{Binding UpdateOutdatedInSelectionCommand}"
+                                      ToolTip="{loc:Loc Apps_UpdateSelectedTooltip}"
+                                      AutomationProperties.Name="{loc:Loc Btn_UpdateSelected}">
+                                <MenuItem.Icon>
+                                    <ui:SymbolIcon Symbol="ArrowSync24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
                             <MenuItem Header="{loc:Loc Menu_ToggleSelection}"
                                       Command="{Binding ToggleSelectionCommand}"
                                       CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -1203,12 +1289,29 @@
                                                        Height="18"
                                                        Foreground="{Binding Status, Converter={StaticResource StatusToColorConverter}}"
                                                        VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding StatusMessage}"
-                                                   FontSize="{StaticResource FontSizeCaption}"
-                                                   VerticalAlignment="Center"
-                                                   Margin="6,0,0,0"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   ToolTip="{Binding StatusMessage}"/>
+                                        <StackPanel VerticalAlignment="Center" Margin="6,0,0,0">
+                                            <TextBlock Text="{Binding StatusMessage}"
+                                                       FontSize="{StaticResource FontSizeCaption}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding StatusMessage}"/>
+                                            <TextBlock Text="{Binding ErrorMessage}"
+                                                       MaxWidth="240"
+                                                       FontSize="{StaticResource FontSizeCaption}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding ErrorMessage}"
+                                                       AutomationProperties.Name="{Binding ErrorMessage}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Status}" Value="Failed">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

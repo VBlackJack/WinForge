@@ -61,6 +61,9 @@ public partial class AppsViewModel
             case "update":
                 await UpdateSelectedAsync();
                 break;
+            case "updateSelection":
+                await UpdateOutdatedInSelectionAsync();
+                break;
             case "uninstall":
                 await UninstallSelectedAsync();
                 break;
@@ -68,7 +71,13 @@ public partial class AppsViewModel
                 await InitializeAsync();
                 break;
             default:
-                await InitializeAsync();
+                // Nothing to retry: only the message closes. A reload would wipe the
+                // selection, so it is left to the case where nothing was ever loaded.
+                if (_allApplications.Count == 0)
+                {
+                    await InitializeAsync();
+                }
+
                 break;
         }
     }

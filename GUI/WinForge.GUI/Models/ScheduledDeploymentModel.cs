@@ -91,9 +91,14 @@ public partial class ScheduledDeploymentModel : ObservableValidator
         ScheduledTriggerType.AtStartup => Resources.Resources.ScheduledDeployment_AtStartup,
         ScheduledTriggerType.AtLogon => Resources.Resources.ScheduledDeployment_AtLogon,
         ScheduledTriggerType.Daily => $"{Resources.Resources.ScheduledDeployment_Daily} {ScheduledTime:HH:mm}",
-        ScheduledTriggerType.Weekly => $"{Resources.Resources.ScheduledDeployment_Weekly} {ScheduledTime:HH:mm}",
+        ScheduledTriggerType.Weekly => $"{Resources.Resources.ScheduledDeployment_Weekly} {DayNames}{ScheduledTime:HH:mm}",
         _ => ScheduledTime.ToString("g")
     };
+
+    private string DayNames => DaysOfWeek.Length == 0
+        ? string.Empty
+        : string.Join(", ", DaysOfWeek.Select(
+            System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetDayName)) + " ";
 
     /// <summary>Gets the status display text.</summary>
     public string StatusDisplay => Status switch

@@ -16,6 +16,7 @@
 
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.Coordinators;
 
 namespace WinForge.GUI.ViewModels;
 
@@ -29,7 +30,7 @@ public partial class AppsViewModel
     {
         foreach (ApplicationModel app in FilteredApplications.Cast<ApplicationModel>())
         {
-            app.IsSelected = app.Status == ApplicationStatus.UpdateAvailable;
+            app.IsSelected = InstalledState.IsUpdatable(app);
         }
 
         UpdateSelectedCount();
@@ -69,8 +70,7 @@ public partial class AppsViewModel
     {
         foreach (ApplicationModel app in FilteredApplications.Cast<ApplicationModel>())
         {
-            app.IsSelected = app.Status != ApplicationStatus.Installed &&
-                             app.Status != ApplicationStatus.AlreadyInstalled;
+            app.IsSelected = !InstalledState.IsInstalled(app.Status);
         }
         UpdateSelectedCount();
     }

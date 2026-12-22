@@ -18,6 +18,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services;
 using WinForge.GUI.Services.Coordinators;
 
 namespace WinForge.GUI.ViewModels;
@@ -27,17 +28,21 @@ public partial class AppsViewModel
     /// <summary>
     /// Installs a single application.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRunOnOneApplication))]
     private async Task InstallAppAsync(ApplicationModel? app)
     {
-        if (app == null) return;
+        // A key press executes the command without asking CanExecute.
+        if (app == null || IsBusy) return;
 
         // Notify deployment state service for monitoring
-        _deploymentStateService.StartDeployment([app]);
-        _deploymentStateService.UpdateProgress(app.Name, 0, 1, Resources.Resources.Status_Installing);
+        using IDisposable? deployment = TryBeginDeployment([app], []);
+        if (deployment is null) return;
 
         try
         {
+            SingleOperation = RunningOperation.Install;
+            _deploymentStateService.UpdateProgress(app.Name, 0, 1, Resources.Resources.Status_Installing);
+
             AppInstallationResult result = await _installationCoordinator.InstallAsync(
                 [app],
                 new AppInstallationOptions(ForceUpdate: false));
@@ -58,7 +63,8 @@ public partial class AppsViewModel
         }
         finally
         {
-            _deploymentStateService.EndDeployment();
+            deployment.Dispose();
+            SingleOperation = RunningOperation.None;
             RefreshSelectionActionState();
         }
     }
@@ -68,8 +74,7 @@ public partial class AppsViewModel
     /// </summary>
     private bool CanInstallSelected =>
         _allApplications.Any(app => app.IsSelected && IsPrimarySelectionActionable(app)) &&
-        !IsInstalling &&
-        !IsUninstalling;
+        !IsBusy;
 
     /// <summary>
     /// Display text for the primary selected-app action.
@@ -111,27 +116,58 @@ public partial class AppsViewModel
         if (installApps.Count == 0 && updateApps.Count == 0) return;
 
         _lastOperationType = "install";
-        IsInstalling = true;
-        IsUpdating = updateApps.Count > 0;
-        IsPaused = false;
-        _pauseGate.Resume();
-        _batchCancellationTokenSource = new CancellationTokenSource();
-        AnnounceCancellationBetweenApplications(_batchCancellationTokenSource.Token);
+        await RunInstallBatchAsync(
+            selectedApps,
+            installApps,
+            updateApps,
+            alreadyCurrentCount,
+            forceUpdate: false,
+            CancellationToken.None);
+    }
 
-        ResetBatchProgress(selectedApps.Count);
-        SuccessCount = 0;
-        FailedCount = 0;
-        SkippedCount = 0;
-        EstimatedTimeRemaining = Resources.Resources.Progress_Calculating;
+    /// <summary>Runs the install and update parts of a batch on applications that need them.</summary>
+    private Task<bool> RunInstallSelectionAsync(List<ApplicationModel> apps, bool forceUpdate) =>
+        RunInstallBatchAsync(
+            apps,
+            apps.Where(IsInstallCandidate).ToList(),
+            apps.Where(IsUpdateCandidate).ToList(),
+            alreadyCurrentCount: 0,
+            forceUpdate,
+            CancellationToken.None);
 
-        // Start progress estimator
-        _progressEstimator.Start(selectedApps.Count);
-
-        // Notify deployment state service
-        _deploymentStateService.StartDeployment(selectedApps);
+    private async Task<bool> RunInstallBatchAsync(
+        List<ApplicationModel> selectedApps,
+        List<ApplicationModel> installApps,
+        List<ApplicationModel> updateApps,
+        int alreadyCurrentCount,
+        bool forceUpdate,
+        CancellationToken externalCancellation)
+    {
+        // An update that failed before is still an update, for the history too.
+        using IDisposable? deployment = TryBeginDeployment(selectedApps, updateApps);
+        if (deployment is null)
+        {
+            return false;
+        }
 
         try
         {
+            IsInstalling = true;
+            IsUpdating = updateApps.Count > 0;
+            IsPaused = false;
+            _pauseGate.Resume();
+            _batchCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(externalCancellation);
+            AnnounceCancellationBetweenApplications(_batchCancellationTokenSource.Token);
+
+            ResetBatchProgress(selectedApps.Count);
+            SuccessCount = 0;
+            FailedCount = 0;
+            SkippedCount = 0;
+            EstimatedTimeRemaining = Resources.Resources.Progress_Calculating;
+
+            // Start progress estimator
+            _progressEstimator.Start(selectedApps.Count);
+
             int completedOffset = 0;
             if (alreadyCurrentCount > 0)
             {
@@ -144,7 +180,7 @@ public partial class AppsViewModel
             {
                 installResult = await _installationCoordinator.InstallAsync(
                     installApps,
-                    new AppInstallationOptions(ForceUpdate: false),
+                    new AppInstallationOptions(forceUpdate),
                     CreateOffsetProgress(completedOffset, selectedApps.Count),
                     _batchCancellationTokenSource.Token);
                 completedOffset += installApps.Count;
@@ -190,6 +226,7 @@ public partial class AppsViewModel
                 LastDeploymentResult = DeploymentResult.Failed;
             }
 
+            SetBatchFailures(selectedApps, failed => RunInstallSelectionAsync(failed, forceUpdate));
             IsSummaryDialogOpen = true;
             ShowBatchNotice(
                 installResult.RestartRequiredCount + updateResult.RestartRequiredCount,
@@ -205,10 +242,12 @@ public partial class AppsViewModel
             _batchCancellationTokenSource = null;
 
             // Notify deployment state service
-            _deploymentStateService.EndDeployment();
+            deployment.Dispose();
             RefreshSelectionActionState();
             ApplyFilter();
         }
+
+        return true;
     }
 
     /// <summary>
@@ -257,6 +296,8 @@ public partial class AppsViewModel
         if (!value)
         {
             BatchNotice = string.Empty;
+            BatchFailures = [];
+            _retryFailedBatch = null;
         }
     }
 
@@ -288,7 +329,7 @@ public partial class AppsViewModel
 
     private static bool IsInstallCandidate(ApplicationModel app)
     {
-        return app.Status is ApplicationStatus.Pending or
+        return !InstalledState.IsUpdatable(app) && app.Status is ApplicationStatus.Pending or
             ApplicationStatus.Failed or
             ApplicationStatus.Skipped or
             ApplicationStatus.Uninstalled;
@@ -296,7 +337,7 @@ public partial class AppsViewModel
 
     private static bool IsUpdateCandidate(ApplicationModel app)
     {
-        return app.Status == ApplicationStatus.UpdateAvailable;
+        return InstalledState.IsUpdatable(app);
     }
 
     private static bool IsAlreadyCurrentCandidate(ApplicationModel app)

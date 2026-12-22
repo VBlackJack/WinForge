@@ -362,17 +362,7 @@ public partial class DashboardViewModel : ViewModelBase
             AppCount = apps.Count;
 
             // Load recent deployments
-            try
-            {
-                List<DeploymentHistoryEntry> history = await _historyService.GetRecentHistoryAsync(MaxRecentHistory);
-                RecentDeployments = new ObservableCollection<DeploymentHistoryEntry>(history);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError("Deployment history could not be read; the original file was preserved", ex);
-                ErrorMessage = ex.Message;
-            }
-            OnPropertyChanged(nameof(HasRecentDeployments));
+            await RefreshHistoryAsync();
 
             // Phase 2: Check prerequisites
             CheckingPhaseText = Resources.Resources.Dashboard_Phase_CheckingPrereqs;
@@ -504,6 +494,25 @@ public partial class DashboardViewModel : ViewModelBase
         WingetVersion = Resources.Resources.Common_Unknown;
         ChocolateyInstalled = false;
         ChocolateyVersion = Resources.Resources.Common_Unknown;
+    }
+
+    /// <summary>
+    /// Reads the recent deployments again. Called each time the dashboard is shown.
+    /// </summary>
+    public async Task RefreshHistoryAsync()
+    {
+        try
+        {
+            List<DeploymentHistoryEntry> history = await _historyService.GetRecentHistoryAsync(MaxRecentHistory);
+            RecentDeployments = new ObservableCollection<DeploymentHistoryEntry>(history);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("Deployment history could not be read; the original file was preserved", ex);
+            ErrorMessage = ex.Message;
+        }
+
+        OnPropertyChanged(nameof(HasRecentDeployments));
     }
 
     /// <summary>

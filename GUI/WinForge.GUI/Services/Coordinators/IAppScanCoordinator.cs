@@ -34,4 +34,10 @@ public interface IAppScanCoordinator
         IReadOnlyCollection<ApplicationModel> applications,
         IProgress<AppOperationProgress>? progress = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the update check of the last scan gave no answer.</summary>
+    bool LastUpdateCheckFailed => false;
+
+    /// <summary>The applications the last scan had no update answer for; null means all of them.</summary>
+    IReadOnlyCollection<string>? LastUncheckedIds => null;
 }

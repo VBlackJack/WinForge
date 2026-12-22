@@ -171,7 +171,7 @@
                 Margin="{StaticResource BlockGap}"
                 CornerRadius="{StaticResource RadiusMedium}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                Visibility="{Binding IsDeploying, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                Visibility="{Binding ShowEmptyState, Converter={StaticResource BooleanToVisibilityConverter}}">
             <StackPanel HorizontalAlignment="Center">
                 <ui:SymbolIcon Symbol="DesktopPulse24"
                                Width="64" Height="64"
@@ -264,7 +264,7 @@
                                 <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding DeploymentResult}" Value="Partial">
-                                        <Setter Property="Text" Value="{loc:Loc Deployment_Result_Partial}"/>
+                                        <Setter Property="Text" Value="{Binding PartialResultText}"/>
                                         <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding DeploymentResult}" Value="Failed">

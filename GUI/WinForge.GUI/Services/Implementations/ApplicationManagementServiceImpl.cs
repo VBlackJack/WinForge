@@ -851,14 +851,16 @@ try {{
                 string installedVersion = await GetInstalledVersionAsync(wingetId);
                 string availableVersion = await GetRepositoryVersionAsync(wingetId);
 
+                // winget show answers for any known package: nothing back means it failed
+                // or timed out, which proves nothing about updates.
+                if (string.IsNullOrEmpty(availableVersion))
+                {
+                    return UpdateCheckResult.Failed(GetLogResource(nameof(Resources.Resources.AppManagement_CannotDetermineVersion)));
+                }
+
                 if (string.IsNullOrEmpty(installedVersion))
                 {
                     return UpdateCheckResult.UpToDate();
-                }
-
-                if (string.IsNullOrEmpty(availableVersion))
-                {
-                    return UpdateCheckResult.UpToDate(installedVersion);
                 }
 
                 int comparison = VersionServiceImpl.CompareVersions(installedVersion, availableVersion);
@@ -1354,7 +1356,7 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     /// <summary>
     /// Gets the installed version of a package using winget list.
     /// </summary>
-    private Task<string> GetInstalledVersionAsync(string wingetId)
+    private protected virtual Task<string> GetInstalledVersionAsync(string wingetId)
         => _commandRunner.QueryWingetVersionAsync(
             wingetId,
             $"list --id \"{wingetId}\" --exact --disable-interactivity",
@@ -1364,7 +1366,7 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     /// <summary>
     /// Gets the available version from repository using winget show.
     /// </summary>
-    private Task<string> GetRepositoryVersionAsync(string wingetId)
+    private protected virtual Task<string> GetRepositoryVersionAsync(string wingetId)
         => _commandRunner.QueryWingetVersionAsync(
             wingetId,
             $"show --id \"{wingetId}\" --exact --disable-interactivity",

@@ -37,7 +37,7 @@ namespace WinForge.GUI.Services;
 ///
 /// Uses aggressive caching with configurable TTL.
 /// </summary>
-public class HybridDetectionService : IApplicationDetectionService, IDisposable
+public class HybridDetectionService : IApplicationDetectionService, IUpdateCheckStatus, IDisposable
 {
     private static readonly TimeSpan WingetCliQueryTimeout = TimeSpan.FromMinutes(5);
 
@@ -394,6 +394,9 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
     }
 
     /// <inheritdoc/>
+    public bool LastUpdateCheckFailed { get; private set; }
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<UpdateInfo>> GetAvailableUpdatesAsync()
     {
         // Check update cache
@@ -401,6 +404,7 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
         {
             if (_updateCache != null && DateTime.UtcNow - _updateCacheTime < _updateCacheTtl)
             {
+                LastUpdateCheckFailed = false;
                 return _updateCache;
             }
         }
@@ -417,6 +421,8 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
                 answer = cli;
             }
         }
+
+        LastUpdateCheckFailed = !answer.Succeeded;
 
         // A failed check is not "no update": leave the cache empty so the next call retries.
         if (!answer.Succeeded)

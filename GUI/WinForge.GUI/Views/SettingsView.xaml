@@ -568,11 +568,19 @@
                                                 SelectedDate="{Binding NewScheduledTime}"
                                                 AutomationProperties.Name="{loc:Loc ScheduledDeployment_Date}"
                                                 Margin="0,0,8,0"/>
-                                    <ui:TextBox Grid.Column="2"
-                                                PlaceholderText="{loc:Loc Settings_TimePlaceholder}"
+                                    <StackPanel Grid.Column="2">
+                                    <ui:TextBox PlaceholderText="{loc:Loc Settings_TimePlaceholder}"
                                                 AutomationProperties.Name="{loc:Loc ScheduledDeployment_Time}"
                                                 AutomationProperties.HelpText="{loc:Loc Settings_TimePlaceholder}"
-                                                Text="{Binding NewScheduledTimeText, UpdateSourceTrigger=PropertyChanged}"/>
+                                                Text="{Binding NewScheduledTimeText, UpdateSourceTrigger=PropertyChanged}"
+                                                LostKeyboardFocus="ScheduledTime_LostKeyboardFocus"/>
+                                        <TextBlock Text="{Binding ScheduledTimeError}"
+                                                   FontSize="{StaticResource FontSizeCaption}"
+                                                   Foreground="{DynamicResource ErrorTextBrush}"
+                                                   TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Polite"
+                                                   Visibility="{Binding ScheduledTimeError, Converter={StaticResource NullableToVisibilityConverter}}"/>
+                                    </StackPanel>
                                 </Grid>
 
                                 <!-- Create Button -->
@@ -649,6 +657,16 @@
                                         <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_LastRun}"
                                                             Binding="{Binding LastRunResult}"
                                                             Width="Auto"/>
+                                        <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_Notice}"
+                                                            Binding="{Binding RecreationNotice}"
+                                                            Width="2*">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
                                     </DataGrid.Columns>
                                 </DataGrid>
 

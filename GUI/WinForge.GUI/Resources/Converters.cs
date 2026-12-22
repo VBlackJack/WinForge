@@ -379,6 +379,7 @@ public class StatusFilterToStringConverter : IValueConverter
             StatusFilterOption.Selected => Resources.Apps_StatusSelected,
             StatusFilterOption.Favorites => Resources.Apps_StatusFavorites,
             StatusFilterOption.HasUpdates => Resources.Apps_StatusHasUpdates,
+            StatusFilterOption.Failed => Resources.Apps_StatusFailed,
             _ => value?.ToString() ?? string.Empty
         };
     }

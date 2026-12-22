@@ -69,6 +69,38 @@ $patterns = @(
     @{ Stem = 'decouvert'; Pattern = '\b[Dd]ecouvert(?:e|es|s)?\b'; Expected = 'accented form' }
     @{ Stem = 'ignore'; Pattern = '\b[Ii]gnore(?:e|es|s)?\b'; Expected = 'accented form' }
     @{ Stem = 'donnee'; Pattern = '\b[Dd]onnee(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'Repertoire'; Pattern = '\b[Rr]epertoire(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'hote'; Pattern = '\b[Hh]ote(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'deployer'; Pattern = '\b[Dd]eployer\b'; Expected = 'accented form' }
+    @{ Stem = 'Priorite'; Pattern = '\b[Pp]riorite(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'effectuee'; Pattern = '\b[Ee]ffectuee(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'theme'; Pattern = '\b[Tt]heme(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'A propos'; Pattern = '\bA (?:propos|la connexion)\b'; Expected = 'accented form' }
+    @{ Stem = 'a deployer'; Pattern = '\ba d[\u00e9e]ployer\b'; Expected = 'accented form' }
+    @{ Stem = 'Reinitialiser'; Pattern = '\b[Rr]einitialis\w*'; Expected = 'accented form' }
+    @{ Stem = 'execution'; Pattern = '\b[Ee]xecut(?:ion|er|able|ables)\b'; Expected = 'accented form' }
+    @{ Stem = 'details'; Pattern = '\b[Dd]etails\b'; Expected = 'accented form' }
+    @{ Stem = 'General'; Pattern = '\bGeneral\b'; Expected = 'accented form' }
+    @{ Stem = 'estime'; Pattern = '\brestant estime\b'; Expected = 'accented form' }
+    @{ Stem = 'autorises'; Pattern = '\bcaract\w+res autorises\b'; Expected = 'accented form' }
+    @{ Stem = 'Previsualiser'; Pattern = '\b[Pp]revisualis\w*'; Expected = 'accented form' }
+    @{ Stem = 'supprime'; Pattern = '\bplanifi\S+ supprime\b'; Expected = 'accented form' }
+    @{ Stem = 'defaut'; Pattern = '\b[Dd]efaut\b'; Expected = 'accented form' }
+    @{ Stem = 'cle'; Pattern = '\b[Cc]le(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'Decouvrir'; Pattern = '\b[Dd]ecouvrir\b'; Expected = 'accented form' }
+    @{ Stem = 'Desactiver'; Pattern = '\b[Dd]esactiv\w*'; Expected = 'accented form' }
+    @{ Stem = 'alphanumerique'; Pattern = '\b[Aa]lphanumerique(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'controle'; Pattern = '\b[Cc]ontrole(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'fonctionnalite'; Pattern = '\b[Ff]onctionnalite(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'detecte'; Pattern = '\b[Dd]etecte(?:e|es|s)?(?![\w\u00e9])'; Expected = 'accented form' }
+    @{ Stem = 'decorative'; Pattern = '\b[Dd]ecorative(?:s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'reduites'; Pattern = '\b[Rr]eduit(?:e|es|s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'eleve'; Pattern = '\b[Ee]leve(?:e|es|s)?\b'; Expected = 'accented form' }
+    @{ Stem = 'Ecraser'; Pattern = '\b[Ee]craser\b'; Expected = 'accented form' }
+    @{ Stem = 'apres'; Pattern = '\b[Aa]pres\b'; Expected = 'accented form' }
+    @{ Stem = 'ameliorer'; Pattern = '\b[Aa]melior\w*'; Expected = 'accented form' }
+    @{ Stem = 'lisibilite'; Pattern = '\b[Ll]isibilite\b'; Expected = 'accented form' }
+    @{ Stem = 'Copie !'; Pattern = '^Copie (?:!|dans)'; Expected = 'accented form' }
 )
 
 $failures = [System.Collections.Generic.List[object]]::new()

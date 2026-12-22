@@ -40,7 +40,7 @@ public partial class AppsViewModel
 
         if (_allApplications.Count == 0)
         {
-            await InitializeAsync().ConfigureAwait(false);
+            await InitializeAsync();
         }
 
         IReadOnlyList<string> remainingIds = checkpoint.GetRemainingAppIds();
@@ -79,28 +79,31 @@ public partial class AppsViewModel
             return;
         }
 
+        if (IsBusy || IsScanning || IsScanningUpdates)
+        {
+            throw new InvalidOperationException(Resources.Resources.Apps_Error_OperationRunning);
+        }
+
+        // Same cancellation, pause and end-of-batch path as a batch started on the page.
+        bool started = true;
         switch (checkpoint.OperationKind)
         {
             case BatchOperationKind.Install:
-                AppInstallationResult installResult = await _installationCoordinator.InstallAsync(
+                started = await RunInstallBatchAsync(
                     apps,
-                    new AppInstallationOptions(ForceUpdate: checkpoint.Options.ForceUpdate),
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-                InstalledCount += installResult.InstalledCount;
-                ShowBatchNotice(installResult.RestartRequiredCount, installResult.UpdateUnavailableCount);
+                    apps,
+                    [],
+                    alreadyCurrentCount: 0,
+                    checkpoint.Options.ForceUpdate,
+                    cancellationToken);
                 break;
 
             case BatchOperationKind.Update:
-                AppUpdateResult updateResult = await _updateCoordinator.UpdateAsync(
-                    apps,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-                ShowBatchNotice(updateResult.RestartRequiredCount, updateResult.UpdateUnavailableCount);
+                started = await RunUpdateBatchAsync(apps, cancellationToken);
                 break;
 
             case BatchOperationKind.Uninstall:
-                await _uninstallCoordinator.UninstallAsync(
-                    apps,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                await RunUninstallBatchAsync(apps, cancellationToken);
                 break;
 
             default:
@@ -108,6 +111,12 @@ public partial class AppsViewModel
                     nameof(checkpoint),
                     checkpoint.OperationKind,
                     "Unknown BatchOperationKind on resume.");
+        }
+
+        // The caller keeps the checkpoint only when the resume does not return normally.
+        if (!started)
+        {
+            throw new InvalidOperationException(Resources.Resources.Apps_Error_OperationRunning);
         }
     }
 }

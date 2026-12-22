@@ -261,29 +261,7 @@ public partial class AppsViewModel
             return [];
         }
 
-        string jsonContent = await File.ReadAllTextAsync(profilePath);
-        using JsonDocument document = JsonDocument.Parse(jsonContent);
-        JsonElement root = document.RootElement;
-
-        List<string> appIds = new List<string>();
-
-        if (root.TryGetProperty("Applications", out JsonElement appsElement) &&
-            appsElement.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement appElement in appsElement.EnumerateArray())
-            {
-                if (appElement.ValueKind == JsonValueKind.String)
-                {
-                    string? appId = appElement.GetString();
-                    if (!string.IsNullOrEmpty(appId))
-                    {
-                        appIds.Add(appId);
-                    }
-                }
-            }
-        }
-
-        return appIds;
+        return ReadDirectAppIds(await File.ReadAllTextAsync(profilePath));
     }
 
     /// <summary>
@@ -344,23 +322,8 @@ public partial class AppsViewModel
         }
 
         // Then add this profile's applications
-        List<string> rawAppIds = new List<string>();
-        if (root.TryGetProperty("Applications", out JsonElement appsElement) &&
-            appsElement.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement appElement in appsElement.EnumerateArray())
-            {
-                if (appElement.ValueKind == JsonValueKind.String)
-                {
-                    string? appId = appElement.GetString();
-                    if (!string.IsNullOrEmpty(appId))
-                    {
-                        rawAppIds.Add(appId);
-                        allAppIds.Add(appId);
-                    }
-                }
-            }
-        }
+        List<string> rawAppIds = ReadDirectAppIds(jsonContent);
+        allAppIds.UnionWith(rawAppIds);
 
         _rawProfileAppIdsCache[profileName] = rawAppIds;
         profileChain.Add(profileName);
@@ -608,8 +571,9 @@ public partial class AppsViewModel
 
             int inheritedAppsStillSelected = inheritedAppIds.Count(appId => !selectedAppIds.Contains(appId));
 
-            await WriteProfileEditSnapshotAsync(profile, KeepUncataloguedAppIds(profile, directAppIds));
-            await RefreshProfileCachesAfterUpdateAsync(profile.Name);
+            await WriteProfileEditSnapshotAsync(
+                profile, MergeProfileEntries(profile.SourceJson, directAppIds, selectedAppIds));
+            await ReloadProfileCachesAsync(profile.Name);
 
             ApplyResolvedProfileToSelection(profile.Name);
             _lastAppliedProfile = profile.Name;
@@ -619,13 +583,13 @@ public partial class AppsViewModel
             string message = inheritedAppsStillSelected > 0
                 ? FormatLocalized(
                     "Profile_Update_InheritedWarning",
-                    "Profile '{0}' updated with {1} direct application(s). {2} inherited application(s) remain selected because they come from parent profiles.",
+                    "Profile '{0}' updated with {1} direct application(s). {2} inherited application(s) remain selected because they come from parent profiles. The previous version was kept as a .bak file.",
                     profile.Name,
                     directAppIds.Count,
                     inheritedAppsStillSelected)
                 : FormatLocalized(
                     "Profile_Update_Success",
-                    "Profile '{0}' updated with {1} application(s).",
+                    "Profile '{0}' updated with {1} application(s). The previous version was kept as a .bak file.",
                     profile.Name,
                     selectedAppIds.Count);
 
@@ -717,8 +681,9 @@ public partial class AppsViewModel
                 List<string> directIds = selectedApps.Select(app => app.AppId)
                     .Where(id => !inheritedIds.Contains(id))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                await WriteProfileEditSnapshotAsync(existing, KeepUncataloguedAppIds(existing, directIds));
-                await RefreshProfileCachesAfterUpdateAsync(existing.Name);
+                await WriteProfileEditSnapshotAsync(existing, MergeProfileEntries(
+                    existing.SourceJson, directIds, selectedApps.Select(app => app.AppId).ToList()));
+                await ReloadProfileCachesAsync(existing.Name);
                 ApplyResolvedProfileToSelection(existing.Name);
                 _lastAppliedProfile = existing.Name;
                 StoreLastAppliedProfileSelectionSnapshot();
@@ -877,30 +842,62 @@ public partial class AppsViewModel
         return inheritedAppIds;
     }
 
-    private async Task WriteProfileEditSnapshotAsync(ProfileEditSnapshot profile, IReadOnlyList<string> directAppIds)
+    private async Task WriteProfileEditSnapshotAsync(ProfileEditSnapshot profile, IReadOnlyList<object> entries)
     {
         string profilesDir = GetProfilesWriteDirectory();
         string profilePath = Path.Combine(
             profilesDir,
             $"{profile.Name}{WinForgePathNames.JsonFileExtension}");
 
-        await Task.Run(() => ProfileJsonWriter.Write(profilePath, new Dictionary<string, object> { ["Applications"] = directAppIds.ToArray() }, profile.SourceJson));
+        await Task.Run(() =>
+        {
+            ProfileJsonWriter.KeepPreviousVersion(profilePath, profile.SourceJson);
+            ProfileJsonWriter.Write(profilePath, new Dictionary<string, object> { ["Applications"] = entries }, profile.SourceJson);
+        });
     }
 
     /// <summary>
-    /// Appends the saved ids that left the catalogue: they have no card to select, so a
-    /// save of the selection alone would drop them from the user's file.
+    /// The saved entries in their order, without those whose application was deselected,
+    /// followed by the new ids. An object carries settings, so it stays while its
+    /// application is selected, inherited or not. What has no card to deselect (an id
+    /// that left the catalogue, an entry without an AppId) always stays.
     /// </summary>
-    private string[] KeepUncataloguedAppIds(ProfileEditSnapshot profile, IReadOnlyList<string> selectedAppIds)
+    private object[] MergeProfileEntries(
+        string profileJson,
+        IReadOnlyList<string> directAppIds,
+        IReadOnlyCollection<string> selectedAppIds)
     {
         HashSet<string> catalogueIds = _allApplications
             .Select(app => app.AppId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> direct = directAppIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> selected = selectedAppIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return selectedAppIds
-            .Concat(ReadDirectAppIds(profile.SourceJson).Where(id => !catalogueIds.Contains(id)))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        List<object> entries = [];
+        HashSet<string> written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using JsonDocument document = JsonDocument.Parse(profileJson);
+        if (document.RootElement.TryGetProperty("Applications", out JsonElement appsElement) &&
+            appsElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement entry in appsElement.EnumerateArray())
+            {
+                bool isObject = entry.ValueKind == JsonValueKind.Object;
+                string? appId = entry.ValueKind == JsonValueKind.String
+                    ? entry.GetString()
+                    : isObject ? JsonHelper.GetJsonString(entry, "AppId") : null;
+
+                bool keep = string.IsNullOrEmpty(appId) ||
+                    !catalogueIds.Contains(appId) ||
+                    (isObject ? selected.Contains(appId) : direct.Contains(appId));
+                if (keep && (string.IsNullOrEmpty(appId) || written.Add(appId)))
+                {
+                    entries.Add(entry.Clone());
+                }
+            }
+        }
+
+        entries.AddRange(directAppIds.Where(written.Add));
+        return entries.ToArray();
     }
 
     private static List<string> ReadDirectAppIds(string profileJson)
@@ -927,15 +924,11 @@ public partial class AppsViewModel
         return appIds;
     }
 
-    private async Task RefreshProfileCachesAfterUpdateAsync(string profileName)
-    {
-        IReadOnlyList<string> profileDirectories = GetProfileReadDirectories();
-        List<string> rawAppIds = await ReadProfileAppIdsFromJsonAsync(profileDirectories, profileName);
-        HashSet<string> resolvedAppIds = await ResolveProfileInheritanceAsync(profileDirectories, profileName);
-
-        _rawProfileAppIdsCache[profileName] = rawAppIds;
-        _resolvedProfileAppIdsCache[profileName] = resolvedAppIds;
-    }
+    /// <summary>
+    /// Reloads every profile: a profile that inherits the saved one changes with it.
+    /// </summary>
+    private Task ReloadProfileCachesAsync(string profileName) =>
+        PreloadProfilesCacheAsync(AvailableProfiles.Append(profileName).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
 
     private void ApplyResolvedProfileToSelection(string profileName)
     {

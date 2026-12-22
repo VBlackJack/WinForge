@@ -21,6 +21,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
+using WinForge.GUI.Services.Resume;
 
 namespace WinForge.GUI.ViewModels;
 
@@ -169,6 +170,17 @@ public partial class DeploymentViewModel : ViewModelBase, IDisposable
     private int _skippedCount;
 
     /// <summary>
+    /// Banner text of a partially successful deployment.
+    /// </summary>
+    public string PartialResultText => string.Format(
+        CultureInfo.CurrentCulture, Resources.Resources.Deployment_Result_Partial, FailureCount);
+
+    /// <summary>
+    /// The "no deployment" panel must not sit under the result of the one that just ended.
+    /// </summary>
+    public bool ShowEmptyState => !IsDeploying && !IsDeploymentComplete;
+
+    /// <summary>
     /// Whether deployment can be paused.
     /// </summary>
     public bool CanPauseDeployment => IsDeploying && !IsPaused;
@@ -257,6 +269,8 @@ public partial class DeploymentViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(DeploymentApplications));
         OnPropertyChanged(nameof(CanPauseDeployment));
         OnPropertyChanged(nameof(CanResumeDeployment));
+        OnPropertyChanged(nameof(PartialResultText));
+        OnPropertyChanged(nameof(ShowEmptyState));
     }
 
     /// <summary>
@@ -264,35 +278,24 @@ public partial class DeploymentViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void CalculateDeploymentResult()
     {
-        List<ApplicationModel> apps = DeploymentApplications.ToList();
-        SuccessCount = apps.Count(a => a.Status == Models.ApplicationStatus.Installed);
-        FailureCount = apps.Count(a => a.Status == Models.ApplicationStatus.Failed);
-        SkippedCount = apps.Count(a => a.Status == Models.ApplicationStatus.Skipped ||
-                                       a.Status == Models.ApplicationStatus.AlreadyInstalled);
+        BatchSummary summary = BatchSummary.FromApplications(
+            BatchOperationKind.Install,
+            DeploymentApplications.ToList(),
+            _deploymentStateService.IsCancelled,
+            TimeSpan.Zero,
+            _deploymentStateService.InstalledBefore);
+        SuccessCount = summary.Succeeded;
+        FailureCount = summary.Failed;
+        SkippedCount = summary.Skipped;
 
         IsDeploymentComplete = true;
-
-        // Determine result type
-        if (_deploymentStateService.IsCancelled)
+        DeploymentResult = summary.Result switch
         {
-            DeploymentResult = DeploymentResultType.Cancelled;
-        }
-        else if (FailureCount == 0 && SuccessCount > 0)
-        {
-            DeploymentResult = DeploymentResultType.Success;
-        }
-        else if (SuccessCount > 0 && FailureCount > 0)
-        {
-            DeploymentResult = DeploymentResultType.Partial;
-        }
-        else if (FailureCount > 0)
-        {
-            DeploymentResult = DeploymentResultType.Failed;
-        }
-        else
-        {
-            DeploymentResult = DeploymentResultType.Success; // All skipped = success
-        }
+            Models.DeploymentResult.Cancelled => DeploymentResultType.Cancelled,
+            Models.DeploymentResult.PartialSuccess => DeploymentResultType.Partial,
+            Models.DeploymentResult.Failed => DeploymentResultType.Failed,
+            _ => DeploymentResultType.Success
+        };
     }
 
     /// <summary>
@@ -326,8 +329,8 @@ public partial class DeploymentViewModel : ViewModelBase, IDisposable
                 GetLocalizedString("Deployment_Cancel_Message", "Cancel the current deployment? {0} of {1} items have completed."),
                 CompletedCount,
                 TotalToInstall),
-            Resources.Resources.Btn_Cancel,
-            Resources.Resources.Common_Cancel);
+            Resources.Resources.Dialog_StopOperation,
+            Resources.Resources.Dialog_ContinueOperation);
 
         if (confirmed)
         {
