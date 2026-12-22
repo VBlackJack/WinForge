@@ -193,6 +193,17 @@
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                FontWeight="Bold"/>
                                 </Grid>
+
+                                <!-- Restart needed, applications that could not be updated -->
+                                <TextBlock x:Name="SummaryBatchNotice"
+                                           Text="{Binding BatchNotice}"
+                                           AutomationProperties.Name="{Binding BatchNotice}"
+                                           AutomationProperties.LiveSetting="Polite"
+                                           IsVisibleChanged="LiveRegion_IsVisibleChanged"
+                                           TextWrapping="Wrap"
+                                           FontSize="{StaticResource FontSizeBody}"
+                                           Margin="0,12,0,0"
+                                           Visibility="{Binding BatchNotice, Converter={StaticResource NullableToVisibilityConverter}}"/>
                             </StackPanel>
 
                             <!-- Dialog Actions -->

@@ -87,12 +87,14 @@ public partial class AppsViewModel
                     new AppInstallationOptions(ForceUpdate: checkpoint.Options.ForceUpdate),
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 InstalledCount += installResult.InstalledCount;
+                ShowBatchNotice(installResult.RestartRequiredCount, installResult.UpdateUnavailableCount);
                 break;
 
             case BatchOperationKind.Update:
-                await _updateCoordinator.UpdateAsync(
+                AppUpdateResult updateResult = await _updateCoordinator.UpdateAsync(
                     apps,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
+                ShowBatchNotice(updateResult.RestartRequiredCount, updateResult.UpdateUnavailableCount);
                 break;
 
             case BatchOperationKind.Uninstall:

@@ -11,6 +11,11 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP. Un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts.
 - Les déploiements en ligne de commande et planifiés fonctionnent de nouveau : le script de déploiement s'arrêtait à son premier message. Une planification créée avec une ancienne version peut donc commencer à installer des applications après la mise à jour.
 - La réparation des sources ne désactive plus la vérification des empreintes des installateurs.
+- Les résultats d'installation disent la vérité : un installateur arrêté à sa limite de temps est signalé comme tel et aucun second installateur ne démarre par-dessus, une réinstallation forcée réinstalle vraiment, et une mise à jour qu'aucune source ne propose n'est plus comptée comme un échec.
+- Quand Windows Installer est occupé, WinForge attend puis le signale, pour les mises à jour comme pour les installations.
+- L'avis de redémarrage reste dans le résumé jusqu'à sa fermeture, et un lot annulé garde son résumé.
+- Un prérequis en échec n'arrête plus les suivants, et ceux qui ont échoué sont nommés.
+- Une application déjà présente n'est plus supprimée quand un déploiement est annulé.
 
 ### Modifié
 

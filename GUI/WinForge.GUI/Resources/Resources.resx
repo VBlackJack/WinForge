@@ -4307,4 +4307,106 @@ This action cannot be undone.</value>
 <data name="Preflight_NotMeasured" xml:space="preserve"><value>Not measured</value></data>
 <data name="Preflight_Report" xml:space="preserve"><value>Deployment report. Read-only, scrollable and selectable.</value></data>
 <data name="Preflight_Unavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="UpdateResult_Updated" xml:space="preserve">
+    <value>Successfully updated {0}</value>
+  </data>
+  <data name="UpdateResult_AlreadyUpToDate" xml:space="preserve">
+    <value>{0} is already up to date</value>
+  </data>
+  <data name="UpdateResult_Unavailable" xml:space="preserve">
+    <value>{0} is installed, but WinForge cannot update it.</value>
+  </data>
+  <data name="UpdateResult_Failed" xml:space="preserve">
+    <value>{0} could not update this application: {1}</value>
+  </data>
+  <data name="UpdateResult_VerificationFailed" xml:space="preserve">
+    <value>Chocolatey update completed but post-update verification failed</value>
+  </data>
+  <data name="UpdateResult_PreferredSourceUnavailable" xml:space="preserve">
+    <value>Preferred update source {0} is not available for this application</value>
+  </data>
+  <data name="UpdateResult_NoSources" xml:space="preserve">
+    <value>No update sources available for this application</value>
+  </data>
+  <data name="UpdateFailure_TimedOut" xml:space="preserve">
+    <value>the command timed out.</value>
+  </data>
+  <data name="UpdateFailure_InstallerBusy" xml:space="preserve">
+    <value>another installation is in progress. Try again when it finishes.</value>
+  </data>
+  <data name="UpdateFailure_RestartFirst" xml:space="preserve">
+    <value>Windows must restart before this application can be updated.</value>
+  </data>
+  <data name="UpdateFailure_Download" xml:space="preserve">
+    <value>the download failed.</value>
+  </data>
+  <data name="UpdateFailure_Network" xml:space="preserve">
+    <value>no network connection.</value>
+  </data>
+  <data name="UpdateFailure_Hash" xml:space="preserve">
+    <value>the installer failed its integrity check (hash mismatch).</value>
+  </data>
+  <data name="UpdateFailure_InUse" xml:space="preserve">
+    <value>the application or one of its files is in use. Close it and try again.</value>
+  </data>
+  <data name="UpdateFailure_NoInstaller" xml:space="preserve">
+    <value>no installer applies to this computer.</value>
+  </data>
+  <data name="UpdateFailure_ExitCode" xml:space="preserve">
+    <value>the command ended with exit code {0}.</value>
+  </data>
+  <data name="InstallResult_InvalidResponse" xml:space="preserve">
+    <value>Invalid response format</value>
+  </data>
+  <data name="InstallResult_StatusUnknown" xml:space="preserve">
+    <value>Installation completed but status unknown</value>
+  </data>
+  <data name="InstallResult_NotInCatalog" xml:space="preserve">
+    <value>Application not found in database</value>
+  </data>
+  <data name="InstallResult_TimedOut" xml:space="preserve">
+    <value>Installation of {0} timed out after {1} minutes</value>
+  </data>
+  <data name="UninstallResult_Succeeded" xml:space="preserve">
+    <value>Successfully uninstalled {0}</value>
+  </data>
+  <data name="UninstallResult_NoSources" xml:space="preserve">
+    <value>No uninstall sources available for this application</value>
+  </data>
+  <data name="UninstallResult_AllMethodsFailed" xml:space="preserve">
+    <value>All uninstallation methods failed</value>
+  </data>
+  <data name="Status_RestartRequired" xml:space="preserve">
+    <value>Done, restart required to finish</value>
+  </data>
+  <data name="Status_UpdateUnavailable" xml:space="preserve">
+    <value>Installed, WinForge cannot update it</value>
+  </data>
+  <data name="Notice_RestartRequired" xml:space="preserve">
+    <value>Restart Windows to finish. Applications waiting for a restart: {0}.</value>
+  </data>
+  <data name="Notice_UpdateUnavailable" xml:space="preserve">
+    <value>Installed applications that WinForge cannot update: {0}.</value>
+  </data>
+  <data name="Prerequisites_StepsFailed" xml:space="preserve">
+    <value>These prerequisites could not be installed: {0}</value>
+  </data>
+  <data name="UpdateResult_NoApplicableUpdate" xml:space="preserve">
+    <value>{0}: no applicable update available</value>
+  </data>
+  <data name="UpdateUnavailable_VersionUnknown" xml:space="preserve">
+    <value>the installed version is unknown.</value>
+  </data>
+  <data name="UpdateUnavailable_Pinned" xml:space="preserve">
+    <value>the package is pinned.</value>
+  </data>
+  <data name="Status_UpdateUnavailableReason" xml:space="preserve">
+    <value>WinForge cannot update it: {0}</value>
+  </data>
+  <data name="Notice_CancelAfterCurrent" xml:space="preserve">
+    <value>The operation in progress will finish first, then the remaining applications are cancelled.</value>
+  </data>
+  <data name="Preflight_UpdateUnavailable" xml:space="preserve">
+    <value>Cannot be updated by WinForge</value>
+  </data>
 </root>

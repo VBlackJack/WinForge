@@ -161,7 +161,18 @@ Write-Host "  Running Tests" -ForegroundColor Cyan
 Write-Host "══════════════════════════════════════════════════" -ForegroundColor Cyan
 Write-Host ""
 
-$result = Invoke-Pester -Configuration $config
+# The modules keep their data (rollback journal, profiles, telemetry, cache) under
+# LOCALAPPDATA, and several tests clear it: never let them reach the user's own files.
+$userLocalAppData = $env:LOCALAPPDATA
+$testLocalAppData = Join-Path ([System.IO.Path]::GetTempPath()) "WinForgeTests_$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -Path $testLocalAppData -ItemType Directory
+try {
+    $env:LOCALAPPDATA = $testLocalAppData
+    $result = Invoke-Pester -Configuration $config
+} finally {
+    $env:LOCALAPPDATA = $userLocalAppData
+    Remove-Item -LiteralPath $testLocalAppData -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # === RESULTS SUMMARY ===
 Write-Host ""

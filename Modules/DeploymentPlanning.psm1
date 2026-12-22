@@ -229,7 +229,10 @@ function Invoke-DeploymentPlan {
                 if ($result.AlreadyInstalled -or (Get-PlanProperty $result 'WasInstalled' $true)) {
                     $attempt.WasInstalled = $true
                 }
-                $attempt.Status = if ($result.Success) { 'Succeeded' } else { 'Failed' }
+                # An application no package manager can update is not a failure to retry.
+                $attempt.Status = if ($result.Success) { 'Succeeded' }
+                    elseif (Get-PlanProperty $result 'UpdateUnavailable' $false) { 'UpdateUnavailable' }
+                    else { 'Failed' }
                 $attempt.Method = $result.Method
                 $source = if ($result.Method -eq 'DirectDownload') { 'DirectUrl' } else { $result.Method }
                 if ($source) { $attempt.Identifier = Get-PlanProperty (Get-PlanProperty $item.Definition 'Sources') $source }
@@ -249,7 +252,7 @@ function Invoke-DeploymentPlan {
             Save-DeploymentPlan -Plan $plan -Path $target
         }
         if (-not $WhatIfPreference) {
-            $remaining = @(Get-DeploymentRecovery -Plan $plan | Where-Object { $_.Status -ne 'Succeeded' -and $_.Status -ne 'RolledBack' })
+            $remaining = @(Get-DeploymentRecovery -Plan $plan | Where-Object { $_.Status -notin @('Succeeded','RolledBack','UpdateUnavailable') })
             $plan.State = if ($remaining.Count) { 'Partial' } else { 'Completed' }
             Save-DeploymentPlan -Plan $plan -Path $target
         }

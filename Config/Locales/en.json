@@ -83,6 +83,9 @@
       "scan_complete": "Scan complete: {Installed}/{Total} installed"
     },
     "method": {
+      "choco_already_installed": "Already installed via Chocolatey{Version}{Attempt}",
+      "locked_version_mismatch": "{PackageId}: version {Required} is required but version {Installed} is installed",
+      "time_budget_exhausted": "No time left to try another source",
       "winget": "Installing via Winget: {PackageId}",
       "winget_unavailable": "Winget not available",
       "winget_success": "Installed successfully via Winget{Version}{Attempt}",
@@ -182,7 +185,11 @@
         "direct_success_verbose": "Installed successfully via direct download",
         "direct_failed_verbose": "Direct installation failed",
         "direct_error_verbose": "Direct download error: {Error}"
-      }
+      },
+      "installer_busy_retry": "Another installation is in progress, retrying in {Delay} seconds...",
+      "installer_busy": "Another installation is still in progress. Wait for it to finish, then try again.",
+      "restart_required": "{PackageId} is installed; restart Windows to finish.",
+      "reboot_before_install": "Restart Windows before installing {PackageId}."
     },
     "retry": {
       "attempt": "Attempt {Current} of {Max}",
@@ -336,12 +343,15 @@
       "install_failed": "Java runtime installation failed or could not be verified"
     },
     "workflow": {
+      "completed_with_failures": "Prerequisite installation finished with failed steps: {Steps}",
       "starting": "Starting prerequisite installation workflow...",
       "installing_runtimes": "Installing runtime environments...",
       "final_refresh": "Performing final environment refresh...",
       "summary_title": "=== Prerequisite Installation Summary ===",
       "completed": "Prerequisite installation workflow completed",
-      "failed": "Prerequisite installation failed: {Error}"
+      "failed": "Prerequisite installation failed: {Error}",
+      "step_incomplete": "Prerequisite step {Step} did not complete; continuing.",
+      "step_failed": "Prerequisite step {Step} failed: {Error}; continuing."
     },
     "environment": {
       "refreshed": "Environment refreshed"
@@ -1075,6 +1085,9 @@
       "direct_download": "DirectDownload failed"
     },
     "result": {
+      "already_installed": "Already installed",
+      "no_applicable_update": "No applicable update available",
+      "update_unavailable_reason": "Installed, but WinForge cannot update it: {Reason}",
       "winget": "Installed via Winget",
       "winget_verified": "Installed via Winget (verified by file detection)",
       "chocolatey": "Installed via Chocolatey",
@@ -1095,9 +1108,14 @@
       "download_exhausted": "Download failed - all methods exhausted",
       "archive_security_failed": "Archive security validation failed",
       "upgraded": "Upgraded successfully",
-      "no_upgrade": "No update available or upgrade not supported"
+      "no_upgrade": "No update available or upgrade not supported",
+      "up_to_date": "Already up to date",
+      "update_unavailable": "Installed, but WinForge cannot update it",
+      "upgrade_failed": "{Manager} upgrade failed: {Reason}"
     },
     "upgrade": {
+      "reason_unknown_version": "the installed version cannot be determined",
+      "reason_pinned": "the package is pinned",
       "attempting_winget": "Attempting Winget upgrade: {PackageId}",
       "success_winget": "Successfully upgraded: {AppName}",
       "no_update_winget": "No update available via Winget for: {AppName}",
@@ -1106,8 +1124,18 @@
       "attempting_choco": "Attempting Chocolatey upgrade: {PackageId}",
       "success_choco": "Successfully upgraded via Chocolatey: {AppName}",
       "exit_code_choco": "Chocolatey upgrade returned exit code: {ExitCode}",
-      "error_choco": "Chocolatey upgrade error: {Error}"
-    }
+      "error_choco": "Chocolatey upgrade error: {Error}",
+      "not_managed_winget": "{AppName} is not managed by Winget",
+      "reason_timeout": "the upgrade timed out",
+      "reason_reboot_first": "restart Windows first",
+      "reason_download": "the download failed",
+      "reason_network": "no network connection",
+      "reason_hash": "the installer hash does not match",
+      "reason_in_use": "the application is in use; close it and try again",
+      "reason_no_installer": "no installer is applicable to this computer",
+      "reason_exit_code": "exit code {ExitCode}"
+    },
+    "rollback_not_recorded": "{AppName} is installed, but its rollback entry could not be recorded: {Error}"
   },
   "prereq": {
     "env_refreshed": "Environment refreshed",

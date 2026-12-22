@@ -75,7 +75,8 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
 
 # Import DirectoryConstants for centralized registry paths
 $script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
-if (-not (Get-Command -Name Get-RegistryPath -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command -Name Get-RegistryPath -ErrorAction SilentlyContinue) -or
+    -not (Get-Command -Name Get-ExitCodes -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DirectoryConstantsPath) {
         Import-Module -Name $script:DirectoryConstantsPath -Force
     }
@@ -97,8 +98,26 @@ if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinu
     }
 }
 
+# Exit codes of winget, Chocolatey and msiexec that leave the software installed.
+$script:WingetExitCodes = Get-ExitCodes -Manager 'Winget'
+$script:GeneralExitCodes = Get-ExitCodes -Manager 'General'
+$script:InstalledExitCodes = @(
+    $script:GeneralExitCodes.Success,
+    $script:GeneralExitCodes.RebootRequired,
+    $script:GeneralExitCodes.RebootInitiated,
+    $script:WingetExitCodes.RebootRequiredToFinish,
+    $script:WingetExitCodes.RebootInitiated,
+    $script:WingetExitCodes.PackageAlreadyInstalled,
+    $script:WingetExitCodes.InstallerAlreadyInstalled,
+    $script:WingetExitCodes.UpdateNotApplicable,
+    $script:WingetExitCodes.UpgradeVersionNotNewer
+)
+
 # === CONFIGURATION PATHS ===
 $script:DownloadSourcesPath = Join-Path $script:RepositoryRoot 'Config\download-sources.json'
+
+# Default location of PowerShell 7 below Program Files
+$script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
 
 # === DOWNLOAD SOURCES CONFIGURATION ===
 $script:DownloadSources = $null
@@ -268,7 +287,7 @@ function Invoke-ExternalProcess {
             Invoke-EnvironmentRefresh
         }
 
-        if ($process.ExitCode -eq 0) {
+        if ($script:InstalledExitCodes -contains $process.ExitCode) {
             return $true
         }
 
@@ -749,6 +768,34 @@ function Install-JavaRuntime {
 
 # === PREREQUISITES TEST ===
 
+function Get-PowerShell7ExecutablePath {
+    <#
+    .SYNOPSIS
+        Returns the path of the installed PowerShell 7 executable, or $null.
+    .DESCRIPTION
+        Independent of the host running this session, so that a Windows PowerShell
+        session also sees an installed PowerShell 7.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    if ($env:ProgramFiles) {
+        $defaultPath = Join-Path -Path $env:ProgramFiles -ChildPath $script:PowerShell7RelativePath
+        if (Test-Path -Path $defaultPath -PathType Leaf) {
+            return $defaultPath
+        }
+    }
+
+    $command = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($command) {
+        return $command.Source
+    }
+
+    return $null
+}
+
 function Test-Prerequisites {
     <#
     .SYNOPSIS
@@ -780,6 +827,7 @@ function Test-Prerequisites {
         PowerShell7 = @{
             Installed = ($PSVersionTable.PSVersion.Major -ge 7)
             Version = $PSVersionTable.PSVersion.ToString()
+            ExecutablePath = Get-PowerShell7ExecutablePath
         }
         Winget = @{
             Installed = Test-CommandAvailable -Name 'winget'
@@ -867,7 +915,9 @@ function Start-PrerequisitesInstallation {
     .DESCRIPTION
         Orchestrates the full prerequisite installation workflow: installs Chocolatey, PowerShell 7,
         .NET runtimes, VC++ redistributables, and Java in sequence, refreshing the environment
-        after each stage. Returns an ordered dictionary with the final status of each prerequisite.
+        after each stage. A failing step is logged and does not stop the following ones.
+        Returns an ordered dictionary with the final status of each prerequisite and a
+        FailedSteps list. Throws only when no step could run at all.
     #>
     [CmdletBinding()]
     param([switch]$Force)
@@ -875,18 +925,41 @@ function Start-PrerequisitesInstallation {
     Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.starting') -Level 'Info'
 
     try {
-        # Install package managers first
-        Install-Chocolatey -Force:$Force | Out-Null
-        Invoke-EnvironmentRefresh
+        $steps = @(
+            @{ Name = 'Chocolatey'; Action = {
+                    # Package managers first: the later steps use them.
+                    $installed = Install-Chocolatey -Force:$Force
+                    Invoke-EnvironmentRefresh
+                    $installed
+                } },
+            @{ Name = 'PowerShell7'; Action = { Install-PowerShell7 -Force:$Force } },
+            @{ Name = 'DotNet'; Action = {
+                    Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.installing_runtimes') -Level 'Info'
+                    Install-DotNetRuntime -Force:$Force
+                } },
+            @{ Name = 'VCRedist'; Action = { Install-VCRedist -Force:$Force } },
+            @{ Name = 'Java'; Action = { Install-JavaRuntime -Force:$Force } }
+        )
 
-        # Install PowerShell 7
-        Install-PowerShell7 -Force:$Force | Out-Null
+        $failedSteps = @()
+        $errorMessages = @()
+        foreach ($step in $steps) {
+            try {
+                $output = @(& $step.Action)
+                if ($output.Count -gt 0 -and $output[-1] -is [bool] -and -not $output[-1]) {
+                    $failedSteps += $step.Name
+                    Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.step_incomplete' -Parameters @{ Step = $step.Name }) -Level 'Warning'
+                }
+            } catch {
+                $failedSteps += $step.Name
+                $errorMessages += $_.Exception.Message
+                Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.step_failed' -Parameters @{ Step = $step.Name; Error = $_.Exception.Message }) -Level 'Warning'
+            }
+        }
 
-        # Install runtimes
-        Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.installing_runtimes') -Level 'Info'
-        Install-DotNetRuntime -Force:$Force | Out-Null
-        Install-VCRedist -Force:$Force | Out-Null
-        Install-JavaRuntime -Force:$Force | Out-Null
+        if ($errorMessages.Count -eq $steps.Count) {
+            throw ($errorMessages -join '; ')
+        }
 
         # Final environment refresh
         Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.final_refresh') -Level 'Info'
@@ -904,8 +977,13 @@ function Start-PrerequisitesInstallation {
             Write-Status -Message "$status $key : $($results[$key].Version)" -Level $statusLevel
         }
 
-        Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.completed') -Level 'Success'
+        if ($failedSteps.Count -gt 0) {
+            Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.completed_with_failures' -Parameters @{ Steps = ($failedSteps -join ', ') }) -Level 'Warning'
+        } else {
+            Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.completed') -Level 'Success'
+        }
 
+        $results['FailedSteps'] = [string[]]$failedSteps
         return $results
     } catch {
         Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'

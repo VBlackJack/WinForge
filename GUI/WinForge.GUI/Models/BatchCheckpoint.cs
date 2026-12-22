@@ -48,7 +48,10 @@ public enum BatchItemOutcome
     Updated,
     Uninstalled,
     Failed,
-    Skipped
+    Skipped,
+
+    /// <summary>Installed, but neither package manager can update it: finished, not to be retried.</summary>
+    UpdateUnavailable
 }
 
 /// <summary>

@@ -123,6 +123,7 @@ Describe 'Parallel worker journal integration' {
         $null = New-Item -ItemType Directory -Force "$fixture/Core", "$fixture/Modules", "$fixture/Config", "$fixture/state"
         Copy-Item "$script:Root/Modules/StateManager.psm1" "$fixture/Modules/StateManager.psm1"
         Copy-Item "$script:Root/Modules/InstallationOrchestrator.psm1" "$fixture/Modules/InstallationOrchestrator.psm1"
+        Copy-Item "$script:Root/Core/DirectoryConstants.psm1" "$fixture/Core/DirectoryConstants.psm1"
         'function Test-FeatureEnabled { param($FeatureName) return $false }' | Set-Content "$fixture/Core/FeatureFlags.psm1"
         'function Get-SystemEnvironmentType { return "Physical" }; function Test-IsWindowsSandbox { return $false }' | Set-Content "$fixture/Modules/EnvironmentDetection.psm1"
         'function Test-ApplicationInstalled { param($Application) return $Application.Name -eq "Existing" }' | Set-Content "$fixture/Modules/ApplicationDetection.psm1"

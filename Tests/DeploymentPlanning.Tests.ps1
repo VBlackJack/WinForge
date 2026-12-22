@@ -83,4 +83,28 @@ Describe 'Deployment preparation and recovery' {
         $changes.Change | Should -Contain SystemConfigChanged
         $changes[0].AfterVersion | Should -Be '2.0'
     }
+    It 'does not offer an application that cannot be updated for retry' {
+        $fixture="$TestDrive/unavailable"
+        $null=New-Item -ItemType Directory -Path "$fixture/Modules"
+        Copy-Item "$PSScriptRoot/../Modules/DeploymentPlanning.psm1" "$fixture/Modules/DeploymentPlanning.psm1"
+        'function Test-ApplicationInstalled { param($Application) $true }' | Set-Content "$fixture/Modules/ApplicationDetection.psm1"
+        @'
+function Install-Application { param($Application,[switch]$ForceUpdate,[switch]$SkipRollbackJournal)
+    @{Success=$false;AlreadyInstalled=$true;UpdateUnavailable=$true;Method=$null;Message='cannot update'}
+}
+'@ | Set-Content "$fixture/Modules/InstallationOrchestrator.psm1"
+        Get-Module DeploymentPlanning, ApplicationDetection, InstallationOrchestrator -All | Remove-Module -Force
+        Import-Module "$fixture/Modules/DeploymentPlanning.psm1" -Force
+        try {
+            $state.Fixture.IsInstalled=$true
+            Save-DeploymentPlan (New-DeploymentPlan -Applications @($app) -InstalledState $state -ForceUpdate) "$fixture/plan.json"
+            $plan=Invoke-DeploymentPlan "$fixture/plan.json" -Confirm:$false
+            $plan.Results[0].Status | Should -Be UpdateUnavailable
+            $plan.State | Should -Be Completed
+            (Get-DeploymentRecovery (Read-DeploymentPlan "$fixture/plan.json")).Retry | Should -BeFalse
+        } finally {
+            Get-Module DeploymentPlanning, ApplicationDetection, InstallationOrchestrator -All | Remove-Module -Force
+            Import-Module "$PSScriptRoot/../Modules/DeploymentPlanning.psm1" -Force
+        }
+    }
 }

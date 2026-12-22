@@ -377,7 +377,7 @@ function Get-InstalledAppVersion {
     # Try Chocolatey
     if ($ChocolateyId -and (Get-Command -Name 'choco' -ErrorAction SilentlyContinue)) {
         try {
-            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('list', '--local-only', '--exact', $ChocolateyId)
+            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments -PackageName $ChocolateyId -Exact)
             $output = $result.Output
             if ($output -match "$ChocolateyId\s+([\d\.]+)") {
                 return $Matches[1]
@@ -504,7 +504,7 @@ function Test-ApplicationByName {
 
     try {
         if (Test-CommandExists -Name 'choco') {
-            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('list', '--local-only', '--exact', $Name)
+            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments -PackageName $Name -Exact)
             $chocoList = $result.Output
             if ($chocoList -match $Name -and $chocoList -notmatch '0 packages installed') {
                 return $true
@@ -1146,6 +1146,8 @@ Export-ModuleMember -Function @(
     # Helper functions
     'Test-RegistryKey',
     'Expand-DetectionPath',
+    # Re-exported from WingetCache for the other package manager callers
+    'Get-ChocolateyListArguments',
     'Get-InstalledAppVersion',
     'Wait-ForOfficeInstallation',
     # Main detection functions

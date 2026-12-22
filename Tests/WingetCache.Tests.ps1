@@ -460,3 +460,30 @@ Firefox Nightly               Mozilla.Firefox.Nightly         122.0a1           
         }
     }
 }
+
+Describe 'Get-ChocolateyListArguments' {
+    BeforeEach {
+        Clear-ChocoCache
+    }
+
+    AfterAll {
+        Clear-ChocoCache
+    }
+
+    It 'adds --local-only below Chocolatey 2' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName WingetCache { [PSCustomObject]@{ Output = "1.4.0`r`n"; ExitCode = 0 } }
+        Get-ChocolateyListArguments -PackageName 'git' -Exact | Should -Be @('list', '--local-only', '--exact', 'git')
+    }
+
+    It 'omits --local-only from Chocolatey 2 and reads the version once' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName WingetCache { [PSCustomObject]@{ Output = "2.4.3`r`n"; ExitCode = 0 } }
+        Get-ChocolateyListArguments -PackageName 'git' -Exact | Should -Be @('list', '--exact', 'git')
+        @(Get-ChocolateyListArguments) | Should -Be @('list')
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName WingetCache -Times 1 -Exactly
+    }
+
+    It 'handles an unreadable version as a current one' {
+        Mock Invoke-NativeCommandUtf8 -ModuleName WingetCache { [PSCustomObject]@{ Output = 'failure'; ExitCode = 1 } }
+        @(Get-ChocolateyListArguments) | Should -Be @('list')
+    }
+}

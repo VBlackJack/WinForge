@@ -87,11 +87,13 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
             new BatchOptions(options.ForceUpdate) { Definitions = definitions },
             cancellationToken).ConfigureAwait(false);
 
+        BatchNotes notes = new();
+
         try
         {
             IReadOnlyList<AppInstallationItemResult> itemResults = await runner.RunAsync(
                 apps,
-                (app, token) => InstallFrozenApplicationAsync(app, options, definitions, token),
+                (app, token) => InstallFrozenApplicationAsync(app, options, definitions, notes, token),
                 app => app,
                 progress,
                 cancellationToken,
@@ -113,7 +115,7 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
             // Mark with CancellationToken.None: once we reach this point the batch is
             // logically finished, the transition to Completed should not be cancellable.
             await _resumeService.MarkBatchCompletedAsync(batchId, CancellationToken.None).ConfigureAwait(false);
-            return BuildResult(apps.Count, itemResults, cancellationToken.IsCancellationRequested);
+            return notes.AddTo(BuildResult(apps.Count, itemResults, cancellationToken.IsCancellationRequested));
         }
         catch (OperationCanceledException)
         {
@@ -122,7 +124,7 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
             // launch. A real crash would bypass this catch and leave the file in
             // BatchState.InProgress, which is exactly the signal we want.
             await _resumeService.MarkBatchCompletedAsync(batchId, CancellationToken.None).ConfigureAwait(false);
-            return BuildResultFromCurrentState(apps, WasCancelled: true);
+            return notes.AddTo(BuildResultFromCurrentState(apps, WasCancelled: true));
         }
     }
 
@@ -132,25 +134,27 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
         AppInstallationItemStatus.AlreadyInstalled => BatchItemOutcome.AlreadyInstalled,
         AppInstallationItemStatus.Failed => BatchItemOutcome.Failed,
         AppInstallationItemStatus.Skipped => BatchItemOutcome.Skipped,
+        AppInstallationItemStatus.UpdateUnavailable => BatchItemOutcome.UpdateUnavailable,
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
     private async Task<AppInstallationItemResult> InstallFrozenApplicationAsync(
         ApplicationModel app, AppInstallationOptions options,
-        IReadOnlyDictionary<string, JsonElement> definitions, CancellationToken cancellationToken)
+        IReadOnlyDictionary<string, JsonElement> definitions, BatchNotes notes, CancellationToken cancellationToken)
     {
         string? previous = app.FrozenDefinitionJson;
         if (definitions.TryGetValue(app.AppId, out JsonElement definition))
         {
             app.FrozenDefinitionJson = definition.GetRawText();
         }
-        try { return await InstallApplicationAsync(app, options, cancellationToken).ConfigureAwait(false); }
+        try { return await InstallApplicationAsync(app, options, notes, cancellationToken).ConfigureAwait(false); }
         finally { app.FrozenDefinitionJson = previous; }
     }
 
     private async Task<AppInstallationItemResult> InstallApplicationAsync(
         ApplicationModel app,
         AppInstallationOptions options,
+        BatchNotes notes,
         CancellationToken cancellationToken)
     {
         try
@@ -158,6 +162,7 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
             await _pauseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
+            ApplicationStatus previousStatus = app.Status;
             app.Status = ApplicationStatus.Installing;
             app.StatusMessage = Resources.Resources.Status_Installing;
 
@@ -169,6 +174,20 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
 
             app.LogOutput = result.Logs;
 
+            if (result.UpdateUnavailable)
+            {
+                // Installed, but nothing proves it is up to date: an update badge stays.
+                app.Status = previousStatus == ApplicationStatus.UpdateAvailable
+                    ? ApplicationStatus.UpdateAvailable
+                    : ApplicationStatus.Installed;
+                app.StatusMessage = Resources.Resources.Status_UpdateUnavailable;
+                notes.CountUpdateUnavailable();
+                return new AppInstallationItemResult(AppInstallationItemStatus.UpdateUnavailable)
+                {
+                    Observation = new BatchObservation(null, result.Method, result.Message)
+                };
+            }
+
             if (result.Success)
             {
                 app.Status = result.AlreadyInstalled
@@ -179,6 +198,11 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
                     : Resources.Resources.Status_Installed;
 
                 if (result.InstalledVersion is not null) { app.CurrentVersion = result.InstalledVersion; }
+                if (result.RestartRequired)
+                {
+                    app.StatusMessage = Resources.Resources.Status_RestartRequired;
+                    notes.CountRestartRequired();
+                }
                 return new AppInstallationItemResult(result.AlreadyInstalled
                     ? AppInstallationItemStatus.AlreadyInstalled : AppInstallationItemStatus.Installed)
                 {
@@ -260,7 +284,28 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
         Installed,
         AlreadyInstalled,
         Failed,
-        Skipped
+        Skipped,
+        UpdateUnavailable
+    }
+
+    /// <summary>
+    /// Counts what the batch has to tell the user, across parallel installations and
+    /// including those finished before a cancellation.
+    /// </summary>
+    private sealed class BatchNotes
+    {
+        private int _restartRequired;
+        private int _updateUnavailable;
+
+        public void CountRestartRequired() => Interlocked.Increment(ref _restartRequired);
+
+        public void CountUpdateUnavailable() => Interlocked.Increment(ref _updateUnavailable);
+
+        public AppInstallationResult AddTo(AppInstallationResult result) => result with
+        {
+            RestartRequiredCount = _restartRequired,
+            UpdateUnavailableCount = _updateUnavailable
+        };
     }
 
     private sealed record AppInstallationItemResult(AppInstallationItemStatus Status)

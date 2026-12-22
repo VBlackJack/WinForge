@@ -27,7 +27,17 @@ namespace WinForge.GUI.Services.Implementations;
 /// <param name="Success">Whether the command reported success.</param>
 /// <param name="ExitCode">The process exit code, or -1 when the command never ran to completion.</param>
 /// <param name="Output">Captured standard output, or a diagnostic message on failure.</param>
-internal readonly record struct VendorCommandResult(bool Success, int ExitCode, string Output);
+/// <param name="TimedOut">
+/// Whether the command was killed on timeout. The exit code cannot say it: -1 is an
+/// ordinary error code for Chocolatey.
+/// </param>
+/// <param name="NotStarted">Whether the program could not be started, for instance because it is absent.</param>
+internal readonly record struct VendorCommandResult(
+    bool Success,
+    int ExitCode,
+    string Output,
+    bool TimedOut = false,
+    bool NotStarted = false);
 
 /// <summary>
 /// Runs the external programs that install, update and detect applications.
@@ -81,7 +91,15 @@ internal sealed class VendorCommandRunner
         try
         {
             using Process process = new Process { StartInfo = CreateStartInfo(command, arguments) };
-            process.Start();
+            try
+            {
+                process.Start();
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                logBuilder.AppendLine($"Command could not be started: {ex.Message}");
+                return new VendorCommandResult(false, -1, ex.Message, NotStarted: true);
+            }
 
             Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
             Task<string> errorTask = process.StandardError.ReadToEndAsync();
@@ -96,7 +114,7 @@ internal sealed class VendorCommandRunner
                 KillQuietly(process);
                 logBuilder.AppendLine(
                     $"[ERROR] {operationLabel} timed out after {_executionService.InstallationTimeoutMs / 60000} minutes");
-                return new VendorCommandResult(false, -1, $"{operationLabel} timed out");
+                return new VendorCommandResult(false, -1, $"{operationLabel} timed out", TimedOut: true);
             }
 
             string output = await outputTask;

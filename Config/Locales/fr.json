@@ -83,6 +83,9 @@
       "scan_complete": "Analyse terminée : {Installed}/{Total} installées"
     },
     "method": {
+      "choco_already_installed": "Déjà installé via Chocolatey{Version}{Attempt}",
+      "locked_version_mismatch": "{PackageId} : la version {Required} est requise mais la version {Installed} est installée",
+      "time_budget_exhausted": "Plus de temps pour essayer une autre source",
       "winget": "Installation via Winget : {PackageId}",
       "winget_unavailable": "Winget non disponible",
       "winget_success": "Installé avec succès via Winget{Version}{Attempt}",
@@ -182,7 +185,11 @@
         "direct_success_verbose": "Installe avec succes via telechargement direct",
         "direct_failed_verbose": "Echec de l'installation directe",
         "direct_error_verbose": "Erreur de telechargement direct : {Error}"
-      }
+      },
+      "installer_busy_retry": "Une autre installation est en cours, nouvel essai dans {Delay} secondes...",
+      "installer_busy": "Une autre installation est toujours en cours. Attendez sa fin, puis recommencez.",
+      "restart_required": "{PackageId} est installé ; redémarrez Windows pour terminer.",
+      "reboot_before_install": "Redémarrez Windows avant d'installer {PackageId}."
     },
     "retry": {
       "attempt": "Tentative {Current} sur {Max}",
@@ -336,12 +343,15 @@
       "install_failed": "Échec de l'installation ou de la vérification du runtime Java"
     },
     "workflow": {
+      "completed_with_failures": "Installation des prérequis terminée avec des étapes en échec : {Steps}",
       "starting": "Démarrage du flux d'installation des prérequis...",
       "installing_runtimes": "Installation des environnements d'exécution...",
       "final_refresh": "Actualisation finale de l'environnement...",
       "summary_title": "=== Résumé de l'installation des prérequis ===",
       "completed": "Flux d'installation des prérequis terminé",
-      "failed": "Échec de l'installation des prérequis : {Error}"
+      "failed": "Échec de l'installation des prérequis : {Error}",
+      "step_incomplete": "L'étape de prérequis {Step} n'a pas abouti ; la suite continue.",
+      "step_failed": "L'étape de prérequis {Step} a échoué : {Error} ; la suite continue."
     },
     "environment": {
       "refreshed": "Environnement actualisé"
@@ -1075,6 +1085,9 @@
       "direct_download": "Échec du téléchargement direct"
     },
     "result": {
+      "already_installed": "Déjà installé",
+      "no_applicable_update": "Aucune mise à jour applicable",
+      "update_unavailable_reason": "Installé, mais WinForge ne peut pas le mettre à jour : {Reason}",
       "winget": "Installé via Winget",
       "winget_verified": "Installé via Winget (vérifié par détection de fichier)",
       "chocolatey": "Installé via Chocolatey",
@@ -1095,9 +1108,14 @@
       "download_exhausted": "Échec du téléchargement - toutes les méthodes épuisées",
       "archive_security_failed": "Échec de la validation de sécurité de l'archive",
       "upgraded": "Mis à jour avec succès",
-      "no_upgrade": "Aucune mise à jour disponible ou upgrade non supporté"
+      "no_upgrade": "Aucune mise à jour disponible ou upgrade non supporté",
+      "up_to_date": "Déjà à jour",
+      "update_unavailable": "Installé, mais WinForge ne peut pas le mettre à jour",
+      "upgrade_failed": "La mise à niveau par {Manager} a échoué : {Reason}"
     },
     "upgrade": {
+      "reason_unknown_version": "la version installée ne peut pas être déterminée",
+      "reason_pinned": "le paquet est épinglé",
       "attempting_winget": "Tentative de mise à jour Winget : {PackageId}",
       "success_winget": "Mis à jour avec succès : {AppName}",
       "no_update_winget": "Aucune mise à jour disponible via Winget pour : {AppName}",
@@ -1106,8 +1124,18 @@
       "attempting_choco": "Tentative de mise à jour Chocolatey : {PackageId}",
       "success_choco": "Mis à jour avec succès via Chocolatey : {AppName}",
       "exit_code_choco": "Mise à jour Chocolatey retournée avec le code de sortie : {ExitCode}",
-      "error_choco": "Erreur de mise à jour Chocolatey : {Error}"
-    }
+      "error_choco": "Erreur de mise à jour Chocolatey : {Error}",
+      "not_managed_winget": "{AppName} n'est pas géré par Winget",
+      "reason_timeout": "la mise à niveau a dépassé le délai",
+      "reason_reboot_first": "redémarrez d'abord Windows",
+      "reason_download": "le téléchargement a échoué",
+      "reason_network": "aucune connexion réseau",
+      "reason_hash": "l'empreinte du programme d'installation ne correspond pas",
+      "reason_in_use": "l'application est en cours d'utilisation ; fermez-la puis recommencez",
+      "reason_no_installer": "aucun programme d'installation n'est applicable à cet ordinateur",
+      "reason_exit_code": "code de sortie {ExitCode}"
+    },
+    "rollback_not_recorded": "{AppName} est installé, mais son entrée d'annulation n'a pas pu être enregistrée : {Error}"
   },
   "prereq": {
     "env_refreshed": "Environnement actualisé",

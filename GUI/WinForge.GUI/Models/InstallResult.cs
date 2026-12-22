@@ -47,6 +47,21 @@ public class InstallResult : IValidatableObject
     /// <summary>Whether the application was already installed.</summary>
     public bool AlreadyInstalled { get; init; }
 
+    /// <summary>Whether Windows must restart to finish the operation.</summary>
+    public bool RestartRequired { get; init; }
+
+    /// <summary>
+    /// Whether the application is installed but neither package manager can update it.
+    /// This is neither a failed update nor proof that the application is up to date.
+    /// </summary>
+    public bool UpdateUnavailable { get; init; }
+
+    /// <summary>Why the update is unavailable, localized, when the package manager said it.</summary>
+    public string? UnavailableReason { get; init; }
+
+    /// <summary>Exit code of the installer or package manager, or null when none was reported.</summary>
+    public int? ExitCode { get; init; }
+
     /// <summary>Whether this was a dry run (simulation).</summary>
     public bool IsDryRun { get; init; }
 

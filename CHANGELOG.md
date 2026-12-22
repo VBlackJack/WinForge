@@ -11,6 +11,11 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - A release downloaded with a browser can install applications without unblocking the ZIP first. A clear message appears when a Windows group policy still refuses the scripts.
 - Command-line and scheduled deployments run again: the deployment script stopped on its first message. A schedule created with an earlier version may therefore start installing applications after the update.
 - The source health repair no longer turns off installer hash verification.
+- Installation results tell the truth: an installer stopped at its time limit is reported as such and no second installer starts on top of it, a forced reinstallation really reinstalls, and an update that no source offers is no longer counted as a failure.
+- A busy Windows Installer is waited for, then reported as busy, for updates as well as installations.
+- The restart notice stays in the summary until it is closed, and a cancelled batch keeps its summary.
+- A failed prerequisite no longer stops the following ones, and the ones that failed are named.
+- An application that was already present is no longer removed when a deployment is rolled back.
 
 ### Changed
 

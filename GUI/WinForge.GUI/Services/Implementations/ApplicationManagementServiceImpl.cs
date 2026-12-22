@@ -15,7 +15,9 @@
  */
 
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -38,6 +40,15 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
     private const string DetectionMethodCommand = "Command";
     private const string PrerequisiteTag = "prerequisite";
     private static readonly TimeSpan DetectionRegexTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>First Chocolatey major version whose list command only reads local packages.</summary>
+    private const int ChocolateyLocalListMajorVersion = 2;
+
+    /// <summary>
+    /// Receives what the exit code tuple of <see cref="ExecuteUpdateCommandAsync"/> cannot
+    /// carry: whether the command timed out or never started.
+    /// </summary>
+    private static readonly AsyncLocal<StrongBox<VendorCommandResult?>?> CommandCompletion = new();
 
     private readonly IRepositoryPathService _pathService;
     private readonly IPowerShellExecutionService _executionService;
@@ -454,7 +465,7 @@ try {{
     }}
     if (-not $app) {{
         Write-Output '[STATUS] Application not found in database'
-        @{{ Success = $false; Message = 'Application not found in database'; Method = ''; AlreadyInstalled = $false }} | ConvertTo-Json -Compress
+        @{{ Success = $false; Message = '{PowerShellValidation.EscapeForPowerShell(Resources.Resources.InstallResult_NotInCatalog)}'; Method = ''; AlreadyInstalled = $false }} | ConvertTo-Json -Compress
         exit
     }}
 
@@ -574,7 +585,11 @@ try {{
                 catch (OperationCanceledException) when (installTimeoutCts.IsCancellationRequested)
                 {
                     try { process.Kill(entireProcessTree: true); } catch (Exception ex) { _logger.LogWarning($"Process kill failed (best effort): {ex.Message}"); }
-                    throw new TimeoutException($"Installation of {app.Name} timed out after {_executionService.InstallationTimeoutMs / 60000} minutes");
+                    throw new TimeoutException(string.Format(
+                        CultureInfo.CurrentCulture,
+                        Resources.Resources.InstallResult_TimedOut,
+                        app.Name,
+                        _executionService.InstallationTimeoutMs / 60000));
                 }
 
                 // Find JSON line in output
@@ -596,48 +611,27 @@ try {{
                         using JsonDocument doc = JsonDocument.Parse(jsonLine);
                         JsonElement root = doc.RootElement;
 
-                        bool success = root.TryGetProperty("Success", out JsonElement successProp) &&
-                                      successProp.ValueKind == JsonValueKind.True;
-                        string message = root.TryGetProperty("Message", out JsonElement msgProp)
-                            ? msgProp.GetString() ?? string.Empty
-                            : string.Empty;
-                        string method = root.TryGetProperty("Method", out JsonElement methodProp)
-                            ? methodProp.GetString() ?? string.Empty
-                            : string.Empty;
-                        bool alreadyInstalled = root.TryGetProperty("AlreadyInstalled", out JsonElement aiProp) &&
-                                               aiProp.ValueKind == JsonValueKind.True;
-
-                        if (!success && PowerShellExecutionPolicy.IsBlocked(message))
+                        InstallResult receipt = ParseEngineReceipt(root, logBuilder);
+                        if (string.Equals(receipt.Message, Resources.Resources.PowerShell_ExecutionPolicyBlocked, StringComparison.Ordinal))
                         {
                             _logger.LogWarning("PowerShell execution policy refused to run the product scripts.");
-                            message = Resources.Resources.PowerShell_ExecutionPolicyBlocked;
                         }
 
-                        logBuilder.AppendLine($"Result: Success={success}, Method={method}, Message={message}");
-
-                        if (success)
-                        {
-                            progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Completed), app.Name));
-                            string? installedVersion = root.TryGetProperty("InstalledVersion", out JsonElement versionProp)
-                                ? versionProp.GetString() : null;
-                            return InstallResult.Successful(message, logBuilder.ToString(), method, alreadyInstalled, installedVersion);
-                        }
-                        else
-                        {
-                            progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_FailedReason), app.Name, message));
-                            return InstallResult.Failed(message, logBuilder.ToString());
-                        }
+                        progressCallback?.Invoke(receipt.Success
+                            ? LogFormat(nameof(Resources.Resources.AppManagement_Completed), app.Name)
+                            : LogFormat(nameof(Resources.Resources.AppManagement_FailedReason), app.Name, receipt.Message));
+                        return receipt;
                     }
                     catch (JsonException)
                     {
-                        return InstallResult.Failed($"Invalid response format", logBuilder.ToString());
+                        return InstallResult.Failed(Resources.Resources.InstallResult_InvalidResponse, logBuilder.ToString());
                     }
                 }
 
                 // Native text can contain "not installed" or unrelated successes.
                 // Only the structured orchestrator receipt can certify success.
                 return InstallResult.Failed(
-                    "Installation completed but status unknown",
+                    Resources.Resources.InstallResult_StatusUnknown,
                     logBuilder.ToString());
             }
             catch (Exception ex)
@@ -649,6 +643,47 @@ try {{
             }
         });
     }
+
+    /// <summary>
+    /// Turns the JSON receipt of the installation engine into a result. A field the
+    /// engine did not report reads as false or null.
+    /// </summary>
+    internal static InstallResult ParseEngineReceipt(JsonElement root, StringBuilder logBuilder)
+    {
+        bool success = IsTrue(root, "Success");
+        string message = JsonHelper.GetJsonString(root, "Message") ?? string.Empty;
+        string method = JsonHelper.GetJsonString(root, "Method") ?? string.Empty;
+        if (!success && PowerShellExecutionPolicy.IsBlocked(message))
+        {
+            message = Resources.Resources.PowerShell_ExecutionPolicyBlocked;
+        }
+
+        int? exitCode = root.TryGetProperty("ExitCode", out JsonElement exitProp) &&
+            exitProp.ValueKind == JsonValueKind.Number &&
+            exitProp.TryGetInt32(out int parsedExitCode)
+                ? parsedExitCode
+                : null;
+
+        logBuilder.AppendLine($"Result: Success={success}, Method={method}, Message={message}");
+
+        return new InstallResult
+        {
+            Success = success,
+            Message = message,
+            Logs = logBuilder.ToString(),
+            Method = method,
+            MethodType = method.ToInstallationMethod(),
+            AlreadyInstalled = IsTrue(root, "AlreadyInstalled"),
+            InstalledVersion = success ? JsonHelper.GetJsonString(root, "InstalledVersion") : null,
+            RestartRequired = IsTrue(root, "RestartRequired"),
+            UpdateUnavailable = IsTrue(root, "UpdateUnavailable"),
+            ExitCode = exitCode
+        };
+    }
+
+    private static bool IsTrue(JsonElement root, string propertyName)
+        => root.TryGetProperty(propertyName, out JsonElement property) &&
+            property.ValueKind == JsonValueKind.True;
 
     /// <inheritdoc/>
     public async Task<InstallResult> UninstallApplicationAsync(
@@ -707,7 +742,7 @@ try {{
                         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Uninstalled), app.Name));
                         logBuilder.AppendLine("Winget uninstallation succeeded");
                         return InstallResult.Successful(
-                            $"Successfully uninstalled {app.Name}",
+                            string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_Succeeded, app.Name),
                             logBuilder.ToString(),
                             "Winget",
                             alreadyInstalled: false);
@@ -732,7 +767,7 @@ try {{
                         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Uninstalled), app.Name));
                         logBuilder.AppendLine("Chocolatey uninstallation succeeded");
                         return InstallResult.Successful(
-                            $"Successfully uninstalled {app.Name}",
+                            string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_Succeeded, app.Name),
                             logBuilder.ToString(),
                             "Chocolatey",
                             alreadyInstalled: false);
@@ -744,8 +779,8 @@ try {{
                 string errorMsg = string.IsNullOrEmpty(wingetId) && string.IsNullOrEmpty(chocoPackage)
                     ? (rejectedInvalidPackageId
                         ? GetLogResource(nameof(Resources.Resources.AppManagement_InvalidPackageId))
-                        : "No uninstall sources available for this application")
-                    : "All uninstallation methods failed";
+                        : Resources.Resources.UninstallResult_NoSources)
+                    : Resources.Resources.UninstallResult_AllMethodsFailed;
 
                 progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Failed), app.Name));
                 logBuilder.AppendLine($"Uninstallation failed: {errorMsg}");
@@ -915,47 +950,82 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
                     rejectedInvalidPackageId = true;
                 }
 
-                InstallResult? result = null;
+                UpdateAttempt attempt;
                 if (string.Equals(preferredUpdateSource, UpdateSourcePolicy.SourceChocolatey, StringComparison.OrdinalIgnoreCase))
                 {
                     logBuilder.AppendLine($"Preferred update source: {UpdateSourcePolicy.SourceChocolatey}");
-                    result = await TryUpdateViaChocolateyAsync(
+                    attempt = await TryUpdateViaChocolateyAsync(
                         app,
                         chocoPackage,
                         hasApplicationData ? appData : null,
                         verifyCommandDetection: true,
+                        requireInstalled: false,
                         progressCallback,
                         logBuilder);
                 }
                 else if (string.Equals(preferredUpdateSource, UpdateSourcePolicy.SourceWinget, StringComparison.OrdinalIgnoreCase))
                 {
                     logBuilder.AppendLine($"Preferred update source: {UpdateSourcePolicy.SourceWinget}");
-                    result = await TryUpdateViaWingetAsync(app, wingetId, progressCallback, logBuilder);
+                    attempt = await TryUpdateViaWingetAsync(app, wingetId, progressCallback, logBuilder);
                 }
                 else
                 {
-                    result = await TryUpdateViaWingetAsync(app, wingetId, progressCallback, logBuilder);
-                    result ??= await TryUpdateViaChocolateyAsync(
-                        app,
-                        chocoPackage,
-                        appData: null,
-                        verifyCommandDetection: false,
-                        progressCallback,
-                        logBuilder);
+                    attempt = await TryUpdateViaWingetAsync(app, wingetId, progressCallback, logBuilder);
+                    // A timed out installer may still be running: a second source must not start beside it.
+                    if (attempt.Result is null && attempt.Failure?.TimedOut != true)
+                    {
+                        UpdateAttempt fallback = await TryUpdateViaChocolateyAsync(
+                            app,
+                            chocoPackage,
+                            appData: null,
+                            verifyCommandDetection: false,
+                            requireInstalled: true,
+                            progressCallback,
+                            logBuilder);
+                        attempt = attempt.Then(fallback);
+                    }
                 }
 
-                if (result != null)
+                if (attempt.Result != null)
                 {
-                    return result;
+                    return attempt.Result;
+                }
+
+                if (attempt.Failure != null)
+                {
+                    string failureMessage = string.Format(
+                        CultureInfo.CurrentCulture,
+                        Resources.Resources.UpdateResult_Failed,
+                        attempt.Failure.Source,
+                        attempt.Failure.Reason);
+                    progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Failed), app.Name));
+                    logBuilder.AppendLine($"Update failed: {attempt.Failure.Source} exit code {attempt.Failure.ExitCode}");
+                    return new InstallResult
+                    {
+                        Success = false,
+                        Message = failureMessage,
+                        Logs = logBuilder.ToString(),
+                        ExitCode = attempt.Failure.ExitCode
+                    };
+                }
+
+                if (attempt.NotManaged)
+                {
+                    logBuilder.AppendLine("Update unavailable: no package manager manages this installation");
+                    return new InstallResult
+                    {
+                        Success = false,
+                        UpdateUnavailable = true,
+                        Message = string.Format(CultureInfo.CurrentCulture, Resources.Resources.UpdateResult_Unavailable, app.Name),
+                        Logs = logBuilder.ToString()
+                    };
                 }
 
                 string errorMsg = UpdateSourcePolicy.IsPreferredSourceUnavailable(preferredUpdateSource, wingetId, chocoPackage)
-                    ? $"Preferred update source {preferredUpdateSource} is not available for this application"
-                    : string.IsNullOrEmpty(wingetId) && string.IsNullOrEmpty(chocoPackage)
-                    ? (rejectedInvalidPackageId
+                    ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.UpdateResult_PreferredSourceUnavailable, preferredUpdateSource)
+                    : rejectedInvalidPackageId
                         ? GetLogResource(nameof(Resources.Resources.AppManagement_InvalidPackageId))
-                        : "No update sources available for this application")
-                    : "All update methods failed";
+                        : Resources.Resources.UpdateResult_NoSources;
 
                 progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Failed), app.Name));
                 logBuilder.AppendLine($"Update failed: {errorMsg}");
@@ -974,7 +1044,7 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     /// <inheritdoc/>
     public Task<bool> LaunchApplicationAsync(ApplicationModel app) => _launcher.LaunchApplicationAsync(app);
 
-    private async Task<InstallResult?> TryUpdateViaWingetAsync(
+    private async Task<UpdateAttempt> TryUpdateViaWingetAsync(
         ApplicationModel app,
         string? wingetId,
         Action<string>? progressCallback,
@@ -982,85 +1052,225 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     {
         if (string.IsNullOrEmpty(wingetId))
         {
-            return null;
+            return UpdateAttempt.NotAttempted;
         }
 
         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_UpdatingViaWinget), wingetId));
         logBuilder.AppendLine($"Updating via Winget: {wingetId}");
 
-        (bool Success, int ExitCode, string Output) wingetResult = await ExecuteUpdateCommandAsync(
+        VendorCommandResult wingetResult = await RunUpdateCommandAsync(
             "winget",
             $"upgrade --id \"{wingetId}\" --silent --accept-package-agreements --accept-source-agreements",
             logBuilder);
 
-        if (wingetResult.Success)
+        bool restartRequired = PackageManagerExitCodes.IsWingetRestart(wingetResult.ExitCode);
+        if (wingetResult.Success || restartRequired)
         {
             progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Updated), app.Name));
             logBuilder.AppendLine("Winget update succeeded");
-            return InstallResult.Successful(
-                $"Successfully updated {app.Name}",
-                logBuilder.ToString(),
-                UpdateSourcePolicy.SourceWinget);
+            return UpdateAttempt.Done(CreateUpdatedResult(
+                app, UpdateSourcePolicy.SourceWinget, wingetResult.ExitCode, restartRequired, logBuilder));
         }
 
-        if (wingetResult.ExitCode == -1978335189)
+        if (PackageManagerExitCodes.IsWingetUpToDate(wingetResult.ExitCode))
         {
-            progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_AlreadyUpToDate), app.Name));
-            logBuilder.AppendLine("Application is already up to date");
-            return InstallResult.Successful(
-                $"{app.Name} is already up to date",
-                logBuilder.ToString(),
-                UpdateSourcePolicy.SourceWinget,
-                alreadyInstalled: true);
+            // Nothing applicable is not proof that no newer version exists, so it has its own text.
+            bool noApplicableUpdate = wingetResult.ExitCode == PackageManagerExitCodes.Winget.UpdateNotApplicable;
+            progressCallback?.Invoke(LogFormat(
+                noApplicableUpdate
+                    ? nameof(Resources.Resources.UpdateResult_NoApplicableUpdate)
+                    : nameof(Resources.Resources.AppManagement_AlreadyUpToDate),
+                app.Name));
+            logBuilder.AppendLine(noApplicableUpdate ? "No applicable update available" : "Application is already up to date");
+            return UpdateAttempt.Done(new InstallResult
+            {
+                Success = true,
+                AlreadyInstalled = true,
+                Message = string.Format(
+                    CultureInfo.CurrentCulture,
+                    noApplicableUpdate
+                        ? Resources.Resources.UpdateResult_NoApplicableUpdate
+                        : Resources.Resources.UpdateResult_AlreadyUpToDate,
+                    app.Name),
+                Logs = logBuilder.ToString(),
+                Method = UpdateSourcePolicy.SourceWinget,
+                MethodType = UpdateSourcePolicy.SourceWinget.ToInstallationMethod(),
+                ExitCode = wingetResult.ExitCode
+            });
         }
 
         logBuilder.AppendLine($"Winget update failed (exit code: {wingetResult.ExitCode})");
-        return null;
+
+        // Winget manages the application but will never update it: no other source may override that.
+        string? blockedReason = wingetResult.ExitCode switch
+        {
+            PackageManagerExitCodes.Winget.InstalledVersionUnknown => Resources.Resources.UpdateUnavailable_VersionUnknown,
+            PackageManagerExitCodes.Winget.PackagePinned => Resources.Resources.UpdateUnavailable_Pinned,
+            _ => null
+        };
+        if (blockedReason != null)
+        {
+            return UpdateAttempt.Done(new InstallResult
+            {
+                Success = false,
+                UpdateUnavailable = true,
+                UnavailableReason = blockedReason,
+                Message = string.Format(CultureInfo.CurrentCulture, Resources.Resources.Status_UpdateUnavailableReason, blockedReason),
+                Logs = logBuilder.ToString(),
+                ExitCode = wingetResult.ExitCode
+            });
+        }
+
+        return wingetResult.NotStarted || wingetResult.ExitCode == PackageManagerExitCodes.Winget.NoPackageFound
+            ? UpdateAttempt.Unmanaged
+            : UpdateAttempt.Failed(UpdateSourcePolicy.SourceWinget, wingetResult);
     }
 
-    private async Task<InstallResult?> TryUpdateViaChocolateyAsync(
+    private async Task<UpdateAttempt> TryUpdateViaChocolateyAsync(
         ApplicationModel app,
         string? chocoPackage,
         JsonElement? appData,
         bool verifyCommandDetection,
+        bool requireInstalled,
         Action<string>? progressCallback,
         StringBuilder logBuilder)
     {
         if (string.IsNullOrEmpty(chocoPackage))
         {
-            return null;
+            return UpdateAttempt.NotAttempted;
         }
 
         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_UpdatingViaChocolatey), chocoPackage));
         logBuilder.AppendLine($"Updating via Chocolatey: {chocoPackage}");
 
-        (bool Success, int ExitCode, string Output) chocoResult = await ExecuteUpdateCommandAsync(
+        // Chocolatey must not install a second copy of an application it does not manage.
+        string installedSwitch = requireInstalled ? " --fail-on-not-installed" : string.Empty;
+        VendorCommandResult chocoResult = await RunUpdateCommandAsync(
             "choco",
-            $"upgrade {chocoPackage} -y --no-progress",
+            $"upgrade {chocoPackage} -y --no-progress{installedSwitch}",
             logBuilder);
 
-        if (chocoResult.Success)
+        bool restartRequired = PackageManagerExitCodes.IsInstallerRestart(chocoResult.ExitCode);
+        if (chocoResult.Success || restartRequired)
         {
             if (verifyCommandDetection &&
                 appData.HasValue &&
                 !await VerifyCommandDetectionAsync(appData.Value, logBuilder))
             {
                 progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Failed), app.Name));
-                return InstallResult.Failed(
-                    "Chocolatey update completed but post-update verification failed",
-                    logBuilder.ToString());
+                return UpdateAttempt.Done(InstallResult.Failed(
+                    Resources.Resources.UpdateResult_VerificationFailed,
+                    logBuilder.ToString()));
             }
 
             progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Updated), app.Name));
             logBuilder.AppendLine("Chocolatey update succeeded");
-            return InstallResult.Successful(
-                $"Successfully updated {app.Name}",
-                logBuilder.ToString(),
-                UpdateSourcePolicy.SourceChocolatey);
+            return UpdateAttempt.Done(CreateUpdatedResult(
+                app, UpdateSourcePolicy.SourceChocolatey, chocoResult.ExitCode, restartRequired, logBuilder));
         }
 
         logBuilder.AppendLine($"Chocolatey update failed (exit code: {chocoResult.ExitCode})");
-        return null;
+        if (chocoResult.NotStarted ||
+            (requireInstalled && !await IsManagedByChocolateyAsync(chocoPackage, chocoResult.TimedOut, logBuilder)))
+        {
+            return UpdateAttempt.Unmanaged;
+        }
+
+        return UpdateAttempt.Failed(UpdateSourcePolicy.SourceChocolatey, chocoResult);
+    }
+
+    /// <summary>
+    /// Same rule as the engine: a failed upgrade only means "not managed" when the local
+    /// list proves the package is absent.
+    /// </summary>
+    private async Task<bool> IsManagedByChocolateyAsync(string chocoPackage, bool upgradeTimedOut, StringBuilder logBuilder)
+    {
+        if (upgradeTimedOut)
+        {
+            return true;
+        }
+
+        // Chocolatey 1.x searches the remote feed unless told otherwise; 2.x refuses the switch.
+        VendorCommandResult version = await RunUpdateCommandAsync("choco", "--version", logBuilder);
+        System.Text.RegularExpressions.Match major = Regex.Match(
+            version.Output, @"^\s*(\d+)\.\d+", RegexOptions.Multiline, DetectionRegexTimeout);
+        string localSwitch = version.Success && major.Success &&
+            int.Parse(major.Groups[1].Value, CultureInfo.InvariantCulture) < ChocolateyLocalListMajorVersion
+                ? " --local-only"
+                : string.Empty;
+
+        VendorCommandResult list = await RunUpdateCommandAsync(
+            "choco",
+            $"list {chocoPackage} --exact{localSwitch}",
+            logBuilder);
+
+        string packageLine = @"^\s*" + Regex.Escape(chocoPackage) + @"[\s|]+\d";
+        RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.Multiline;
+        return !Regex.IsMatch(list.Output, @"^\s*\d+ packages? installed", options, DetectionRegexTimeout) ||
+            Regex.IsMatch(list.Output, packageLine, options, DetectionRegexTimeout);
+    }
+
+    private static InstallResult CreateUpdatedResult(
+        ApplicationModel app,
+        string source,
+        int exitCode,
+        bool restartRequired,
+        StringBuilder logBuilder)
+    {
+        return new InstallResult
+        {
+            Success = true,
+            Message = string.Format(CultureInfo.CurrentCulture, Resources.Resources.UpdateResult_Updated, app.Name),
+            Logs = logBuilder.ToString(),
+            Method = source,
+            MethodType = source.ToInstallationMethod(),
+            RestartRequired = restartRequired,
+            ExitCode = exitCode
+        };
+    }
+
+    private static string GetUpdateFailureReason(int exitCode) => exitCode switch
+    {
+        PackageManagerExitCodes.Winget.InstallInProgress or
+            PackageManagerExitCodes.General.InstallInProgress => Resources.Resources.UpdateFailure_InstallerBusy,
+        PackageManagerExitCodes.Winget.RebootRequiredForInstall => Resources.Resources.UpdateFailure_RestartFirst,
+        PackageManagerExitCodes.Winget.DownloadFailed or
+            PackageManagerExitCodes.Winget.DownloadSizeMismatch => Resources.Resources.UpdateFailure_Download,
+        PackageManagerExitCodes.Winget.NoNetwork => Resources.Resources.UpdateFailure_Network,
+        PackageManagerExitCodes.Winget.InstallerHashMismatch => Resources.Resources.UpdateFailure_Hash,
+        PackageManagerExitCodes.Winget.PackageInUse or
+            PackageManagerExitCodes.Winget.FileInUse => Resources.Resources.UpdateFailure_InUse,
+        PackageManagerExitCodes.Winget.NoApplicableInstaller => Resources.Resources.UpdateFailure_NoInstaller,
+        _ => string.Format(CultureInfo.CurrentCulture, Resources.Resources.UpdateFailure_ExitCode, exitCode)
+    };
+
+    /// <summary>The first real failure of an update, kept for the final message.</summary>
+    private sealed record UpdateFailure(string Source, int ExitCode, string Reason, bool TimedOut);
+
+    /// <summary>
+    /// Outcome of trying one update source: a final result, a failure that still allows
+    /// the other source, or the proof that this source does not manage the application.
+    /// </summary>
+    private sealed record UpdateAttempt(InstallResult? Result, UpdateFailure? Failure, bool NotManaged)
+    {
+        public static UpdateAttempt NotAttempted { get; } = new(null, null, NotManaged: false);
+
+        public static UpdateAttempt Unmanaged { get; } = new(null, null, NotManaged: true);
+
+        public static UpdateAttempt Done(InstallResult result) => new(result, null, NotManaged: false);
+
+        public static UpdateAttempt Failed(string source, VendorCommandResult command)
+            => new(
+                null,
+                new UpdateFailure(
+                    source,
+                    command.ExitCode,
+                    command.TimedOut ? Resources.Resources.UpdateFailure_TimedOut : GetUpdateFailureReason(command.ExitCode),
+                    command.TimedOut),
+                NotManaged: false);
+
+        public UpdateAttempt Then(UpdateAttempt next)
+            => new(next.Result, Failure ?? next.Failure, NotManaged || next.NotManaged);
     }
 
     private async Task<bool> VerifyCommandDetectionAsync(JsonElement appData, StringBuilder logBuilder)
@@ -1162,8 +1372,33 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         string arguments,
         StringBuilder logBuilder)
     {
-        VendorCommandResult result = await _commandRunner.RunAsync(command, arguments, "Update command", logBuilder);
+        VendorCommandResult result = await RunVendorUpdateCommandAsync(command, arguments, logBuilder);
+        if (CommandCompletion.Value is StrongBox<VendorCommandResult?> completion)
+        {
+            completion.Value = result;
+        }
+
         return (result.Success, result.ExitCode, result.Output);
+    }
+
+    /// <summary>
+    /// Starts the package manager process of an update command.
+    /// </summary>
+    private protected virtual Task<VendorCommandResult> RunVendorUpdateCommandAsync(
+        string command,
+        string arguments,
+        StringBuilder logBuilder)
+        => _commandRunner.RunAsync(command, arguments, "Update command", logBuilder);
+
+    private async Task<VendorCommandResult> RunUpdateCommandAsync(
+        string command,
+        string arguments,
+        StringBuilder logBuilder)
+    {
+        StrongBox<VendorCommandResult?> completion = new();
+        CommandCompletion.Value = completion;
+        (bool Success, int ExitCode, string Output) result = await ExecuteUpdateCommandAsync(command, arguments, logBuilder);
+        return completion.Value ?? new VendorCommandResult(result.Success, result.ExitCode, result.Output);
     }
 
     /// <summary>
