@@ -7,6 +7,7 @@
         xmlns:loc="clr-namespace:WinForge.GUI.Resources"
         xmlns:viewModels="clr-namespace:WinForge.GUI.ViewModels"
         xmlns:uc="clr-namespace:WinForge.GUI.UserControls"
+        xmlns:models="clr-namespace:WinForge.GUI.Models"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=viewModels:ApplicationEditorViewModel}"
         Title="{Binding DialogTitle}"
@@ -127,7 +128,8 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <Slider Value="{Binding Application.DefaultPriority}"
-                                    Minimum="1" Maximum="100"
+                                    Minimum="{x:Static models:EditableApplicationModel.MinimumPriorityValue}"
+                                    Maximum="{x:Static models:EditableApplicationModel.MaximumPriorityValue}"
                                     TickFrequency="10"
                                     IsSnapToTickEnabled="False"
                                     AutomationProperties.Name="{loc:Loc Col_Priority}"/>

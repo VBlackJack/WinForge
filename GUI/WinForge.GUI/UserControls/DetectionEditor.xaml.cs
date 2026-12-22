@@ -337,7 +337,7 @@ public partial class DetectionEditor : UserControl
         }
         else
         {
-            // Neutral/informational state (e.g. StoreApp check not supported): reset stale success/error icon.
+            // Neutral/informational state (e.g. unknown detection method): reset stale success/error icon.
             TestResultIcon.Symbol = SymbolRegular.Info24;
             TestResultIcon.Foreground = Application.Current?.TryFindResource("TextFillColorSecondaryBrush") as Brush ?? new SolidColorBrush(Colors.Gray);
         }
@@ -370,14 +370,7 @@ public partial class DetectionEditor : UserControl
         try
         {
             DetectionMethod method = Method.ToDetectionMethod();
-            if (method == DetectionMethod.StoreApp)
-            {
-                TestSuccess = null;
-                TestResult = Loc.Detection_StoreAppCheckNotSupported;
-                return;
-            }
-
-            DetectionConfiguration config = BuildConfiguration(method);
+            DetectionConfiguration config = BuildConfiguration(method, Path, VersionKey);
             DetectionProbeResult result = await _probe.ProbeAsync(config, PathValidationPolicy.AdHoc);
             ApplyResult(method, result);
         }
@@ -395,24 +388,30 @@ public partial class DetectionEditor : UserControl
     /// <summary>
     /// Builds a detection configuration from the editor fields.
     /// </summary>
-    private DetectionConfiguration BuildConfiguration(DetectionMethod method)
+    internal static DetectionConfiguration BuildConfiguration(
+        DetectionMethod method,
+        string path,
+        string versionKey)
     {
         DetectionConfiguration config = new DetectionConfiguration { Method = method.ToString() };
 
         switch (method)
         {
             case DetectionMethod.Registry:
-                config.Path = Path;
-                config.VersionKey = VersionKey;
+                config.Path = path;
+                config.VersionKey = versionKey;
                 break;
             case DetectionMethod.File:
-                config.Path = Path;
+                config.Path = path;
                 break;
             case DetectionMethod.Command:
-                config.Command = Path;
+                config.Command = path;
                 break;
             case DetectionMethod.WindowsFeature:
-                config.FeatureName = Path;
+                config.FeatureName = path;
+                break;
+            case DetectionMethod.StoreApp:
+                config.PackageName = path;
                 break;
         }
 

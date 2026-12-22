@@ -28,6 +28,23 @@ namespace WinForge.GUI.Models;
 /// </summary>
 public partial class EditableApplicationModel : ObservableValidator, IValidatableObject
 {
+    /// <summary>Lowest installation priority value accepted by the database schema.</summary>
+    public const int MinimumPriority = 1;
+
+    /// <summary>Highest installation priority value accepted by the database schema.</summary>
+    public const int MaximumPriority = 255;
+
+    /// <summary>
+    /// The same bounds typed for range controls: {x:Static} applies no conversion.
+    /// </summary>
+    public const double MinimumPriorityValue = MinimumPriority;
+
+    /// <inheritdoc cref="MinimumPriorityValue"/>
+    public const double MaximumPriorityValue = MaximumPriority;
+
+    /// <summary>InstallMethod of an entry that enables a Windows feature and has no package source.</summary>
+    public const string WindowsFeatureInstallMethod = "WindowsFeature";
+
     /// <summary>
     /// Unique identifier for the application (e.g., "GoogleChrome").
     /// Used as the key in the applications.json dictionary.
@@ -75,9 +92,9 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
     [ObservableProperty]
     private ApplicationDetectionModel? _detection;
 
-    /// <summary>Default installation priority (1-100, lower = higher priority).</summary>
+    /// <summary>Default installation priority (lower = higher priority).</summary>
     [ObservableProperty]
-    [Range(1, 100, ErrorMessageResourceName = nameof(Resources.Resources.Validation_EditApp_Priority_Range), ErrorMessageResourceType = typeof(Resources.Resources))]
+    [Range(MinimumPriority, MaximumPriority, ErrorMessageResourceName = nameof(Resources.Resources.Validation_EditApp_Priority_Range), ErrorMessageResourceType = typeof(Resources.Resources))]
     private int _defaultPriority = 50;
 
     /// <summary>Whether this application is required by default in profiles.</summary>
@@ -105,13 +122,23 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
     [ValidUrl(ErrorMessageResourceName = nameof(Resources.Resources.Validation_EditApp_Homepage_InvalidUrl), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string _homepage = string.Empty;
 
+    /// <summary>Overrides how the entry is installed; not editable, kept for validation.</summary>
+    public string InstallMethod { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether the entry lacks the package source its installation needs.
+    /// </summary>
+    public bool IsMissingInstallSource =>
+        !string.Equals(InstallMethod, WindowsFeatureInstallMethod, StringComparison.OrdinalIgnoreCase) &&
+        (Sources is null || !Sources.HasAnySource());
+
     /// <summary>
     /// Validates the model as a whole (cross-property validation).
     /// </summary>
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // At least one installation source must be configured
-        if (Sources is null || !Sources.HasAnySource())
+        if (IsMissingInstallSource)
         {
             yield return new ValidationResult(
                 Resources.Resources.Validation_EditApp_Sources_Required,
@@ -131,6 +158,7 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
             Category = this.Category,
             Description = this.Description,
             Sources = this.Sources.Clone(),
+            InstallMethod = this.InstallMethod,
             InstallArguments = this.InstallArguments,
             PreferredUpdateSource = this.PreferredUpdateSource,
             Detection = this.Detection?.Clone(),
@@ -171,7 +199,7 @@ public partial class ApplicationSourcesModel : ObservableValidator
 
     /// <summary>Microsoft Store app ID (e.g., "9NBLGGH4NNS1").</summary>
     [ObservableProperty]
-    [RegularExpression(@"^[A-Za-z0-9]{12}$", ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Store_Pattern), ErrorMessageResourceType = typeof(Resources.Resources))]
+    [RegularExpression(@"^(XP)?[A-Za-z0-9]{12}$", ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Store_Pattern), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string? _store;
 
     /// <summary>Direct download URL for the installer.</summary>

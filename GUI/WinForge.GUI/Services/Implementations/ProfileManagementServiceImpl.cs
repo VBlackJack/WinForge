@@ -347,6 +347,13 @@ public class ProfileManagementServiceImpl : IProfileManagementService
                 app.IsRequired = true;
             }
         }
+        else
+        {
+            // The saved id stays in the profile, but nothing can install it any more.
+            app.Category = Loc.Profile_App_NotInCatalog;
+            app.StatusMessage = Loc.Profile_App_NotInCatalog;
+            app.IsSelected = false;
+        }
 
         return app;
     }

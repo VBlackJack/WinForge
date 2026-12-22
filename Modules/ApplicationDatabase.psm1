@@ -72,6 +72,16 @@ $Script:DatabaseLastModified = $null
 $Script:FileWatcher = $null
 $Script:FileWatcherEnabled = $false
 
+# Bounds of DefaultPriority, as declared by Schemas/applications-database.schema.json
+$script:MinimumPriority = 1
+$script:MaximumPriority = 255
+
+# Entries installed this way enable a Windows feature and have no package source
+$script:WindowsFeatureInstallMethod = 'WindowsFeature'
+
+# Optional fields an edit may set or clear
+$script:ClearableOptionalProperties = @('InstallArguments', 'PreferredUpdateSource')
+
 # === FILE WATCHER FUNCTIONS ===
 
 function Enable-DatabaseFileWatcher {
@@ -976,6 +986,19 @@ function New-ApplicationDatabaseEntry {
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'Verified' -Value ([bool]$verified)
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'Homepage' -Value (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Homepage' -DefaultValue '')
 
+    # A property the caller did not send keeps its stored value; a blank one clears it.
+    foreach ($name in $script:ClearableOptionalProperties) {
+        $property = $Application.PSObject.Properties[$name]
+        if ($null -eq $property) { continue }
+
+        if (-not [string]::IsNullOrWhiteSpace([string]$property.Value)) {
+            Set-JsonObjectProperty -InputObject $entry -PropertyName $name -Value $property.Value
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace([string](Get-ObjectPropertyValue -InputObject $entry -PropertyName $name))) {
+            $entry.PSObject.Properties.Remove($name)
+        }
+    }
+
     return $entry
 }
 
@@ -1357,7 +1380,7 @@ function Test-ApplicationConfiguration {
     if ([string]::IsNullOrWhiteSpace($Application.AppId)) {
         $errors += [PSCustomObject]@{ Field = 'AppId'; Message = (Get-LogString 'database.validation.appid_required') }
     }
-    elseif ($Application.AppId -notmatch '^[A-Za-z][A-Za-z0-9\.\-_]*$') {
+    elseif ($Application.AppId -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-_]*$') {
         $errors += [PSCustomObject]@{ Field = 'AppId'; Message = (Get-LogString 'database.validation.appid_format') }
     }
     elseif ($IsNew) {
@@ -1387,7 +1410,8 @@ function Test-ApplicationConfiguration {
         if (-not [string]::IsNullOrWhiteSpace($Application.Sources.DirectUrl)) { $hasSources = $true }
     }
 
-    if (-not $hasSources) {
+    $installMethod = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'InstallMethod')
+    if (-not $hasSources -and $installMethod -ne $script:WindowsFeatureInstallMethod) {
         $errors += [PSCustomObject]@{ Field = 'Sources'; Message = (Get-LogString 'database.validation.source_required') }
     }
 
@@ -1406,8 +1430,8 @@ function Test-ApplicationConfiguration {
     }
 
     # Validate Priority
-    if ($Application.DefaultPriority -and ($Application.DefaultPriority -lt 1 -or $Application.DefaultPriority -gt 100)) {
-        $errors += [PSCustomObject]@{ Field = 'DefaultPriority'; Message = (Get-LogString 'database.validation.priority_range') }
+    if ($Application.DefaultPriority -and ($Application.DefaultPriority -lt $script:MinimumPriority -or $Application.DefaultPriority -gt $script:MaximumPriority)) {
+        $errors += [PSCustomObject]@{ Field = 'DefaultPriority'; Message = (Get-LogString 'database.validation.priority_range' @{ Minimum = $script:MinimumPriority; Maximum = $script:MaximumPriority }) }
     }
 
     return [PSCustomObject]@{
@@ -1487,6 +1511,10 @@ function Set-Application {
             }
         }
 
+        if ($apps.Contains($Application.AppId)) {
+            Remove-StaleChecksum -Entry $appToSave -StoredEntry $apps[$Application.AppId]
+        }
+
         # Add or update
         $apps[$Application.AppId] = $appToSave
 
@@ -1505,6 +1533,47 @@ function Set-Application {
         return [PSCustomObject]@{
             Success = $false
             Errors = @([PSCustomObject]@{ Field = 'Exception'; Message = $_.Exception.Message })
+        }
+    }
+}
+
+<#
+.SYNOPSIS
+    Drops the expected checksum of a file the entry no longer downloads.
+.DESCRIPTION
+    A checksum belongs to the file behind its URL: when DirectUrl changes and the
+    checksum does not, keeping it would make the engine refuse the new file.
+#>
+function Remove-StaleChecksum {
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Entry,
+
+        [Parameter(Mandatory)]
+        [PSCustomObject]$StoredEntry
+    )
+
+    $sources = Get-ObjectPropertyValue -InputObject $Entry -PropertyName 'Sources' -DefaultValue $null
+    $stored = Get-ObjectPropertyValue -InputObject $StoredEntry -PropertyName 'Sources' -DefaultValue $null
+    if ($null -eq $sources -or $null -eq $stored) {
+        return
+    }
+
+    $url = [string](Get-ObjectPropertyValue -InputObject $sources -PropertyName 'DirectUrl' -DefaultValue '')
+    $storedUrl = [string](Get-ObjectPropertyValue -InputObject $stored -PropertyName 'DirectUrl' -DefaultValue '')
+    if ($url -ceq $storedUrl) {
+        return
+    }
+
+    # The editor writes the hash under both names; only ExpectedSHA256 is enforced.
+    $hashNames = @('ExpectedSHA256', 'SHA256')
+    $storedHashes = @($hashNames |
+        ForEach-Object { [string](Get-ObjectPropertyValue -InputObject $stored -PropertyName $_ -DefaultValue '') } |
+        Where-Object { $_ })
+    foreach ($name in $hashNames) {
+        $property = $sources.PSObject.Properties[$name]
+        if ($property -and $storedHashes -contains [string]$property.Value) {
+            $sources.PSObject.Properties.Remove($name)
         }
     }
 }
