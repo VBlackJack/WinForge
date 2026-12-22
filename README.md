@@ -55,7 +55,7 @@ To reuse your selection, click **Save Profile**. To change the selected profile,
 
 ## What to expect
 
-- The catalog contains **201 applications**. Sources and installation support vary by application; the entire catalog is not certified.
+- The catalog contains **203 applications**. Sources and installation support vary by application; the entire catalog is not certified.
 - Installation and runtime validation are different. Virtualization applications are outside the runtime coverage of our disposable VM tests. Validate them on suitable physical hardware or a supported nested-virtualization setup.
 - A deployment installs applications only. Windows settings and the Start menu are changed only with `-ApplySystemConfig`.
 - Rollback can remove supported newly installed packages. It does not restore an older application version or Windows configuration.
