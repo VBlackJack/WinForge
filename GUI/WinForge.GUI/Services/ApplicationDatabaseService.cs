@@ -1020,12 +1020,11 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         {
             // Names and packages identify the application, not the method that looks for it.
             JsonObject kept = new JsonObject();
-            foreach (string name in MethodIndependentDetectionFields)
+            foreach (KeyValuePair<string, JsonNode?> field in MethodIndependentDetectionFields
+                .Select(name => FindProperty(detection, name))
+                .OfType<KeyValuePair<string, JsonNode?>>())
             {
-                if (FindProperty(detection, name) is KeyValuePair<string, JsonNode?> field)
-                {
-                    kept[field.Key] = field.Value?.DeepClone();
-                }
+                kept[field.Key] = field.Value?.DeepClone();
             }
 
             existing[detectionKey] = kept;
@@ -1034,10 +1033,16 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
 
     private static bool TryFindProperty(JsonObject node, string name, out string key, out JsonNode? value)
     {
-        KeyValuePair<string, JsonNode?>? property = FindProperty(node, name);
-        key = property?.Key ?? name;
-        value = property?.Value;
-        return property != null;
+        if (FindProperty(node, name) is not KeyValuePair<string, JsonNode?> property)
+        {
+            key = name;
+            value = null;
+            return false;
+        }
+
+        key = property.Key;
+        value = property.Value;
+        return true;
     }
 
     private static KeyValuePair<string, JsonNode?>? FindProperty(JsonObject node, string name)

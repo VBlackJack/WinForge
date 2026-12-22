@@ -589,10 +589,10 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
 
             Collection<System.Management.Automation.PSObject> results = ps.Invoke();
 
-            foreach (System.Management.Automation.PSObject? result in results)
+            foreach (System.Management.Automation.PSObject result in results
+                .OfType<System.Management.Automation.PSObject>()
+                .Where(row => row.BaseObject != null))
             {
-                if (result?.BaseObject == null) continue;
-
                 string? id = result.Properties["Id"]?.Value?.ToString();
                 string? name = result.Properties["Name"]?.Value?.ToString();
 
@@ -634,10 +634,10 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
 
             Collection<System.Management.Automation.PSObject> results = ps.Invoke();
 
-            foreach (System.Management.Automation.PSObject? result in results)
+            foreach (System.Management.Automation.PSObject result in results
+                .OfType<System.Management.Automation.PSObject>()
+                .Where(row => row.BaseObject != null))
             {
-                if (result?.BaseObject == null) continue;
-
                 string? id = result.Properties["Id"]?.Value?.ToString();
                 if (string.IsNullOrEmpty(id)) continue;
 

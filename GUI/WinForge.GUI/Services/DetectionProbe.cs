@@ -318,9 +318,9 @@ public sealed class DetectionProbe : IDetectionProbe
         Func<string, DetectionProbeResult> probeCandidate)
     {
         List<DetectionProbeResult> misses = new List<DetectionProbeResult>();
-        foreach (string candidate in candidates)
+        // Select is lazy: nothing after the first match is probed.
+        foreach (DetectionProbeResult result in candidates.Select(probeCandidate))
         {
-            DetectionProbeResult result = probeCandidate(candidate);
             if (result.Outcome == DetectionOutcome.Found)
             {
                 return result;

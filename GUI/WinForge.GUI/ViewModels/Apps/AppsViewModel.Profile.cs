@@ -913,20 +913,16 @@ public partial class AppsViewModel
             return appIds;
         }
 
-        foreach (JsonElement appElement in appsElement.EnumerateArray())
-        {
-            string? appId = appElement.ValueKind switch
+        // Added at once: the elements cannot be read after the document is disposed.
+        appIds.AddRange(appsElement.EnumerateArray()
+            .Select(appElement => appElement.ValueKind switch
             {
                 JsonValueKind.String => appElement.GetString(),
                 JsonValueKind.Object => JsonHelper.GetJsonString(appElement, "AppId"),
                 _ => null
-            };
-
-            if (!string.IsNullOrEmpty(appId))
-            {
-                appIds.Add(appId);
-            }
-        }
+            })
+            .OfType<string>()
+            .Where(appId => appId.Length > 0));
 
         return appIds;
     }

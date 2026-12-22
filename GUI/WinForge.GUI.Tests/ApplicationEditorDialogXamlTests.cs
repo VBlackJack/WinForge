@@ -69,21 +69,18 @@ public sealed class ApplicationEditorDialogXamlTests
             .Element(XName.Get("ResourceDictionary", PresentationNamespace))!;
 
         // The namespaces are declared on the root, which is left behind.
-        foreach (XAttribute declaration in application.Attributes().Where(attribute => attribute.IsNamespaceDeclaration))
+        foreach (XAttribute declaration in application.Attributes()
+            .Where(attribute => attribute.IsNamespaceDeclaration && dictionary.Attribute(attribute.Name) == null))
         {
-            if (dictionary.Attribute(declaration.Name) == null)
-            {
-                dictionary.Add(new XAttribute(declaration));
-            }
+            dictionary.Add(new XAttribute(declaration));
         }
 
-        foreach (XElement element in dictionary.Descendants())
+        foreach (XAttribute source in dictionary.Descendants()
+            .Select(element => element.Attribute("Source"))
+            .OfType<XAttribute>()
+            .Where(attribute => attribute.Value.StartsWith("Resources/", StringComparison.Ordinal)))
         {
-            XAttribute? source = element.Attribute("Source");
-            if (source != null && source.Value.StartsWith("Resources/", StringComparison.Ordinal))
-            {
-                source.Value = "pack://application:,,,/WinForge.GUI;component/" + source.Value;
-            }
+            source.Value = "pack://application:,,,/WinForge.GUI;component/" + source.Value;
         }
 
         return (ResourceDictionary)XamlReader.Parse(Qualify(dictionary.ToString(SaveOptions.DisableFormatting)));

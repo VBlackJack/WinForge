@@ -162,6 +162,27 @@ public class DetectionProbeRuleTests
     }
 
     [Fact]
+    public void ProbeCandidates_AfterTheFirstMatch_ProbesNothingMore()
+    {
+        List<string> probed = [];
+        Func<string, DetectionProbeResult> probe = candidate =>
+        {
+            probed.Add(candidate);
+            return candidate == "absent"
+                ? DetectionProbeResult.NotFound()
+                : DetectionProbeResult.Found(DetectionSource.File, null);
+        };
+        System.Reflection.MethodInfo method = typeof(DetectionProbe).GetMethod(
+            "ProbeCandidates",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        object? result = method.Invoke(null, [new[] { "absent", "present", "later" }, probe]);
+
+        Assert.Equal(DetectionOutcome.Found, ((DetectionProbeResult)result!).Outcome);
+        Assert.Equal(["absent", "present"], probed);
+    }
+
+    [Fact]
     public void DetectionConfiguration_ReadsAlternatePathsAndPackageName()
     {
         DetectionConfiguration configuration = JsonSerializer.Deserialize<DetectionConfiguration>(
