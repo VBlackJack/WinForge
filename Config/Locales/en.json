@@ -313,7 +313,13 @@
       "signature_failed": "Chocolatey bootstrap signature validation failed for {Path}. Expected publisher: {ExpectedPublisher}",
       "installed_success": "Chocolatey installed successfully",
       "install_failed": "Chocolatey installation failed: {Error}",
-      "install_failed_unknown": "Chocolatey installation failed: Unknown error"
+      "install_failed_unknown": "Chocolatey installation failed: Unknown error",
+      "untrusted_folder": "Chocolatey is not installed into {Folder}: {Path} can be changed by {Accounts}. WinForge does not delete or repair it. An administrator must check the content of {Folder}, then delete it, move it away, or make Administrators the owner of everything in it and remove the rights of other accounts, and run the prerequisites again.",
+      "untrusted_parent": "Chocolatey is not installed into {Folder}: {Path}, above it, can be changed by {Accounts}, who could replace the folder. Do not delete or move {Path}. An administrator must remove these rights on it, or choose another folder with the machine variable ChocolateyInstall.",
+      "untrusted_parent_link": "Chocolatey is not installed into {Folder}: {Path}, above it, is a link or junction. Do not delete it. An administrator must choose a folder that is not behind a link, with the machine variable ChocolateyInstall.",
+      "folder_missing": "Chocolatey is not installed: the folder {Folder} does not exist any more. Somebody else may be creating and deleting it. An administrator must find out who, then run the prerequisites again.",
+      "refused": "Chocolatey was found but is not run: {Error}",
+      "untrusted_link": "Chocolatey is not installed into {Folder}: {Path} is a link or junction. WinForge does not delete or repair it. An administrator must remove it, then run the prerequisites again."
     },
     "powershell": {
       "version_check": "Checking PowerShell version...",

@@ -196,6 +196,8 @@ Describe 'Prerequisites Module' {
             # If Chocolatey is installed, should return true without action
             # If not installed, would attempt installation (requires admin)
             $chocoInstalled = $null -ne (Get-Command -Name 'choco' -ErrorAction SilentlyContinue)
+            # Keep the verdict independent of how the real Chocolatey of this machine is set up
+            Mock Test-ElevatedProcess { $false } -ModuleName Prerequisites
             if ($chocoInstalled) {
                 $result = Install-Chocolatey
                 $result | Should -BeTrue
@@ -210,6 +212,11 @@ Describe 'Prerequisites Module' {
 
             try {
                 New-Item -Path $tempRoot -ItemType Directory -Force | Out-Null
+
+                # The install folder comes from the machine, not from the variable above: keep the
+                # test away from the real one. Its trust check has its own tests.
+                Mock Get-ChocolateyInstallFolder { $env:ChocolateyInstall } -ModuleName Prerequisites
+                Mock Assert-ChocolateyDirectoryTrusted { } -ModuleName Prerequisites
 
                 Mock Write-Status { } -ModuleName Prerequisites
                 Mock Get-LocalizedString { return $Key } -ModuleName Prerequisites

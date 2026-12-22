@@ -98,6 +98,21 @@ if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinu
     }
 }
 
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
+
+# Only these may own, or change, the folder whose content runs as administrator:
+# SYSTEM, Administrators, TrustedInstaller
+$script:ChocolateyTrustedSids = @('S-1-5-18', 'S-1-5-32-544',
+    'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+$script:UsersSid = 'S-1-5-32-545'
+# Chocolatey lets users write its own logs there
+$script:ChocolateyLogFolder = 'logs'
+# Rights on a parent that let someone swap the install folder: delete child, delete, change
+# permissions, take ownership, generic all and maximum allowed
+$script:ReplaceChildMask = 0x120D0040
+# A drive root cannot be deleted or renamed, whatever its DELETE right says
+$script:DeleteRight = 0x00010000
+
 # Exit codes of winget, Chocolatey and msiexec that leave the software installed.
 $script:WingetExitCodes = Get-ExitCodes -Manager 'Winget'
 $script:GeneralExitCodes = Get-ExitCodes -Manager 'General'
@@ -157,6 +172,49 @@ function Get-DownloadSources {
 
 # === ENVIRONMENT REFRESH ===
 
+function Select-EnvironmentValue {
+    <#
+    .SYNOPSIS
+        Chooses between the machine and the user value of an environment variable.
+    .DESCRIPTION
+        The user value wins, except for ChocolateyInstall: a standard user must not choose
+        the folder an elevated process installs to, or runs from.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [AllowNull()][AllowEmptyString()][string]$MachineValue,
+        [AllowNull()][AllowEmptyString()][string]$UserValue
+    )
+
+    if ($UserValue -and $Name -ne 'ChocolateyInstall') { return $UserValue }
+    return $MachineValue
+}
+
+function Set-RefreshedEnvironmentValue {
+    <#
+    .SYNOPSIS
+        Gives a variable of this process the value read from the registry.
+    .DESCRIPTION
+        ChocolateyInstall takes the machine value, or is removed: the value this process
+        inherited may be the user's.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [AllowNull()][AllowEmptyString()][string]$MachineValue,
+        [AllowNull()][AllowEmptyString()][string]$UserValue
+    )
+
+    $value = Select-EnvironmentValue -Name $Name -MachineValue $MachineValue -UserValue $UserValue
+    if ($value) {
+        [System.Environment]::SetEnvironmentVariable($Name, $value, 'Process')
+    } elseif ($Name -eq 'ChocolateyInstall') {
+        [System.Environment]::SetEnvironmentVariable($Name, $null, 'Process')
+    }
+}
+
 function Update-EnvironmentPath {
     <#
     .SYNOPSIS
@@ -202,12 +260,7 @@ function Update-EnvironmentPath {
             $machineValue = [System.Environment]::GetEnvironmentVariable($varName, 'Machine')
             $userValue = [System.Environment]::GetEnvironmentVariable($varName, 'User')
 
-            $value = if ($userValue) { $userValue } elseif ($machineValue) { $machineValue }
-
-            if ($value) {
-                [System.Environment]::SetEnvironmentVariable($varName, $value, 'Process')
-                Set-Item -Path "env:$varName" -Value $value -Force -ErrorAction SilentlyContinue
-            }
+            Set-RefreshedEnvironmentValue -Name $varName -MachineValue $machineValue -UserValue $userValue
         }
 
         Write-Verbose "Environment variables refreshed successfully"
@@ -301,6 +354,262 @@ function Invoke-ExternalProcess {
 
 # === CHOCOLATEY INSTALLATION ===
 
+function Get-ChocolateyInstallFolder {
+    <#
+    .SYNOPSIS
+        Returns the folder Chocolatey is installed to: the machine setting, else ProgramData.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()][AllowEmptyString()]
+        [string]$MachineValue = [Environment]::GetEnvironmentVariable('ChocolateyInstall', 'Machine')
+    )
+
+    if ($MachineValue) { return [System.IO.Path]::GetFullPath($MachineValue) }
+    return Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'chocolatey'
+}
+
+function Get-AccountDisplayName {
+    <# .SYNOPSIS Returns the account name of a SID, or the SID when it has none. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$Sid)
+
+    try {
+        return [System.Security.Principal.SecurityIdentifier]::new($Sid).Translate([System.Security.Principal.NTAccount]).Value
+    } catch {
+        return $Sid
+    }
+}
+
+function Assert-ChocolateyItemTrusted {
+    <#
+    .SYNOPSIS
+        Refuses one folder or file that others than the trusted accounts control, or a link.
+    .PARAMETER Folder
+        The install folder, named in the message.
+    .PARAMETER Above
+        The item is a parent of the install folder: it is only judged on what would let someone
+        replace the install folder, and the message does not ask to delete it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][System.IO.FileSystemInfo]$Item,
+        [Parameter(Mandatory)][string]$Folder,
+        [Parameter(Mandatory)][string[]]$TrustedSid,
+        [switch]$Above
+    )
+
+    $parameters = @{ Folder = $Folder; Path = $Item.FullName }
+    if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        $msg = if ($Above) {
+            Get-LogString -Key 'prerequisites.chocolatey.untrusted_parent_link' -DefaultValue 'Chocolatey is not installed into {Folder}: {Path}, above it, is a link or junction. Do not delete it. An administrator must choose a folder that is not behind a link, with the machine variable ChocolateyInstall.' -Parameters $parameters
+        } else {
+            Get-LogString -Key 'prerequisites.chocolatey.untrusted_link' -DefaultValue 'Chocolatey is not installed into {Folder}: {Path} is a link or junction. WinForge does not delete or repair it. An administrator must remove it, then run the prerequisites again.' -Parameters $parameters
+        }
+        throw [System.UnauthorizedAccessException]::new($msg)
+    }
+
+    $bytes = (Get-Acl -LiteralPath $Item.FullName -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
+    $check = @{
+        Descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+        TrustedSid = $TrustedSid
+        # Some elevated sessions leave their own account as owner of what they create
+        AllowAdministratorOwner = $true
+    }
+    if ($Above) {
+        # A parent may let others add files, not replace what is below it
+        $check.DeniedMask = $script:ReplaceChildMask
+        if (-not (Split-Path $Item.FullName -Parent)) { $check.DeniedMask = $script:ReplaceChildMask -band (-bnot $script:DeleteRight) }
+        $check.SkipInheritOnly = $true
+    }
+    $violations = @(Get-DirectoryTrustViolation @check)
+    if ($violations.Count -eq 0) { return }
+
+    $parameters.Accounts = @($violations | ForEach-Object { Get-AccountDisplayName -Sid $_ }) -join ', '
+    $msg = if ($Above) {
+        Get-LogString -Key 'prerequisites.chocolatey.untrusted_parent' -DefaultValue 'Chocolatey is not installed into {Folder}: {Path}, above it, can be changed by {Accounts}, who could replace the folder. Do not delete or move {Path}. An administrator must remove these rights on it, or choose another folder with the machine variable ChocolateyInstall.' -Parameters $parameters
+    } else {
+        Get-LogString -Key 'prerequisites.chocolatey.untrusted_folder' -DefaultValue 'Chocolatey is not installed into {Folder}: {Path} can be changed by {Accounts}. WinForge does not delete or repair it. An administrator must check the content of {Folder}, then delete it, move it away, or make Administrators the owner of everything in it and remove the rights of other accounts, and run the prerequisites again.' -Parameters $parameters
+    }
+    throw [System.UnauthorizedAccessException]::new($msg)
+}
+
+function Test-ChocolateyInstalled {
+    <#
+    .SYNOPSIS
+        Tells whether a folder holds a Chocolatey program that only trusted accounts control.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string[]]$TrustedSid
+    )
+
+    if (-not (Test-Path -LiteralPath (Join-Path $Path 'choco.exe') -PathType Leaf)) { return $false }
+    try {
+        foreach ($relative in 'choco.exe', 'bin', 'bin\choco.exe') {
+            $item = Join-Path $Path $relative
+            if (Test-Path -LiteralPath $item) {
+                Assert-ChocolateyItemTrusted -Item (Get-Item -LiteralPath $item -Force -ErrorAction Stop) -Folder $Path -TrustedSid $TrustedSid
+            }
+        }
+        return $true
+    } catch [System.UnauthorizedAccessException] {
+        Write-Verbose $_.Exception.Message
+        return $false
+    }
+}
+
+function Test-ElevatedProcess {
+    <# .SYNOPSIS Tells whether this process runs with administrator rights. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Get-ChocolateyCommandPath {
+    <# .SYNOPSIS Returns the choco program found through PATH, or nothing. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $command = Get-Command -Name 'choco' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) { return $command.Source }
+}
+
+function Get-RunnableChocolatey {
+    <#
+    .SYNOPSIS
+        Says which choco may be run: the only way this module runs Chocolatey.
+    .DESCRIPTION
+        PATH also holds folders of the user, so an elevated session judges the program found,
+        its folder and the parents of that folder, before each run. Program is empty when there
+        is nothing to run; Refusal then says why a program that is there is not run.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param()
+
+    $result = [pscustomobject]@{ Program = $null; Refusal = $null }
+    if (-not (Test-CommandAvailable -Name 'choco')) { return $result }
+    # A function or an alias of that name is not a program: never run
+    $program = Get-ChocolateyCommandPath
+    if (-not $program) { return $result }
+
+    if (Test-ElevatedProcess) {
+        try {
+            $folder = Split-Path $program -Parent
+            Assert-ChocolateyDirectoryTrusted -Path $folder -SkipContent
+            Assert-ChocolateyItemTrusted -Item (Get-Item -LiteralPath $program -Force -ErrorAction Stop) -Folder $folder -TrustedSid $script:ChocolateyTrustedSids
+        } catch {
+            $result.Refusal = $_.Exception.Message
+            Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.refused' -DefaultValue 'Chocolatey was found but is not run: {Error}' -Parameters @{ Error = $result.Refusal }) -Level 'Warning'
+            return $result
+        }
+    }
+    $result.Program = $program
+    return $result
+}
+
+function Assert-ChocolateyDirectoryTrusted {
+    <#
+    .SYNOPSIS
+        Refuses an install folder that others than the trusted accounts control.
+    .DESCRIPTION
+        None of the parents may let others replace the folder, and the folder must be owned and
+        changeable by trusted accounts only. Unless the machine setting says an administrator
+        installed Chocolatey there, everything in it is judged the same way and may hold no link;
+        the logs folder is the exception Chocolatey makes itself: users write there. The first
+        refusal stops the check. Nothing is changed.
+    .PARAMETER MachineValue
+        ChocolateyInstall of the machine scope, which only administrators write.
+    .PARAMETER MustExist
+        Also refuse a missing folder: required for the last check before the folder is used.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string[]]$TrustedSid = $script:ChocolateyTrustedSids,
+        [AllowNull()][AllowEmptyString()]
+        [string]$MachineValue = [Environment]::GetEnvironmentVariable('ChocolateyInstall', 'Machine'),
+        [switch]$MustExist,
+        # Judge the folder and its parents only
+        [switch]$SkipContent
+    )
+
+    $exists = Test-Path -LiteralPath $Path
+    if ($MustExist -and -not $exists) {
+        $msg = Get-LogString -Key 'prerequisites.chocolatey.folder_missing' -DefaultValue 'Chocolatey is not installed: the folder {Folder} does not exist any more. Somebody else may be creating and deleting it. An administrator must find out who, then run the prerequisites again.' -Parameters @{ Folder = $Path }
+        throw [System.UnauthorizedAccessException]::new($msg)
+    }
+
+    $current = $Path
+    while ($current -and -not (Test-Path -LiteralPath $current)) { $current = Split-Path $current -Parent }
+    if (-not $current) { return }
+
+    $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+    $above = -not $exists
+    while ($null -ne $item) {
+        Assert-ChocolateyItemTrusted -Item $item -Folder $Path -TrustedSid $TrustedSid -Above:$above
+        $above = $true
+        $item = if ($item -is [System.IO.FileInfo]) { $item.Directory } else { $item.Parent }
+    }
+    if (-not $exists -or $SkipContent) { return }
+
+    # Where an administrator installed, the content was created by elevated sessions, which on
+    # Windows client leave their own account as owner: it proves nothing
+    # The setting outlives an uninstall: the program itself must be there and be trusted
+    if ($MachineValue -and [System.IO.Path]::GetFullPath($MachineValue).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($Path).TrimEnd('\') -and
+        (Test-ChocolateyInstalled -Path $Path -TrustedSid $TrustedSid)) { return }
+
+    # Restricting a prepared folder does not give back what it already holds
+    $pending = [System.Collections.Generic.Stack[string]]::new()
+    $pending.Push($Path)
+    $logs = Join-Path $Path $script:ChocolateyLogFolder
+    while ($pending.Count -gt 0) {
+        foreach ($child in Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop) {
+            $isLink = [bool]($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+            if ($child.FullName -eq $logs -and -not $isLink) { continue }
+            Assert-ChocolateyItemTrusted -Item $child -Folder $Path -TrustedSid $TrustedSid
+            if ($child -is [System.IO.DirectoryInfo]) { $pending.Push($child.FullName) }
+        }
+    }
+}
+
+function New-ChocolateyDirectory {
+    <#
+    .SYNOPSIS
+        Creates the install folder already protected, so that nobody can prepare it meanwhile.
+    .DESCRIPTION
+        The security descriptor is part of the creation call: Administrators and SYSTEM have
+        full control, users read and run, as in a default Chocolatey installation. A folder
+        that appeared in the meantime is left unchanged: the caller judges it.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $security = [System.Security.AccessControl.DirectorySecurity]::new()
+    $security.SetAccessRuleProtection($true, $false)
+    $security.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    $rights = @{ 'S-1-5-18' = 'FullControl'; 'S-1-5-32-544' = 'FullControl'; $script:UsersSid = 'ReadAndExecute' }
+    foreach ($sidText in $rights.Keys) {
+        $sid = [System.Security.Principal.SecurityIdentifier]::new($sidText)
+        $security.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, $rights[$sidText], 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($Path), $security)
+    }
+    else {
+        $null = [System.IO.Directory]::CreateDirectory($Path, $security)
+    }
+}
+
 function Install-Chocolatey {
     <#
     .SYNOPSIS
@@ -315,6 +624,11 @@ function Install-Chocolatey {
     $chocolateyAvailable = Test-CommandAvailable -Name 'choco'
 
     if ($chocolateyAvailable -and -not $Force) {
+        $refusal = (Get-RunnableChocolatey).Refusal
+        if ($refusal) {
+            Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.install_failed' -Parameters @{ Error = $refusal }) -Level 'Error'
+            throw (New-InstallationException -Message "Chocolatey installation failed: $refusal" -AppName 'Chocolatey')
+        }
         Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.already_installed') -Level 'Info'
         return $true
     }
@@ -329,10 +643,10 @@ function Install-Chocolatey {
         Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
 
         # Define installation paths
-        $chocoInstallPath = $env:ChocolateyInstall
-        if (-not $chocoInstallPath) {
-            $chocoInstallPath = "$env:ProgramData\chocolatey"
-        }
+        $chocoInstallPath = Get-ChocolateyInstallFolder
+        # Refuse a prepared folder before anything is downloaded. Also with -Force: choco may come
+        # from elsewhere than the folder about to be used.
+        Assert-ChocolateyDirectoryTrusted -Path $chocoInstallPath
         $chocoTempPath = Join-Path (Get-ShellFolder -FolderType 'Temp') "chocolatey-install-$(Get-Date -Format 'yyyyMMddHHmmss')"
 
         # Create temp directory
@@ -373,6 +687,11 @@ function Install-Chocolatey {
             Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.setup_dirs') -Level 'Info'
             $chocoLibPath = Join-Path $chocoInstallPath 'lib'
             $chocoBinPath = Join-Path $chocoInstallPath 'bin'
+            # The download left time to create the folder: protect it at creation, then judge it
+            Assert-ChocolateyDirectoryTrusted -Path $chocoInstallPath
+            if (-not (Test-Path -LiteralPath $chocoInstallPath)) { New-ChocolateyDirectory -Path $chocoInstallPath }
+            # A folder found there is judged like any other, and a vanished one is refused
+            Assert-ChocolateyDirectoryTrusted -Path $chocoInstallPath -MustExist
             New-Item -ItemType Directory -Path $chocoLibPath -Force | Out-Null
             New-Item -ItemType Directory -Path $chocoBinPath -Force | Out-Null
 
@@ -460,12 +779,13 @@ function Install-PowerShell7 {
     }
 
     # Try Chocolatey as fallback
-    if (Test-CommandAvailable -Name 'choco') {
+    $choco = (Get-RunnableChocolatey).Program
+    if ($choco) {
         try {
             $arguments = @('install', 'powershell-core', '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            if (Invoke-ExternalProcess -FilePath 'choco' -ArgumentList $arguments -RefreshEnvironment) {
+            if (Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment) {
                 Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
                 Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.restart_required') -Level 'Warning'
                 return $true
@@ -592,11 +912,12 @@ function Install-DotNetRuntime {
         }
 
         # Try Chocolatey as fallback
-        if ((-not $installed) -and (Test-CommandAvailable -Name 'choco')) {
+        $choco = if (-not $installed) { (Get-RunnableChocolatey).Program }
+        if ($choco) {
             $arguments = @('install', $runtime.ChocolateyId, '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            $installed = Invoke-ExternalProcess -FilePath 'choco' -ArgumentList $arguments -RefreshEnvironment
+            $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment
         }
 
         if ($installed) {
@@ -647,12 +968,13 @@ function Install-VCRedist {
         $installed = $false
 
         # Try Chocolatey first (more reliable for VCRedist)
-        if (Test-CommandAvailable -Name 'choco') {
+        $choco = (Get-RunnableChocolatey).Program
+        if ($choco) {
             # FIXED: Removed malformed --params argument
             $arguments = @('install', $vcRedist.ChocolateyId, '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            $installed = Invoke-ExternalProcess -FilePath 'choco' -ArgumentList $arguments
+            $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments
         }
 
         # Try Winget as fallback
@@ -721,12 +1043,13 @@ function Install-JavaRuntime {
     }
 
     # Try Chocolatey as fallback (using version from config)
-    if ((-not $installed) -and (Test-CommandAvailable -Name 'choco')) {
+    $choco = if (-not $installed) { (Get-RunnableChocolatey).Program }
+    if ($choco) {
         $chocoPackage = "temurin${javaVersion}jre"
         $arguments = @('install', $chocoPackage, '-y', '--no-progress')
         if ($Force) { $arguments += '--force' }
 
-        $installed = Invoke-ExternalProcess -FilePath 'choco' -ArgumentList $arguments -RefreshEnvironment
+        $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment
     }
 
     if ($installed) {
@@ -815,11 +1138,16 @@ function Test-Prerequisites {
     # Refresh environment before testing
     Invoke-EnvironmentRefresh
 
+    $choco = Get-RunnableChocolatey
+
     $results = [ordered]@{
         Chocolatey = @{
             Installed = Test-CommandAvailable -Name 'choco'
-            Version = if (Test-CommandAvailable -Name 'choco') {
-                (& choco --version 2>&1 | Select-Object -First 1)
+            Refused = [bool]$choco.Refusal
+            Version = if ($choco.Program) {
+                (& $choco.Program --version 2>&1 | Select-Object -First 1)
+            } elseif ($choco.Refusal) {
+                'Refused'
             } else {
                 'Not installed'
             }
@@ -972,8 +1300,9 @@ function Start-PrerequisitesInstallation {
         Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.summary_title') -Level 'Info'
 
         foreach ($key in $results.Keys) {
-            $status = if ($results[$key].Installed) { '[OK]' } else { '[MISSING]' }
-            $statusLevel = if ($results[$key].Installed) { 'Success' } else { 'Warning' }
+            $refused = [bool]$results[$key]['Refused']
+            $status = if ($refused) { '[REFUSED]' } elseif ($results[$key].Installed) { '[OK]' } else { '[MISSING]' }
+            $statusLevel = if ($results[$key].Installed -and -not $refused) { 'Success' } else { 'Warning' }
             Write-Status -Message "$status $key : $($results[$key].Version)" -Level $statusLevel
         }
 

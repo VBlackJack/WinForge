@@ -78,6 +78,10 @@ $modules = @{
         Description = 'Directory path constants for WinForge framework'
         Tags = @('WinForge', 'Core', 'Constants', 'Paths')
     }
+    'Core\DirectoryTrust' = @{
+        Description = 'Trust decision on folders used with elevated rights'
+        Tags = @('WinForge', 'Core', 'Security', 'FileSystem')
+    }
     'Core\FeatureFlags' = @{
         Description = 'Feature flag management for WinForge runtime configuration'
         Tags = @('WinForge', 'Core', 'FeatureFlags', 'Configuration')

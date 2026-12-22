@@ -14,6 +14,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - Scheduled deployments run as SYSTEM from a protected copy of the engine and of the profiles, that a standard user cannot modify. **Recreate the schedules made with an earlier version**: they still run from the installation folder. The old folder `%ProgramData%\WinForge\ScheduledProfiles` is not used any more and can be deleted by an administrator.
 - Removing a schedule deletes files only from a folder that standard users cannot change.
+- Chocolatey is no longer installed into a folder that a standard user prepared or can change, and a user setting can no longer choose that folder.
+- The files of a scheduled deployment are owned by Administrators, and scheduling is refused otherwise.
+- An elevated run also checks an already installed Chocolatey found through PATH, and the desktop application no longer keeps a user value of its install folder.
+- A Chocolatey whose files an administrator account owns is accepted, and a refused one is reported as such and not run while the prerequisites are installed.
 
 ### Fixed
 
