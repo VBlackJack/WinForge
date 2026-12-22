@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "DatabaseVersion": "3.7.4",
-  "LastUpdated": "2026-09-07",
-  "TotalApplications": 195,
+  "LastUpdated": "2026-12-22",
+  "TotalApplications": 201,
   "PriorityRanges": {
     "Description": "Priority ranges for application installation order",
     "Ranges": {
@@ -46,9 +46,11 @@
         "ExpectedPublisher": "Google LLC"
       },
       "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\Google\\Chrome\\BLBeacon",
-        "VersionKey": "Version"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe",
+        "Aliases": [
+          "Google.Chrome.EXE"
+        ]
       },
       "DefaultPriority": 1,
       "DefaultRequired": true,
@@ -124,9 +126,11 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\VideoLAN\\VLC",
-        "VersionKey": "Version"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\VideoLAN\\VLC\\vlc.exe",
+        "StorePackageNames": [
+          "VideoLAN.VLC"
+        ]
       },
       "DefaultPriority": 5,
       "DefaultRequired": true,
@@ -154,7 +158,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\MPC-HC\\mpc-hc64.exe"
+        "Path": "%ProgramFiles%\\MPC-HC\\mpc-hc64.exe",
+        "AlternatePaths": [
+          "%ProgramFiles(x86)%\\MPC-HC\\mpc-hc64.exe"
+        ]
       },
       "DefaultPriority": 35,
       "DefaultRequired": false,
@@ -207,7 +214,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\paint.net\\paintdotnet.exe"
+        "Path": "%ProgramFiles%\\paint.net\\paintdotnet.exe",
+        "Aliases": [
+          "dotPDNLLC.paint.net"
+        ]
       },
       "DefaultPriority": 39,
       "DefaultRequired": false,
@@ -233,7 +243,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\ShareX\\ShareX.exe"
+        "Path": "%ProgramFiles%\\ShareX\\ShareX.exe",
+        "Aliases": [
+          "19568ShareX.ShareX"
+        ]
       },
       "DefaultPriority": 7,
       "DefaultRequired": true,
@@ -259,9 +272,8 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\7-Zip",
-        "VersionKey": "DisplayVersion"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\7-Zip\\7z.exe"
       },
       "DefaultPriority": 8,
       "DefaultRequired": true,
@@ -343,7 +355,7 @@
       ],
       "LastVerified": "2026-01-16",
       "Verified": true,
-      "Notes": "Detection via StoreApp supports both Winget and Store installations.",
+      "Notes": "Detection uses the PowerToys executable under Program Files; a Store installation is not detected by it.",
       "Homepage": "https://github.com/microsoft/PowerToys"
     },
     "Everything": {
@@ -428,7 +440,7 @@
       "Category": "Support",
       "Description": "Remote assistance tool",
       "Sources": {
-        "Winget": "9P7BP5VNWKX5",
+        "Winget": null,
         "Chocolatey": null,
         "Store": "9P7BP5VNWKX5",
         "DirectUrl": null
@@ -461,7 +473,8 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "WindowsFeature",
+        "Method": "File",
+        "Path": "%SystemRoot%\\System32\\WindowsSandbox.exe",
         "Feature": "Containers-DisposableClientVM"
       },
       "InstallMethod": "WindowsFeature",
@@ -524,7 +537,7 @@
       },
       "Detection": {
         "Method": "StoreApp",
-        "PackageName": "Microsoft.WindowsTerminal.Preview"
+        "PackageName": "Microsoft.WindowsTerminalPreview"
       },
       "DefaultPriority": 43,
       "DefaultRequired": false,
@@ -607,11 +620,16 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Process Hacker 2\\ProcessHacker.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Process_Hacker2_is1",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Process_Hacker2_is1",
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Process_Hacker2_is1"
+        ],
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 17,
-      "DefaultRequired": true,
+      "DefaultRequired": false,
       "EnvironmentRestrictions": [],
       "Tags": [
         "diagnostic",
@@ -635,7 +653,8 @@
           },
           "Reason": "found"
         }
-      }
+      },
+      "KnownIssues": "Discontinued: replaced by System Informer."
     },
     "Autoruns": {
       "Name": "Autoruns",
@@ -648,8 +667,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Sysinternals\\Autoruns64.exe"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Microsoft.Sysinternals.Autoruns_Microsoft.Winget.Source_8wekyb3d8bbwe",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 18,
       "DefaultRequired": true,
@@ -676,7 +696,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.BlueScreenView_Microsoft.Winget.Source_*\\BlueScreenView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.BlueScreenView_Microsoft.Winget.Source_8wekyb3d8bbwe\\BlueScreenView.exe"
       },
       "DefaultPriority": 19,
       "DefaultRequired": true,
@@ -701,8 +721,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Windows Firewall Control\\wfc.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Windows Firewall Control",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 49,
       "DefaultRequired": false,
@@ -727,9 +748,8 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\KeePassXC",
-        "VersionKey": "DisplayVersion"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\KeePassXC\\KeePassXC.exe"
       },
       "DefaultPriority": 20,
       "DefaultRequired": true,
@@ -781,7 +801,7 @@
       },
       "Detection": {
         "Method": "StoreApp",
-        "PackageName": "WiFiAnalyzer"
+        "PackageName": "19965MATTHAFNER.WIFIANALYZER"
       },
       "DefaultPriority": 53,
       "DefaultRequired": false,
@@ -873,7 +893,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\WinAero Tweaker\\WinAero Tweaker.exe"
+        "Path": "%ProgramFiles%\\Winaero Tweaker\\WinaeroTweaker.exe"
       },
       "DefaultPriority": 58,
       "DefaultRequired": false,
@@ -899,7 +919,7 @@
       },
       "Detection": {
         "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Office",
+        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Office\\ClickToRun\\Configuration",
         "VersionKey": "VersionToReport"
       },
       "DefaultPriority": 22,
@@ -954,9 +974,8 @@
         "ExpectedPublisher": "Signal Messenger, LLC"
       },
       "Detection": {
-        "Method": "Registry",
-        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{a80e5614-cb9e-523a-9686-da863390b946}",
-        "VersionKey": "DisplayVersion"
+        "Method": "File",
+        "Path": "%LOCALAPPDATA%\\Programs\\signal-desktop\\Signal.exe"
       },
       "DefaultPriority": 61,
       "DefaultRequired": false,
@@ -976,14 +995,14 @@
       "Category": "Communication",
       "Description": "Desktop client for WhatsApp",
       "Sources": {
-        "Winget": "9NKSQGP7F2NH",
+        "Winget": null,
         "Chocolatey": null,
         "Store": "9NKSQGP7F2NH",
         "DirectUrl": null
       },
       "Detection": {
         "Method": "StoreApp",
-        "PackageName": "WhatsAppDesktop"
+        "PackageName": "5319275A.WhatsAppDesktop"
       },
       "DefaultPriority": 64,
       "DefaultRequired": false,
@@ -1064,8 +1083,9 @@
         "ExpectedPublisher": "Discord Inc."
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Discord\\app-*\\Discord.exe"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Discord",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 25,
       "DefaultRequired": true,
@@ -1089,8 +1109,9 @@
         "Winget": "EpicGames.EpicGamesLauncher",
         "Chocolatey": "epicgameslauncher",
         "Store": null,
-        "DirectUrl": "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi",
-        "ExpectedPublisher": "Epic Games Inc."
+        "DirectUrl": "https://epicgames-download1.akamaized.net/Builds/UnrealEngineLauncher/Installers/Windows/EpicInstaller-20.3.3.msi",
+        "ExpectedPublisher": "Epic Games Inc.",
+        "ExpectedSHA256": "d55d79710edfeaa107a62f2ea007bec1eeeac8b715a43c2ba3858eec7bc60337"
       },
       "Detection": {
         "Method": "File",
@@ -1119,8 +1140,12 @@
         "ExpectedPublisher": "Blizzard Entertainment, Inc."
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\Battle.net\\Battle.net.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Battle.net",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Battle.net",
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Battle.net"
+        ]
       },
       "InstallArguments": "--headless --locale=frFR",
       "DefaultPriority": 78,
@@ -1206,8 +1231,9 @@
         "Winget": "Git.Git",
         "Chocolatey": "git",
         "Store": null,
-        "DirectUrl": "https://github.com/git-for-windows/git/releases/download/v2.43.0.windows.1/Git-2.43.0-64-bit.exe",
-        "ExpectedPublisher": "Johannes Schindelin"
+        "DirectUrl": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe",
+        "ExpectedPublisher": "Johannes Schindelin",
+        "ExpectedSHA256": "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f"
       },
       "Detection": {
         "Method": "Command",
@@ -1238,8 +1264,8 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "WindowsFeature",
-        "Feature": "Microsoft-Windows-Subsystem-Linux"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\WSL\\wsl.exe"
       },
       "DefaultPriority": 86,
       "DefaultRequired": false,
@@ -1295,7 +1321,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\WinSCP\\WinSCP.exe"
+        "Path": "%ProgramFiles(x86)%\\WinSCP\\WinSCP.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\WinSCP\\WinSCP.exe"
+        ]
       },
       "DefaultPriority": 91,
       "DefaultRequired": false,
@@ -1349,7 +1378,12 @@
       "Detection": {
         "Method": "Command",
         "Command": "python --version",
-        "VersionRegex": "Python (\\d+\\.\\d+\\.\\d+)"
+        "Arguments": "Python 3",
+        "VersionRegex": "Python (\\d+\\.\\d+\\.\\d+)",
+        "Aliases": [
+          "Python.Python.3.13",
+          "Python.Python.3.14"
+        ]
       },
       "DefaultPriority": 96,
       "DefaultRequired": false,
@@ -1393,17 +1427,18 @@
     "DotNetSDK": {
       "Name": ".NET SDK",
       "Category": "Development",
-      "Description": "Microsoft .NET development kit (latest LTS version)",
+      "Description": "Microsoft .NET 10 development kit (LTS)",
       "Sources": {
-        "Winget": "Microsoft.DotNet.SDK.9",
-        "Chocolatey": "dotnet-sdk",
+        "Winget": "Microsoft.DotNet.SDK.10",
+        "Chocolatey": "dotnet-10.0-sdk",
         "Store": null,
-        "DirectUrl": "https://aka.ms/dotnet/9.0/dotnet-sdk-win-x64.exe",
+        "DirectUrl": "https://aka.ms/dotnet/10.0/dotnet-sdk-win-x64.exe",
         "ExpectedPublisher": "Microsoft Corporation"
       },
       "Detection": {
         "Method": "Command",
-        "Command": "dotnet --version",
+        "Command": "dotnet --list-sdks",
+        "Arguments": "10.0.",
         "VersionRegex": "(\\d+\\.\\d+\\.\\d+)"
       },
       "InstallArguments": "/install /quiet /norestart",
@@ -1415,9 +1450,9 @@
         "dotnet",
         "microsoft"
       ],
-      "LastVerified": "2026-01-16",
+      "LastVerified": "2026-12-22",
       "Verified": true,
-      "Notes": "Detection checks if any SDK is installed. Multiple SDK versions can coexist. Winget may fail if any SDK is already present.",
+      "Notes": "Detection requires a .NET 10 SDK; other SDK versions can coexist. Winget may fail if any SDK is already present.",
       "Homepage": "https://dotnet.microsoft.com/"
     },
     "YubiKeyManager": {
@@ -1446,7 +1481,8 @@
       ],
       "LastVerified": "2025-10-03",
       "Verified": true,
-      "Homepage": "https://www.yubico.com/support/download/yubikey-manager/"
+      "Homepage": "https://www.yubico.com/support/download/yubikey-manager/",
+      "KnownIssues": "Discontinued: the upstream repository is archived. Use Yubico Authenticator instead."
     },
     "SandboxiePlus": {
       "Name": "Sandboxie Plus",
@@ -1477,53 +1513,6 @@
       "LastVerified": "2025-10-03",
       "Verified": true,
       "Homepage": "https://sandboxie-plus.com/"
-    },
-    "LDPlayer": {
-      "Name": "LDPlayer",
-      "Category": "Virtualization",
-      "Description": "Android emulator for PC",
-      "Sources": {
-        "Winget": "XUANZHI.LDPlayer",
-        "Chocolatey": null,
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "C:\\LDPlayer\\LDPlayer9\\dnplayer.exe"
-      },
-      "DefaultPriority": 109,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [
-        "WindowsSandbox",
-        "VMware",
-        "HyperV"
-      ],
-      "Tags": [
-        "virtualization",
-        "android",
-        "emulator",
-        "gaming"
-      ],
-      "LastVerified": "2025-10-03",
-      "Verified": false,
-      "Notes": "The XUANZHI.LDPlayer winget identifier was not found on 2026-09-07. No replacement source has been verified; automated installation is currently unavailable.",
-      "Homepage": "https://www.ldplayer.net/",
-      "SourceEvidence": {
-        "Winget": {
-          "Identifier": "XUANZHI.LDPlayer",
-          "Availability": "Unavailable",
-          "CheckedAt": "2026-09-07T12:26:35Z",
-          "PackageFoundAt": null,
-          "DownloadVerifiedAt": null,
-          "InstallationTestedAt": null,
-          "Environment": {
-            "WingetAvailable": true,
-            "ChocolateyAvailable": true
-          },
-          "Reason": "not-found"
-        }
-      }
     },
     "pCloudDrive": {
       "Name": "pCloud Drive",
@@ -1590,8 +1579,13 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Google\\Drive File Stream\\GoogleDriveFS.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{6BBAE539-2232-434A-A4E5-9A33560C6283}",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{6BBAE539-2232-434A-A4E5-9A33560C6283}",
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{6BBAE539-2232-434A-A4E5-9A33560C6283}"
+        ],
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 114,
       "DefaultRequired": false,
@@ -1716,10 +1710,8 @@
       "Notes": "DirectUrl unavailable: Proton uses dynamic signed download URLs. Use Winget for installation.",
       "Homepage": "https://proton.me/drive",
       "Detection": {
-        "Value": "DisplayName",
-        "Method": "Registry",
-        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Proton Drive",
-        "VersionKey": "DisplayVersion"
+        "Method": "File",
+        "Path": "%LOCALAPPDATA%\\Programs\\Proton\\Drive\\ProtonDrive.exe"
       }
     },
     "ProtonMailBridge": {
@@ -1747,10 +1739,8 @@
       "Notes": "DirectUrl unavailable: Proton uses dynamic signed download URLs. Chocolatey fallback added for hash mismatch resilience.",
       "Homepage": "https://proton.me/mail/bridge",
       "Detection": {
-        "Value": "DisplayName",
-        "Method": "Registry",
-        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Proton Mail Bridge",
-        "VersionKey": "DisplayVersion"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Proton AG\\Proton Mail Bridge\\bridge.exe"
       }
     },
     "ProtonPass": {
@@ -1778,10 +1768,16 @@
       "Notes": "DirectUrl unavailable: Proton uses dynamic signed download URLs. Use Winget for installation.",
       "Homepage": "https://proton.me/pass",
       "Detection": {
-        "Value": "DisplayName",
         "Method": "Registry",
-        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Proton Pass",
-        "VersionKey": "DisplayVersion"
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ProtonPass",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ProtonPass",
+          "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ProtonPass"
+        ],
+        "VersionKey": "DisplayVersion",
+        "StorePackageNames": [
+          "ProtonPass"
+        ]
       }
     },
     "Roboform": {
@@ -1796,8 +1792,9 @@
         "ExpectedPublisher": "Siber Systems"
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\Siber Systems\\AI RoboForm\\RoboForm.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AI RoboForm",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 142,
       "DefaultRequired": false,
@@ -1849,7 +1846,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\Mp3tag\\Mp3tag.exe"
+        "Path": "%ProgramFiles%\\Mp3tag\\Mp3tag.exe",
+        "AlternatePaths": [
+          "%ProgramFiles(x86)%\\Mp3tag\\Mp3tag.exe"
+        ]
       },
       "DefaultPriority": 147,
       "DefaultRequired": false,
@@ -1869,14 +1869,14 @@
       "Category": "Media",
       "Description": "Split audio files using CUE sheets",
       "Sources": {
-        "Winget": "9NBLGGH43MH5",
+        "Winget": null,
         "Chocolatey": null,
         "Store": "9NBLGGH43MH5",
         "DirectUrl": null
       },
       "Detection": {
         "Method": "StoreApp",
-        "PackageName": "CUESplitter"
+        "PackageName": "38812MedievalSoftware.CUESplitter"
       },
       "DefaultPriority": 150,
       "DefaultRequired": false,
@@ -1901,8 +1901,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\MediaMonkey\\MediaMonkey.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MediaMonkey 5_is1",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 151,
       "DefaultRequired": false,
@@ -1949,7 +1950,7 @@
       "Category": "Media",
       "Description": "TV series renaming and organizing tool",
       "Sources": {
-        "Winget": null,
+        "Winget": "TVRename.TVRename",
         "Chocolatey": "tvrename",
         "Store": null,
         "DirectUrl": null
@@ -1966,7 +1967,7 @@
         "tv",
         "organizer"
       ],
-      "LastVerified": "2025-10-03",
+      "LastVerified": "2026-12-22",
       "Verified": true,
       "Homepage": "https://www.tvrename.com/"
     },
@@ -2060,7 +2061,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%APPDATA%\\Zoom\\bin\\Zoom.exe"
+        "Path": "%ProgramFiles%\\Zoom\\bin\\Zoom.exe",
+        "AlternatePaths": [
+          "%APPDATA%\\Zoom\\bin\\Zoom.exe"
+        ]
       },
       "DefaultPriority": 66,
       "DefaultRequired": false,
@@ -2087,7 +2091,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\Teams\\current\\Teams.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\ms-teams.exe"
       },
       "DefaultPriority": 69,
       "DefaultRequired": false,
@@ -2140,9 +2144,12 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "StoreApp",
-        "Path": null,
-        "PackageName": "SpotifyAB.SpotifyMusic"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Spotify",
+        "VersionKey": "DisplayVersion",
+        "Aliases": [
+          "SpotifyAB.SpotifyMusic"
+        ]
       },
       "DefaultPriority": 81,
       "DefaultRequired": false,
@@ -2169,7 +2176,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\iTunes\\iTunes.exe"
+        "Path": "%ProgramFiles%\\iTunes\\iTunes.exe",
+        "Aliases": [
+          "AppleInc.iTunes"
+        ]
       },
       "DefaultPriority": 83,
       "DefaultRequired": false,
@@ -2248,9 +2258,15 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "StoreApp",
-        "Path": null,
-        "PackageName": "MusicBee"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MusicBee",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MusicBee",
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MusicBee"
+        ],
+        "Aliases": [
+          "50072StevenMayall.MusicBee"
+        ]
       },
       "DefaultPriority": 92,
       "DefaultRequired": false,
@@ -2346,7 +2362,11 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\GIMP 2\\bin\\gimp-2.10.exe"
+        "Path": "%LOCALAPPDATA%\\Programs\\GIMP 3\\bin\\gimp.exe",
+        "AlternatePaths": [
+          "%ProgramFiles%\\GIMP 3\\bin\\gimp.exe",
+          "%ProgramFiles%\\GIMP 2\\bin\\gimp-2.10.exe"
+        ]
       },
       "DefaultPriority": 101,
       "DefaultRequired": false,
@@ -2373,7 +2393,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\Blender Foundation\\Blender*\\blender.exe"
+        "Path": "%ProgramFiles%\\Blender Foundation\\Blender*\\blender.exe",
+        "StorePackageNames": [
+          "BlenderFoundation.Blender"
+        ]
       },
       "DefaultPriority": 105,
       "DefaultRequired": false,
@@ -2616,8 +2639,12 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "C:\\ProgramData\\chocolatey\\bin\\AnyDesk.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AnyDesk",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AnyDesk",
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AnyDesk"
+        ]
       },
       "DefaultPriority": 45,
       "DefaultRequired": false,
@@ -2852,8 +2879,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\Glary Utilities 5\\Integrator.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Glary Utilities",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 163,
       "DefaultRequired": false,
@@ -2906,7 +2934,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\OneDrive.exe"
+        "Path": "%ProgramFiles%\\Microsoft OneDrive\\OneDrive.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Microsoft\\OneDrive\\OneDrive.exe"
+        ]
       },
       "DefaultPriority": 121,
       "DefaultRequired": false,
@@ -2933,8 +2964,13 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\FileZilla FTP Client\\filezilla.exe"
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FileZilla Client",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FileZilla Client",
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FileZilla Client"
+        ],
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 95,
       "DefaultRequired": false,
@@ -3015,7 +3051,8 @@
       "Detection": {
         "Method": "Command",
         "Command": "codex --version",
-        "VersionRegex": "(\\d+\\.\\d+\\.\\d+)"
+        "VersionRegex": "(\\d+\\.\\d+\\.\\d+)",
+        "Aliases": ["OpenAI.Codex"]
       },
       "DefaultPriority": 95,
       "DefaultRequired": false,
@@ -3045,7 +3082,8 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\AnthropicClaude\\claude.exe"
+        "Path": "%LOCALAPPDATA%\\AnthropicClaude\\claude.exe",
+        "Aliases": ["Claude"]
       },
       "DefaultPriority": 96,
       "DefaultRequired": false,
@@ -3184,35 +3222,6 @@
       "Verified": true,
       "Homepage": "https://antigravity.google/docs"
     },
-    "Windsurf": {
-      "Name": "Windsurf",
-      "Category": "AI",
-      "Description": "Agentic AI code editor by Codeium",
-      "Sources": {
-        "Winget": "Codeium.Windsurf",
-        "Chocolatey": null,
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Windsurf\\Windsurf.exe"
-      },
-      "DefaultPriority": 101,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "ai",
-        "agent",
-        "codeium",
-        "development",
-        "editor",
-        "ide"
-      ],
-      "LastVerified": "2026-05-29",
-      "Verified": true,
-      "Homepage": "https://codeium.com/windsurf"
-    },
     "Ollama": {
       "Name": "Ollama",
       "Category": "AI",
@@ -3224,9 +3233,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "Command",
-        "Command": "ollama --version",
-        "VersionRegex": "(\\d+\\.\\d+\\.\\d+)"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{44E83376-CE68-45EB-8FC1-393500EB558C}_is1",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 102,
       "DefaultRequired": false,
@@ -3296,7 +3305,8 @@
       ],
       "LastVerified": "2026-05-29",
       "Verified": true,
-      "Homepage": "https://github.com/PowerShell/AIShell"
+      "Homepage": "https://github.com/PowerShell/AIShell",
+      "KnownIssues": "Discontinued: the upstream repository is archived. Kept for existing installations."
     },
     "Msty": {
       "Name": "Msty",
@@ -3379,34 +3389,6 @@
       "Verified": true,
       "Homepage": "https://poe.com/"
     },
-    "Perplexity": {
-      "Name": "Perplexity",
-      "Category": "AI",
-      "Description": "AI answer engine desktop app",
-      "Sources": {
-        "Winget": "Perplexity.Perplexity",
-        "Chocolatey": null,
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Perplexity\\Perplexity.exe"
-      },
-      "DefaultPriority": 108,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "ai",
-        "chatbot",
-        "llm",
-        "productivity",
-        "search"
-      ],
-      "LastVerified": "2026-05-29",
-      "Verified": true,
-      "Homepage": "https://www.perplexity.ai/"
-    },
     "VCRedist": {
       "Name": "Visual C++ Redistributable 2015-2022",
       "Category": "System",
@@ -3479,7 +3461,8 @@
       "Detection": {
         "Method": "Command",
         "Command": "java -version",
-        "VersionRegex": "version \"?([\\d._]+)\"?"
+        "Arguments": "build 21",
+        "VersionRegex": "build (\\d+(?:\\.\\d+)*)"
       },
       "DefaultPriority": 111,
       "DefaultRequired": false,
@@ -3640,7 +3623,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\WinDirStat\\windirstat.exe"
+        "Path": "%ProgramFiles%\\WinDirStat\\WinDirStat.exe",
+        "AlternatePaths": [
+          "%ProgramFiles(x86)%\\WinDirStat\\windirstat.exe"
+        ]
       },
       "DefaultPriority": 141,
       "DefaultRequired": false,
@@ -3666,8 +3652,8 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Bitwarden\\Bitwarden.exe"
+        "Method": "StoreApp",
+        "PackageName": "8bitSolutionsLLC.bitwardendesktop"
       },
       "DefaultPriority": 56,
       "DefaultRequired": false,
@@ -3694,7 +3680,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\slack\\slack.exe"
+        "Path": "%LOCALAPPDATA%\\slack\\slack.exe",
+        "Aliases": [
+          "91750D7E.Slack"
+        ]
       },
       "DefaultPriority": 74,
       "DefaultRequired": false,
@@ -3721,7 +3710,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%APPDATA%\\Telegram Desktop\\Telegram.exe"
+        "Path": "%APPDATA%\\Telegram Desktop\\Telegram.exe",
+        "Aliases": [
+          "TelegramMessengerLLP.TelegramDesktop"
+        ]
       },
       "DefaultPriority": 77,
       "DefaultRequired": false,
@@ -3775,7 +3767,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Obsidian\\Obsidian.exe"
+        "Path": "%LOCALAPPDATA%\\Programs\\Obsidian\\Obsidian.exe"
       },
       "DefaultPriority": 73,
       "DefaultRequired": false,
@@ -3968,8 +3960,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Rufus\\rufus.exe"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Rufus.Rufus_Microsoft.Winget.Source_8wekyb3d8bbwe",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 143,
       "DefaultRequired": false,
@@ -3997,8 +3990,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Ventoy\\Ventoy2Disk.exe"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ventoy.Ventoy_Microsoft.Winget.Source_8wekyb3d8bbwe",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 145,
       "DefaultRequired": false,
@@ -4025,11 +4019,13 @@
         "Chocolatey": "etcher",
         "Store": null,
         "DirectUrl": "https://github.com/balena-io/etcher/releases/download/v2.1.4/balenaEtcher-2.1.4.Setup.exe",
-        "ExpectedPublisher": "Balena Ltd"
+        "ExpectedPublisher": "Balena Ltd",
+        "ExpectedSHA256": "b75321f3f68c6f09332e97dca6b38744067826d114c04e6c05cbceff63631e62"
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\balenaEtcher\\balenaEtcher.exe"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Etcher",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 148,
       "DefaultRequired": false,
@@ -4085,7 +4081,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\Ditto\\Ditto.exe"
+        "Path": "%ProgramFiles%\\Ditto\\Ditto.exe",
+        "Aliases": [
+          "60145ScottBrogden.ditto-cp"
+        ]
       },
       "DefaultPriority": 154,
       "DefaultRequired": false,
@@ -4216,12 +4215,12 @@
       "Homepage": "https://www.ccleaner.com/speccy"
     },
     "mpv": {
-      "Name": "mpv",
+      "Name": "mpv.net",
       "Category": "Media",
-      "Description": "Free and open-source media player",
+      "Description": "Free and open-source media player for Windows built on mpv",
       "Sources": {
         "Winget": "mpv.net",
-        "Chocolatey": "mpv",
+        "Chocolatey": "mpv.net",
         "Store": null,
         "DirectUrl": null
       },
@@ -4255,7 +4254,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\Kodi\\kodi.exe"
+        "Path": "%ProgramFiles%\\Kodi\\kodi.exe",
+        "StorePackageNames": [
+          "XBMCFoundation.Kodi"
+        ]
       },
       "DefaultPriority": 126,
       "DefaultRequired": false,
@@ -4273,7 +4275,7 @@
     "Plex": {
       "Name": "Plex",
       "Category": "Media",
-      "Description": "Media server and streaming platform",
+      "Description": "Desktop client for streaming from a Plex Media Server",
       "Sources": {
         "Winget": "Plex.Plex",
         "Chocolatey": "plex",
@@ -4340,7 +4342,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%ProgramFiles%\\ABDownloadManager\\ABDownloadManager.exe"
+        "Path": "%LOCALAPPDATA%\\ABDownloadManager\\ABDownloadManager.exe"
       },
       "DefaultPriority": 156,
       "DefaultRequired": false,
@@ -4368,7 +4370,7 @@
       },
       "Detection": {
         "Method": "StoreApp",
-        "PackageName": "40174MouriNarworleworworworworwo.NanaZip"
+        "PackageName": "40174MouriNaruto.NanaZip"
       },
       "DefaultPriority": 40,
       "DefaultRequired": false,
@@ -4717,7 +4719,8 @@
         "Chocolatey": "tabby",
         "Store": null,
         "DirectUrl": "https://github.com/Eugeny/tabby/releases/download/v1.0.230/tabby-1.0.230-setup-x64.exe",
-        "ExpectedPublisher": "Eugen Pankov Softwareentwicklung"
+        "ExpectedPublisher": "Eugen Pankov Softwareentwicklung",
+        "ExpectedSHA256": "375fec6f4572852678305acde9eb844e39ea343ff77cc8f55e53b0b087ac6fb8"
       },
       "Detection": {
         "Method": "File",
@@ -4760,7 +4763,8 @@
       ],
       "LastVerified": "2026-01-15",
       "Verified": true,
-      "Homepage": "https://hyper.is/"
+      "Homepage": "https://hyper.is/",
+      "KnownIssues": "Discontinued: the upstream repository is archived. Kept for existing installations."
     },
     "PowerShell7": {
       "Name": "PowerShell 7",
@@ -4895,7 +4899,7 @@
         "Method": "Registry",
         "Path": "HKLM:\\SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full",
         "RegistryValue": "Release",
-        "ExpectedValue": "533320",
+        "MinimumValue": 533320,
         "VersionKey": "Version"
       },
       "DefaultPriority": 38,
@@ -4918,7 +4922,7 @@
       "Category": "System",
       "Description": "Microsoft Windows App SDK 2.1 runtime (WinUI 3) - required by modern WinUI 3 desktop applications",
       "Sources": {
-        "Winget": null,
+        "Winget": "Microsoft.WindowsAppRuntime.2",
         "Chocolatey": null,
         "Store": null,
         "DirectUrl": "https://aka.ms/windowsappsdk/2.1/2.1.3/windowsappruntimeinstall-x64.exe",
@@ -4926,7 +4930,7 @@
       },
       "Detection": {
         "Method": "StoreApp",
-        "PackageName": "Microsoft.WindowsAppRuntime.2.1"
+        "PackageName": "Microsoft.WindowsAppRuntime.2"
       },
       "DefaultPriority": 37,
       "DefaultRequired": false,
@@ -4938,10 +4942,10 @@
         "winui",
         "prerequisite"
       ],
-      "LastVerified": "2026-06-07",
+      "LastVerified": "2026-12-22",
       "Verified": true,
       "Homepage": "https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads",
-      "KnownIssues": "The Microsoft.WindowsAppRuntime.2.1 winget identifier was not found on 2026-09-07. Installation uses the existing Microsoft DirectUrl with publisher validation."
+      "KnownIssues": "Winget and detection use the Microsoft.WindowsAppRuntime.2 package family (any 2.x runtime); the DirectUrl fallback stays pinned to 2.1.3."
     },
     "BleachBit": {
       "Name": "BleachBit",
@@ -5045,7 +5049,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%APPDATA%\\Textify\\Textify.exe"
+        "Path": "%LOCALAPPDATA%\\Programs\\Textify\\Textify.exe"
       },
       "DefaultPriority": 77,
       "DefaultRequired": false,
@@ -5058,7 +5062,7 @@
       "LastVerified": "2026-06-07",
       "Verified": true,
       "Homepage": "https://ramensoftware.com/textify",
-      "KnownIssues": "Per-user Nullsoft install; detection uses the AppData Roaming install location used by the official and Chocolatey installers."
+      "KnownIssues": "Per-user install; detection uses the LocalAppData Programs folder."
     },
     "Capture2Text": {
       "Name": "Capture2Text",
@@ -5071,8 +5075,9 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Capture2Text\\Capture2Text.exe"
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\cb4960.Capture2Text_Microsoft.Winget.Source_8wekyb3d8bbwe",
+        "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 78,
       "DefaultRequired": false,
@@ -5085,7 +5090,7 @@
       "LastVerified": "2026-06-07",
       "Verified": true,
       "Homepage": "https://capture2text.sourceforge.net/",
-      "KnownIssues": "Winget and Chocolatey install portable ZIP packages; detection path may differ for portable package-manager installs."
+      "KnownIssues": "Winget and Chocolatey install portable ZIP packages; detection reads the Winget portable registration and does not see a Chocolatey installation."
     },
     "FullEventLogView": {
       "Name": "FullEventLogView",
@@ -5099,7 +5104,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.FullEventLogView_Microsoft.Winget.Source_*\\FullEventLogView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.FullEventLogView_Microsoft.Winget.Source_8wekyb3d8bbwe\\FullEventLogView.exe"
       },
       "DefaultPriority": 201,
       "DefaultRequired": false,
@@ -5126,7 +5131,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.LastActivityView_Microsoft.Winget.Source_*\\LastActivityView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.LastActivityView_Microsoft.Winget.Source_8wekyb3d8bbwe\\LastActivityView.exe"
       },
       "DefaultPriority": 202,
       "DefaultRequired": false,
@@ -5153,7 +5158,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.TurnedOnTimesView_Microsoft.Winget.Source_*\\TurnedOnTimesView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.TurnedOnTimesView_Microsoft.Winget.Source_8wekyb3d8bbwe\\TurnedOnTimesView.exe"
       },
       "DefaultPriority": 203,
       "DefaultRequired": false,
@@ -5180,7 +5185,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.WhatIsHang_Microsoft.Winget.Source_*\\WhatIsHang.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.WhatIsHang_Microsoft.Winget.Source_8wekyb3d8bbwe\\WhatIsHang.exe"
       },
       "DefaultPriority": 204,
       "DefaultRequired": false,
@@ -5207,7 +5212,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.WirelessNetworkWatcher_Microsoft.Winget.Source_*\\WNetWatcher.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.WirelessNetworkWatcher_Microsoft.Winget.Source_8wekyb3d8bbwe\\WNetWatcher.exe"
       },
       "DefaultPriority": 205,
       "DefaultRequired": false,
@@ -5234,7 +5239,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.WifiInfoView_Microsoft.Winget.Source_*\\WifiInfoView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.WifiInfoView_Microsoft.Winget.Source_8wekyb3d8bbwe\\WifiInfoView.exe"
       },
       "DefaultPriority": 206,
       "DefaultRequired": false,
@@ -5261,7 +5266,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.NetworkInterfacesView_Microsoft.Winget.Source_*\\NetworkInterfacesView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.NetworkInterfacesView_Microsoft.Winget.Source_8wekyb3d8bbwe\\NetworkInterfacesView.exe"
       },
       "DefaultPriority": 207,
       "DefaultRequired": false,
@@ -5288,7 +5293,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.HashMyFiles_Microsoft.Winget.Source_*\\HashMyFiles.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.HashMyFiles_Microsoft.Winget.Source_8wekyb3d8bbwe\\HashMyFiles.exe"
       },
       "DefaultPriority": 208,
       "DefaultRequired": false,
@@ -5315,7 +5320,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.USBDeview_Microsoft.Winget.Source_*\\USBDeview.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.USBDeview_Microsoft.Winget.Source_8wekyb3d8bbwe\\USBDeview.exe"
       },
       "DefaultPriority": 209,
       "DefaultRequired": false,
@@ -5342,7 +5347,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.SearchMyFiles_Microsoft.Winget.Source_*\\SearchMyFiles.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.SearchMyFiles_Microsoft.Winget.Source_8wekyb3d8bbwe\\SearchMyFiles.exe"
       },
       "DefaultPriority": 210,
       "DefaultRequired": false,
@@ -5369,7 +5374,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.UninstallView_Microsoft.Winget.Source_*\\UninstallView.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.UninstallView_Microsoft.Winget.Source_8wekyb3d8bbwe\\UninstallView.exe"
       },
       "DefaultPriority": 211,
       "DefaultRequired": false,
@@ -5396,7 +5401,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.ShellExView_Microsoft.Winget.Source_*\\shexview.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\NirSoft.ShellExView_Microsoft.Winget.Source_8wekyb3d8bbwe\\shexview.exe"
       },
       "DefaultPriority": 212,
       "DefaultRequired": false,
@@ -5422,9 +5427,8 @@
         "DirectUrl": null
       },
       "Detection": {
-        "Method": "Command",
-        "Command": "az --version",
-        "VersionRegex": "azure-cli\\s+(\\d+\\.\\d+\\.\\d+)"
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Microsoft SDKs\\Azure\\CLI2\\wbin\\az.cmd"
       },
       "DefaultPriority": 45,
       "DefaultRequired": false,
@@ -5495,7 +5499,8 @@
           },
           "Reason": "found"
         }
-      }
+      },
+      "KnownIssues": "Discontinued: the upstream repository is archived. Kept for existing installations."
     },
     "RemoteDesktopManager": {
       "Name": "Remote Desktop Manager",
@@ -5567,7 +5572,7 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\Microsoft.Sysinternals.Suite_Microsoft.Winget.Source_*\\procexp.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\Microsoft.Sysinternals.Suite_Microsoft.Winget.Source_8wekyb3d8bbwe\\procexp.exe"
       },
       "DefaultPriority": 15,
       "DefaultRequired": false,
@@ -5597,6 +5602,9 @@
       "Detection": {
         "Method": "Registry",
         "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TreeSize Free_is1",
+        "AlternatePaths": [
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TreeSize Free_is1"
+        ],
         "VersionKey": "DisplayVersion"
       },
       "DefaultPriority": 50,
@@ -5625,7 +5633,10 @@
       "Detection": {
         "Method": "Registry",
         "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{AC76BA86-7AD7-1033-7B44-AC0F074E4100}",
-        "VersionKey": "DisplayVersion"
+        "VersionKey": "DisplayVersion",
+        "Aliases": [
+          "Adobe.Acrobat.Reader.32-bit"
+        ]
       },
       "DefaultPriority": 20,
       "DefaultRequired": false,
@@ -5639,107 +5650,363 @@
       "LastVerified": "2026-01-21",
       "Verified": true,
       "Homepage": "https://acrobat.adobe.com/us/en/acrobat/pdf-reader.html"
+    },
+    "SystemInformer": {
+      "Name": "System Informer",
+      "Category": "Diagnostic",
+      "Description": "Advanced process viewer and system monitor",
+      "Sources": {
+        "Winget": "WinsiderSS.SystemInformer",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SystemInformer",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SystemInformer"
+        ],
+        "VersionKey": "DisplayVersion"
+      },
+      "DefaultPriority": 17,
+      "DefaultRequired": true,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "diagnostic",
+        "process",
+        "monitoring"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://systeminformer.io/"
+    },
+    "YubicoAuthenticator": {
+      "Name": "Yubico Authenticator",
+      "Category": "Security",
+      "Description": "Manage YubiKey hardware tokens and one-time passwords",
+      "Sources": {
+        "Winget": "Yubico.Authenticator",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Yubico\\Yubico Authenticator\\authenticator.exe"
+      },
+      "DefaultPriority": 103,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "security",
+        "2fa",
+        "hardware"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://www.yubico.com/products/yubico-authenticator/"
+    },
+    "DotNetDesktopRuntime10": {
+      "Name": ".NET Desktop Runtime 10",
+      "Category": "System",
+      "Description": "Microsoft .NET 10 Desktop Runtime (LTS)",
+      "Sources": {
+        "Winget": "Microsoft.DotNet.DesktopRuntime.10",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Command",
+        "Command": "dotnet --list-runtimes",
+        "Arguments": "Microsoft.WindowsDesktop.App 10",
+        "VersionRegex": "(\\d+\\.\\d+\\.\\d+)"
+      },
+      "DefaultPriority": 36,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "system",
+        "runtime",
+        "microsoft",
+        "dotnet",
+        "prerequisite"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://dotnet.microsoft.com/download/dotnet/10.0"
+    },
+    "VCRedist2015x86": {
+      "Name": "Visual C++ Redistributable 2015-2022 (x86)",
+      "Category": "System",
+      "Description": "Microsoft Visual C++ 32-bit runtime libraries - required by many games and applications",
+      "Sources": {
+        "Winget": "Microsoft.VCRedist.2015+.x86",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86",
+        "VersionKey": "Version"
+      },
+      "DefaultPriority": 4,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "system",
+        "runtime",
+        "microsoft",
+        "prerequisite"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist"
+    },
+    "GitHubDesktop": {
+      "Name": "GitHub Desktop",
+      "Category": "Development",
+      "Description": "Graphical Git client for GitHub",
+      "Sources": {
+        "Winget": "GitHub.GitHubDesktop",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\GitHubDesktop",
+        "VersionKey": "DisplayVersion"
+      },
+      "DefaultPriority": 60,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "development",
+        "vcs",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://desktop.github.com/"
+    },
+    "UbisoftConnect": {
+      "Name": "Ubisoft Connect",
+      "Category": "Gaming",
+      "Description": "Ubisoft game launcher",
+      "Sources": {
+        "Winget": "Ubisoft.Connect",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Uplay",
+        "VersionKey": "DisplayVersion"
+      },
+      "DefaultPriority": 80,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "gaming",
+        "platform"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://www.ubisoft.com/ubisoft-connect"
+    },
+    "LocalSend": {
+      "Name": "LocalSend",
+      "Category": "Utility",
+      "Description": "Open-source file sharing between devices on the local network",
+      "Sources": {
+        "Winget": "LocalSend.LocalSend",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{00809252-FEC6-448E-83B4-E7F55AE7E47D}_is1",
+        "AlternatePaths": [
+          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{00809252-FEC6-448E-83B4-E7F55AE7E47D}_is1"
+        ],
+        "VersionKey": "DisplayVersion"
+      },
+      "DefaultPriority": 60,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "utility",
+        "network",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://localsend.org/"
+    },
+    "OnlyOfficeDesktopEditors": {
+      "Name": "ONLYOFFICE Desktop Editors",
+      "Category": "Productivity",
+      "Description": "Office suite for documents, spreadsheets and presentations",
+      "Sources": {
+        "Winget": "ONLYOFFICE.DesktopEditors",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ONLYOFFICE Desktop Editors_is1",
+        "AlternatePaths": [
+          "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ONLYOFFICE Desktop Editors_is1"
+        ],
+        "VersionKey": "DisplayVersion"
+      },
+      "DefaultPriority": 64,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "productivity",
+        "office",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Homepage": "https://www.onlyoffice.com/desktop.aspx"
+    },
+    "ChatGPT": {
+      "Name": "ChatGPT",
+      "Category": "AI",
+      "Description": "OpenAI ChatGPT desktop app",
+      "Sources": {
+        "Winget": "OpenAI.ChatGPT",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "StoreApp",
+        "PackageName": "OpenAI.Codex"
+      },
+      "DefaultPriority": 96,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "ai",
+        "openai",
+        "chatbot",
+        "llm",
+        "productivity"
+      ],
+      "LastVerified": "2026-12-22",
+      "Verified": true,
+      "Notes": "The MSIX package family published for ChatGPT is named OpenAI.Codex.",
+      "Homepage": "https://chatgpt.com/"
     }
   },
   "Categories": {
     "System": {
       "Description": "System utilities and tools",
-      "DisplayName": "âš¡ SystÃ¨me",
-      "Count": 8
+      "DisplayName": "⚡ Système",
+      "Count": 10
     },
     "Browser": {
       "Description": "Web browsers",
-      "DisplayName": "ðŸŒ Navigateurs",
+      "DisplayName": "🌐 Navigateurs",
       "Count": 4
     },
     "Media": {
       "Description": "Media players and viewers",
-      "DisplayName": "ðŸŽ¬ MÃ©dia",
+      "DisplayName": "🎬 Média",
       "Count": 22
     },
     "Utility": {
       "Description": "General utilities and tools",
-      "DisplayName": "ðŸ› ï¸ Utilitaires",
-      "Count": 36
+      "DisplayName": "🛠️ Utilitaires",
+      "Count": 37
     },
     "Support": {
       "Description": "Support and system tools",
-      "DisplayName": "ðŸ†˜ Support",
+      "DisplayName": "🆘 Support",
       "Count": 10
     },
     "Diagnostic": {
       "Description": "Diagnostic and monitoring tools",
-      "DisplayName": "ðŸ” Diagnostic",
-      "Count": 14
+      "DisplayName": "🔍 Diagnostic",
+      "Count": 15
     },
     "Security": {
       "Description": "Security and privacy tools",
-      "DisplayName": "ðŸ”’ SÃ©curitÃ©",
-      "Count": 9
+      "DisplayName": "🔒 Sécurité",
+      "Count": 10
     },
     "Network": {
       "Description": "Network tools and utilities",
-      "DisplayName": "ðŸŒ RÃ©seau",
+      "DisplayName": "🌐 Réseau",
       "Count": 11
     },
     "Recovery": {
       "Description": "Data recovery tools",
-      "DisplayName": "ðŸ’¾ RÃ©cupÃ©ration",
+      "DisplayName": "💾 Récupération",
       "Count": 1
     },
     "Configuration": {
       "Description": "System configuration tools",
-      "DisplayName": "âš™ï¸ Configuration",
+      "DisplayName": "⚙️ Configuration",
       "Count": 4
     },
     "Productivity": {
       "Description": "Productivity and office applications",
-      "DisplayName": "ðŸ“Š ProductivitÃ©",
-      "Count": 12
+      "DisplayName": "📊 Productivité",
+      "Count": 13
     },
     "Communication": {
       "Description": "Communication and messaging applications",
-      "DisplayName": "ðŸ’¬ Communication",
+      "DisplayName": "💬 Communication",
       "Count": 9
     },
     "Recording": {
       "Description": "Screen recording and streaming",
-      "DisplayName": "ðŸŽ¥ Enregistrement",
+      "DisplayName": "🎥 Enregistrement",
       "Count": 2
     },
     "Gaming": {
       "Description": "Gaming platforms and launchers",
-      "DisplayName": "ðŸŽ® Gaming",
-      "Count": 7
+      "DisplayName": "🎮 Gaming",
+      "Count": 8
     },
     "Development": {
       "Description": "Development tools and environments",
-      "DisplayName": "ðŸ’» DÃ©veloppement",
-      "Count": 19
+      "DisplayName": "💻 Développement",
+      "Count": 20
     },
     "AI": {
       "Description": "AI assistants, agents, and local model tools",
       "DisplayName": "AI",
-      "Count": 14
+      "Count": 13
     },
     "Virtualization": {
       "Description": "Virtualization and sandboxing tools",
-      "DisplayName": "ðŸ“¦ Virtualisation",
-      "Count": 3
+      "DisplayName": "📦 Virtualisation",
+      "Count": 2
     },
     "CloudStorage": {
       "Description": "Cloud storage clients",
-      "DisplayName": "â˜ï¸ Cloud Storage",
+      "DisplayName": "☁️ Cloud Storage",
       "Count": 5
     },
     "Compression": {
       "Description": "File compression tools",
-      "DisplayName": "ðŸ“¦ Compression",
+      "DisplayName": "📦 Compression",
       "Count": 3
     },
     "3DPrint": {
       "Description": "3D printing and slicing tools",
-      "DisplayName": "ðŸ–¨ï¸ Impression 3D",
+      "DisplayName": "🖨️ Impression 3D",
       "Count": 2
     }
   },

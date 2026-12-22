@@ -158,6 +158,13 @@
       "description": "Installation sources",
       "additionalProperties": false,
       "properties": {
+        "SHA256": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ],
+          "description": "Same value as ExpectedSHA256, written for older readers. The engine enforces ExpectedSHA256 only"
+        },
         "Winget": {
           "oneOf": [
             { "type": "string" },
@@ -226,6 +233,14 @@
           "type": "string",
           "description": "Detection path (registry key, file path, etc.)"
         },
+        "AlternatePaths": {
+          "type": "array",
+          "description": "Additional paths for the File and Registry methods, tried in order after Path",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "Command": {
           "type": "string",
           "description": "Command to run for detection"
@@ -236,11 +251,31 @@
         },
         "PackageName": {
           "type": "string",
-          "description": "Package name for StoreApp detection"
+          "description": "AppX package name for StoreApp detection. Compared for equality with installed AppX packages only; a trailing * allows any name starting with what precedes it"
+        },
+        "StorePackageNames": {
+          "type": "array",
+          "description": "AppX package names of the Store edition. Compared for equality with AppX packages only; each one proves presence, even when it repeats Sources.Winget",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "Aliases": {
+          "type": "array",
+          "description": "Other exact names or ids of the application: an AppX package name, a package id, or an installed display name. A package id or AppX name can prove presence; a display name counts only when no rule can be evaluated. An alias equal to Sources.Winget is never compared with AppX packages as a proof against a negative rule",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "Feature": {
           "type": "string",
           "description": "Windows feature name for WindowsFeature detection method"
+        },
+        "MinimumValue": {
+          "type": "integer",
+          "description": "Registry detection: the number held by RegistryValue must be at least this one"
         },
         "VersionKey": {
           "type": "string",
