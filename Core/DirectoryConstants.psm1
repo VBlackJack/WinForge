@@ -218,13 +218,28 @@ $script:NetworkDefaults = @{
 
 # === EXIT CODES ===
 $script:ExitCodes = @{
+    # Values from the winget-cli return code reference (doc/windows/package-manager/winget/returnCodes.md)
     Winget = @{
         Success                     = 0
-        PackageAlreadyInstalled     = -1978334974   # 0x8A150102
+        DownloadFailed              = -1978335224   # 0x8A150008
+        NoApplicableInstaller       = -1978335216   # 0x8A150010
         InstallerHashMismatch       = -1978335215   # 0x8A150011
+        NoPackageFound              = -1978335212   # 0x8A150014
         UpdateNotApplicable         = -1978335189   # 0x8A15002B
-        NoApplicableInstaller       = -1978335183   # 0x8A150031
-        PackageInUse                = -1978335178   # 0x8A150036
+        DownloadSizeMismatch        = -1978335186   # 0x8A15002E
+        UpgradeVersionNotNewer      = -1978335153   # 0x8A15004F
+        PackageAlreadyInstalled     = -1978335135   # 0x8A150061
+        PackageInUse                = -1978334975   # 0x8A150101
+        InstallInProgress           = -1978334974   # 0x8A150102
+        FileInUse                   = -1978334973   # 0x8A150103
+        NoNetwork                   = -1978334969   # 0x8A150107
+        RebootRequiredToFinish      = -1978334967   # 0x8A150109
+        RebootRequiredForInstall    = -1978334966   # 0x8A15010A
+        RebootInitiated             = -1978334965   # 0x8A15010B
+        InstallerAlreadyInstalled   = -1978334963   # 0x8A15010D
+        Downgrade                   = -1978334962   # 0x8A15010E
+        InstalledVersionUnknown     = -1978335152   # 0x8A150050
+        PackagePinned               = -1978335128   # 0x8A150068
     }
     Chocolatey = @{
         Success                     = 0
@@ -236,6 +251,8 @@ $script:ExitCodes = @{
         GeneralError                = 1
         AccessDenied                = 5
         RebootRequired              = 3010
+        RebootInitiated             = 1641
+        InstallInProgress           = 1618
     }
 }
 

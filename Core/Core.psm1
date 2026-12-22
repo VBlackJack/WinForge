@@ -318,6 +318,7 @@ function Invoke-NativeCommandUtf8 {
                     [PSCustomObject]@{
                         Output   = "Native command timed out after $TimeoutSeconds seconds"
                         ExitCode = -1
+                        TimedOut = $true
                     }
                     return
                 }
@@ -331,6 +332,7 @@ function Invoke-NativeCommandUtf8 {
                 [PSCustomObject]@{
                     Output   = $output
                     ExitCode = $process.ExitCode
+                    TimedOut = $false
                 }
                 return
             }
@@ -348,6 +350,7 @@ function Invoke-NativeCommandUtf8 {
         [PSCustomObject]@{
             Output   = $output
             ExitCode = $LASTEXITCODE
+            TimedOut = $false
         }
     }
     finally {

@@ -63,6 +63,10 @@ if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)
     }
 }
 
+# Chocolatey 2 removed --local-only: `choco list` only lists local packages there.
+$script:ChocoLocalOnlyRemovedMajorVersion = 2
+$script:ChocoMajorVersion = $null
+
 # === CACHE CONFIGURATION ===
 $script:CacheConfig = @{
     ListTTLMinutes = 30
@@ -502,13 +506,66 @@ function Get-WingetCacheStatistics {
 
 # === CHOCOLATEY CACHE FUNCTIONS ===
 
+function Get-ChocolateyListArguments {
+    <#
+    .SYNOPSIS
+        Builds the argument array that lists locally installed Chocolatey packages.
+
+    .DESCRIPTION
+        Reads the Chocolatey major version once and adds --local-only only for
+        versions older than 2. An unreadable version is handled as a current one.
+
+    .PARAMETER PackageName
+        Optional package to list.
+
+    .PARAMETER Exact
+        Matches the package name exactly.
+
+    .OUTPUTS
+        String array to pass to choco.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter()]
+        [string]$PackageName,
+
+        [Parameter()]
+        [switch]$Exact
+    )
+
+    if ($null -eq $script:ChocoMajorVersion) {
+        try {
+            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('--version')
+            if ($result.ExitCode -eq 0 -and $result.Output -match '(?m)^\s*(\d+)\.\d+') {
+                $script:ChocoMajorVersion = [int]$Matches[1]
+            }
+        } catch {
+            Write-Verbose "Unable to read the Chocolatey version: $($_.Exception.Message)"
+        }
+    }
+
+    $arguments = @('list')
+    if ($null -ne $script:ChocoMajorVersion -and $script:ChocoMajorVersion -lt $script:ChocoLocalOnlyRemovedMajorVersion) {
+        $arguments += '--local-only'
+    }
+    if ($Exact) {
+        $arguments += '--exact'
+    }
+    if ($PackageName) {
+        $arguments += $PackageName
+    }
+
+    return $arguments
+}
+
 function Get-CachedChocoList {
     <#
     .SYNOPSIS
         Gets cached Chocolatey list output with TTL-based refresh.
 
     .DESCRIPTION
-        Returns cached `choco list --local-only` output if available and within TTL.
+        Returns cached local `choco list` output if available and within TTL.
         Otherwise, executes the command and caches the result.
         Default TTL is 60 minutes (configurable).
 
@@ -548,7 +605,7 @@ function Get-CachedChocoList {
     Write-Verbose "Chocolatey cache miss - refreshing..."
 
     try {
-        $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('list', '--local-only')
+        $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments)
         $output = $result.Output
         $script:ChocoCache.ListCache = $output
         $script:ChocoCache.ListCacheTime = Get-Date
@@ -573,6 +630,7 @@ function Clear-ChocoCache {
 
     $script:ChocoCache.ListCache = $null
     $script:ChocoCache.ListCacheTime = $null
+    $script:ChocoMajorVersion = $null
     Write-Verbose "Cleared Chocolatey cache"
 }
 
@@ -612,6 +670,7 @@ Export-ModuleMember -Function @(
     'Initialize-WingetCache',
     'Get-CachedWingetList',
     'Get-CachedWingetSearch',
+    'Get-ChocolateyListArguments',
     'Update-WingetListCache',
     'Clear-WingetCache',
     'Save-WingetCache',

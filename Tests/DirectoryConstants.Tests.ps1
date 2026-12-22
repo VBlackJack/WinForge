@@ -252,4 +252,15 @@ Describe 'DirectoryConstants Module' {
             }
         }
     }
+
+    Context 'Get-ExitCodes' {
+        It 'Should hold the documented winget return codes' {
+            $codes = Get-ExitCodes -Manager 'Winget'
+            $codes.PackageAlreadyInstalled | Should -Be -1978335135
+            $codes.NoApplicableInstaller | Should -Be -1978335216
+            $codes.PackageInUse | Should -Be -1978334975
+            $codes.InstallInProgress | Should -Be -1978334974
+            $codes.NoPackageFound | Should -Be -1978335212
+        }
+    }
 }

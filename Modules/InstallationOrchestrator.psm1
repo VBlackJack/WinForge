@@ -85,7 +85,8 @@ if (-not (Get-Command -Name Test-ApplicationInstalled -ErrorAction SilentlyConti
 $script:InstallationMethodsPath = Join-Path $script:ModuleRoot 'InstallationMethods.psm1'
 if (-not (Get-Command -Name Install-ViaWinget -ErrorAction SilentlyContinue) -or
     -not (Get-Command -Name Test-ValidDownloadUrl -ErrorAction SilentlyContinue) -or
-    -not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinue)) {
+    -not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinue) -or
+    -not (Get-Command -Name Get-LastInstallOutcome -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:InstallationMethodsPath) {
         Import-Module -Name $script:InstallationMethodsPath -Force
     }
@@ -114,11 +115,20 @@ $script:StateManagerPath = Join-Path $script:ModuleRoot 'StateManager.psm1'
 $script:DefaultMaxParallelJobs = 5
 $script:DefaultParallelTimeoutMs = 600000
 $script:DefaultJobCheckIntervalSeconds = 2
-$script:WingetNoApplicableUpdateExitCode = -1978335189
-$script:WingetAlreadyInstalledExitCode = -1978334974
-$script:WingetHashMismatchExitCode = -1978335215
-$script:WingetNetworkErrorExitCodes = @(-1978335212)
-$script:ChocolateyRebootExitCodes = @(1641, 3010)
+
+$script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
+if (-not (Get-Command -Name Get-ExitCodes -ErrorAction SilentlyContinue)) {
+    Import-Module -Name $script:DirectoryConstantsPath -Force
+}
+$script:WingetCodes = Get-ExitCodes -Manager 'Winget'
+$script:GeneralCodes = Get-ExitCodes -Manager 'General'
+# Below this many seconds left, no further source is started.
+$script:MinimumSourceSeconds = 60
+$script:ChocolateyUpgradeBusyCodes = @($script:GeneralCodes.InstallInProgress)
+$script:WingetUpgradeBusyCodes = @($script:WingetCodes.InstallInProgress, $script:GeneralCodes.InstallInProgress)
+$script:ChocolateyUpgradeSuccessRestartCodes = @($script:GeneralCodes.RebootRequired, $script:GeneralCodes.RebootInitiated)
+$script:WingetUpgradeRestartCodes = @($script:WingetCodes.RebootRequiredToFinish, $script:WingetCodes.RebootInitiated) + $script:ChocolateyUpgradeSuccessRestartCodes
+$script:WingetUpToDateCodes = @($script:WingetCodes.UpdateNotApplicable, $script:WingetCodes.UpgradeVersionNotNewer)
 $script:DirectDownloadTimeoutSeconds = 600
 
 # Parallel installation defaults
@@ -375,7 +385,10 @@ function Invoke-InstallationMethodSequence {
         [PSCustomObject]$Application,
 
         [Parameter()]
-        [scriptblock]$LogCallback = $null
+        [scriptblock]$LogCallback = $null,
+
+        [Parameter()]
+        [switch]$Force
     )
 
     $writeLog = {
@@ -395,6 +408,8 @@ function Invoke-InstallationMethodSequence {
         Message = ''
         AttemptedMethods = @()
         FailureReasons = @()
+        RestartRequired = $false
+        ExitCode = $null
     }
 
     $sources = $Application.Sources
@@ -431,9 +446,16 @@ function Invoke-InstallationMethodSequence {
             [string]$MessageKey
         )
 
+        $outcome = Get-LastInstallOutcome
         $result.Success = $true
         $result.Method = $MethodName
+        # A forced Chocolatey call reinstalls; the flag then only protects rollback.
+        if ($outcome.AlreadyInstalled -and -not ($Force -and $MethodName -eq 'Chocolatey')) {
+            $MessageKey = 'orchestrator.result.already_installed'
+        }
         $result.Message = (Get-LogString -Key $MessageKey)
+        $result.RestartRequired = $outcome.RestartRequired
+        $result.AlreadyInstalled = $outcome.AlreadyInstalled
         return $result
     }
 
@@ -461,8 +483,8 @@ function Invoke-InstallationMethodSequence {
             Invoke = {
                 param($source)
                 if ($Application.PSObject.Properties['SourceLock'] -and $Application.SourceLock) {
-                    @(Install-ViaWinget -PackageId $source -Version $Application.SourceLock.Version)
-                } else { @(Install-ViaWinget -PackageId $source) }
+                    @(Install-ViaWinget -PackageId $source -Version $Application.SourceLock.Version -Force:$Force -TimeoutSeconds $secondsLeft)
+                } else { @(Install-ViaWinget -PackageId $source -Force:$Force -TimeoutSeconds $secondsLeft) }
             }
             ResultKey = 'orchestrator.result.winget'
             VerifiedResultKey = 'orchestrator.result.winget_verified'
@@ -478,8 +500,8 @@ function Invoke-InstallationMethodSequence {
             Invoke = {
                 param($source)
                 if ($Application.PSObject.Properties['SourceLock'] -and $Application.SourceLock) {
-                    @(Install-ViaChocolatey -PackageName $source -Version $Application.SourceLock.Version)
-                } else { @(Install-ViaChocolatey -PackageName $source) }
+                    @(Install-ViaChocolatey -PackageName $source -Version $Application.SourceLock.Version -Force:$Force -TimeoutSeconds $secondsLeft)
+                } else { @(Install-ViaChocolatey -PackageName $source -Force:$Force -TimeoutSeconds $secondsLeft) }
             }
             ResultKey = 'orchestrator.result.chocolatey'
             VerifiedResultKey = 'orchestrator.result.chocolatey_verified'
@@ -492,7 +514,7 @@ function Invoke-InstallationMethodSequence {
             Source = $sources.Store
             AttemptKey = 'install.orchestrator.attempting_store'
             AttemptParameters = { param($source) @{ ProductId = $source } }
-            Invoke = { param($source) @(Install-ViaStore -ProductId $source) }
+            Invoke = { param($source) @(Install-ViaStore -ProductId $source -Force:$Force -TimeoutSeconds $secondsLeft) }
             ResultKey = 'orchestrator.result.store'
             VerifiedResultKey = $null
             FailureKey = 'orchestrator.failure.store'
@@ -507,7 +529,7 @@ function Invoke-InstallationMethodSequence {
             Invoke = {
                 param($source)
 
-                $installParams = @{ Url = $source }
+                $installParams = @{ Url = $source; TimeoutSeconds = $secondsLeft }
 
                 $installArgs = if ($Application.PSObject.Properties['InstallArguments']) { $Application.InstallArguments } else { $null }
                 if ($installArgs) {
@@ -554,9 +576,18 @@ function Invoke-InstallationMethodSequence {
         }
         $installMethods = @($installMethods | Where-Object { $_.Name -eq $sourceLock.Method })
     }
+    # One budget for all sources (see Get-InstallTimeBudget).
+    $deadline = [datetime]::UtcNow.AddSeconds((Get-InstallTimeBudget))
+
     foreach ($method in $installMethods) {
         if (-not $method.Source) {
             continue
+        }
+
+        $secondsLeft = Get-SecondsLeft -Deadline $deadline
+        if ($result.AttemptedMethods.Count -gt 0 -and $secondsLeft -lt $script:MinimumSourceSeconds) {
+            $result.FailureReasons += (Get-LogString -Key 'install.method.time_budget_exhausted')
+            break
         }
 
         $result.AttemptedMethods += $method.Name
@@ -564,23 +595,35 @@ function Invoke-InstallationMethodSequence {
         & $writeLog (Get-LogString -Key $method.AttemptKey -Parameters (& $attemptParameterFactory $method.Source)) 'Verbose'
 
         $installer = $method.Invoke
+        Clear-InstallOutcome
         $installOutput = & $installer $method.Source
+        $outcome = Get-LastInstallOutcome
+        $result.ExitCode = $outcome.ExitCode
         if (& $getInstallResult $installOutput) {
             & $waitForOfficeIfNeeded ([bool]$method.OfficeAware)
             return (& $completeSuccessfulInstall $method.Name $method.ResultKey)
         }
 
-        if ($method.VerifiedResultKey -and (& $testIgnoreExitCode)) {
+        # After a forced reinstall the old copy is still there and proves nothing.
+        if (-not $Force -and $method.VerifiedResultKey -and (& $testIgnoreExitCode)) {
             & $writeLog (Get-LogString -Key 'install.orchestrator.success_despite_exit_code') 'Success'
             return (& $completeSuccessfulInstall $method.Name $method.VerifiedResultKey)
         }
 
         $failureParameterFactory = $method.FailureParameters
         $failureParameters = & $failureParameterFactory $method.Source
-        if ($failureParameters.Count -gt 0) {
-            $result.FailureReasons += (Get-LogString -Key $method.FailureKey -Parameters $failureParameters)
+        $failureReason = if ($failureParameters.Count -gt 0) {
+            Get-LogString -Key $method.FailureKey -Parameters $failureParameters
         } else {
-            $result.FailureReasons += (Get-LogString -Key $method.FailureKey)
+            Get-LogString -Key $method.FailureKey
+        }
+        if ($outcome.Reason) {
+            $failureReason = "$failureReason ($($outcome.Reason))"
+        }
+        $result.FailureReasons += $failureReason
+
+        if ($outcome.StopSequence) {
+            break
         }
     }
 
@@ -622,20 +665,52 @@ function Get-ApplicationSources {
     return $Application.Sources
 }
 
+function Get-UpgradeFailureReason {
+    <#
+    .SYNOPSIS
+        Returns the localized reason for a failed upgrade exit code.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [int]$ExitCode
+    )
+
+    $key = switch ($ExitCode) {
+        $script:WingetCodes.InstallInProgress { 'install.method.installer_busy' }
+        $script:GeneralCodes.InstallInProgress { 'install.method.installer_busy' }
+        $script:WingetCodes.RebootRequiredForInstall { 'orchestrator.upgrade.reason_reboot_first' }
+        $script:WingetCodes.DownloadFailed { 'orchestrator.upgrade.reason_download' }
+        $script:WingetCodes.DownloadSizeMismatch { 'orchestrator.upgrade.reason_download' }
+        $script:WingetCodes.NoNetwork { 'orchestrator.upgrade.reason_network' }
+        $script:WingetCodes.InstallerHashMismatch { 'orchestrator.upgrade.reason_hash' }
+        $script:WingetCodes.PackageInUse { 'orchestrator.upgrade.reason_in_use' }
+        $script:WingetCodes.FileInUse { 'orchestrator.upgrade.reason_in_use' }
+        $script:WingetCodes.NoApplicableInstaller { 'orchestrator.upgrade.reason_no_installer' }
+        default { 'orchestrator.upgrade.reason_exit_code' }
+    }
+
+    return Get-LogString -Key $key -Parameters @{ ExitCode = $ExitCode }
+}
+
 function Invoke-ApplicationUpgrade {
     <#
     .SYNOPSIS
         Attempts to upgrade an already installed application.
 
     .DESCRIPTION
-        Tries to upgrade using Winget or Chocolatey upgrade commands.
-        Handles exit codes gracefully - "no update available" is not an error.
+        Upgrades with Winget, or with Chocolatey when Winget does not manage the
+        package. "Already up to date" is a success; any other exit code is a
+        failure. An application neither manager knows is reported with
+        UpdateUnavailable.
 
     .PARAMETER Application
         The application object containing installation sources.
 
     .OUTPUTS
-        [hashtable] Upgrade result with Success, Method, Message properties.
+        [hashtable] Upgrade result with Success, AlreadyInstalled, Method, Message,
+        RestartRequired, ExitCode and UpdateUnavailable.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -650,9 +725,34 @@ function Invoke-ApplicationUpgrade {
         AlreadyInstalled = $true
         Method = $null
         Message = ''
+        RestartRequired = $false
+        ExitCode = $null
+        UpdateUnavailable = $false
     }
 
     $sources = Get-ApplicationSources -Application $Application
+    $deadline = [datetime]::UtcNow.AddSeconds((Get-InstallTimeBudget))
+
+    $completeUpgrade = {
+        param([string]$MethodName, [string]$MessageKey)
+
+        $result.Success = $true
+        $result.Method = $MethodName
+        $result.Message = (Get-LogString -Key "orchestrator.result.$MessageKey")
+        if (Get-Command -Name Clear-WingetCache -ErrorAction SilentlyContinue) { Clear-WingetCache }
+        if (Get-Command -Name Clear-RegistryAppsCache -ErrorAction SilentlyContinue) { Clear-RegistryAppsCache }
+        return $result
+    }
+
+    $failUpgrade = {
+        param([string]$MethodName, [string]$Reason)
+
+        $result.AlreadyInstalled = $false
+        $result.Method = $MethodName
+        $result.Message = (Get-LogString -Key 'orchestrator.result.upgrade_failed' -Parameters @{ Manager = $MethodName; Reason = $Reason })
+        Write-Status -Message "$($Application.Name): $($result.Message)" -Level 'Warning'
+        return $result
+    }
 
     if ($sources.Winget -and (Test-CommandExists -Name 'winget')) {
         try {
@@ -668,23 +768,43 @@ function Invoke-ApplicationUpgrade {
                 '--silent'
             )
 
-            $process = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
-
-            if ($process.ExitCode -eq 0) {
-                if (Get-Command Clear-WingetCache -ErrorAction SilentlyContinue) { Clear-WingetCache }
-                if (Get-Command Clear-RegistryAppsCache -ErrorAction SilentlyContinue) { Clear-RegistryAppsCache }
-                Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.success_winget' -Parameters @{ AppName = $Application.Name }) -Level 'Success'
-                $result.Success = $true
-                $result.Method = 'Winget'
-                $result.Message = (Get-LogString -Key 'orchestrator.result.upgraded')
-                return $result
-            } elseif ($process.ExitCode -eq $script:WingetNoApplicableUpdateExitCode) {
-                Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.no_update_winget' -Parameters @{ AppName = $Application.Name }) -Level 'Verbose'
-            } else {
-                Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.exit_code_winget' -Parameters @{ ExitCode = $process.ExitCode }) -Level 'Verbose'
+            $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetUpgradeBusyCodes -RetryDeadline $deadline -Command {
+                Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             }
+            $result.ExitCode = $process.ExitCode
+
+            if (Test-NativeCommandTimedOut -Response $process) {
+                return (& $failUpgrade 'Winget' (Get-LogString -Key 'orchestrator.upgrade.reason_timeout'))
+            }
+            if ($process.ExitCode -eq 0 -or $script:WingetUpgradeRestartCodes -contains $process.ExitCode) {
+                $result.RestartRequired = $process.ExitCode -ne 0
+                Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.success_winget' -Parameters @{ AppName = $Application.Name }) -Level 'Success'
+                return (& $completeUpgrade 'Winget' 'upgraded')
+            }
+            if ($script:WingetUpToDateCodes -contains $process.ExitCode) {
+                Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.no_update_winget' -Parameters @{ AppName = $Application.Name }) -Level 'Info'
+                # "Not applicable" also covers a newer version shipped for another installer type.
+                $upToDateKey = if ($process.ExitCode -eq $script:WingetCodes.UpdateNotApplicable) { 'no_applicable_update' } else { 'up_to_date' }
+                return (& $completeUpgrade 'Winget' $upToDateKey)
+            }
+            $unavailableKey = switch ($process.ExitCode) {
+                $script:WingetCodes.InstalledVersionUnknown { 'orchestrator.upgrade.reason_unknown_version' }
+                $script:WingetCodes.PackagePinned { 'orchestrator.upgrade.reason_pinned' }
+                default { $null }
+            }
+            if ($unavailableKey) {
+                $result.UpdateUnavailable = $true
+                $result.Method = 'Winget'
+                $result.Message = (Get-LogString -Key 'orchestrator.result.update_unavailable_reason' -Parameters @{ Reason = (Get-LogString -Key $unavailableKey) })
+                Write-Status -Message "$($Application.Name): $($result.Message)" -Level 'Warning'
+                return $result
+            }
+            if ($process.ExitCode -ne $script:WingetCodes.NoPackageFound) {
+                return (& $failUpgrade 'Winget' (Get-UpgradeFailureReason -ExitCode $process.ExitCode))
+            }
+            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.not_managed_winget' -Parameters @{ AppName = $Application.Name }) -Level 'Verbose'
         } catch {
-            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.error_winget' -Parameters @{ Error = $_.Exception.Message }) -Level 'Verbose'
+            return (& $failUpgrade 'Winget' $_.Exception.Message)
         }
     }
 
@@ -696,26 +816,41 @@ function Invoke-ApplicationUpgrade {
                 'upgrade',
                 $sources.Chocolatey,
                 '-y',
-                '--no-progress'
+                '--no-progress',
+                '--fail-on-not-installed'
             )
 
-            $process = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $arguments -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
+            $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:ChocolateyUpgradeBusyCodes -RetryDeadline $deadline -Command {
+                Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
+            $result.ExitCode = $process.ExitCode
 
-            if ($process.ExitCode -eq 0) {
+            if (Test-NativeCommandTimedOut -Response $process) {
+                return (& $failUpgrade 'Chocolatey' (Get-LogString -Key 'orchestrator.upgrade.reason_timeout'))
+            }
+            if ($process.ExitCode -eq 0 -or $script:ChocolateyUpgradeSuccessRestartCodes -contains $process.ExitCode) {
+                $result.RestartRequired = $process.ExitCode -ne 0
                 Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.success_choco' -Parameters @{ AppName = $Application.Name }) -Level 'Success'
-                $result.Success = $true
-                $result.Method = 'Chocolatey'
-                $result.Message = (Get-LogString -Key 'orchestrator.result.upgraded')
-                return $result
-            } else {
-                Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.exit_code_choco' -Parameters @{ ExitCode = $process.ExitCode }) -Level 'Verbose'
+                return (& $completeUpgrade 'Chocolatey' 'upgraded')
+            }
+
+            # A failure only means "not managed" when the local list proves the package is absent.
+            $listArguments = @(Get-ChocolateyListArguments -PackageName $sources.Chocolatey -Exact)
+            $list = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            $packageLine = '(?im)^\s*' + [regex]::Escape($sources.Chocolatey) + '[\s|]+\d'
+            $isManaged = -not ($list.Output -match '(?im)^\s*\d+ packages? installed' -and $list.Output -notmatch $packageLine)
+            if ($isManaged) {
+                return (& $failUpgrade 'Chocolatey' (Get-UpgradeFailureReason -ExitCode $process.ExitCode))
             }
         } catch {
-            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.error_choco' -Parameters @{ Error = $_.Exception.Message }) -Level 'Verbose'
+            return (& $failUpgrade 'Chocolatey' $_.Exception.Message)
         }
     }
 
-    $result.Message = (Get-LogString -Key 'orchestrator.result.no_upgrade')
+    $result.ExitCode = $null
+    $result.UpdateUnavailable = $true
+    $result.Message = (Get-LogString -Key 'orchestrator.result.update_unavailable')
+    Write-Status -Message "$($Application.Name): $($result.Message)" -Level 'Warning'
     return $result
 }
 
@@ -766,6 +901,8 @@ function Install-Application {
         AlreadyInstalled = $false
         Method = $null
         Message = ''
+        RestartRequired = $false
+        ExitCode = $null
     }
 
     if ($Application.PSObject.Properties['SourceLock'] -and $Application.SourceLock) {
@@ -783,6 +920,7 @@ function Install-Application {
     $envCheck = Test-EnvironmentRestriction -Application $Application
     if ($envCheck.Restricted) {
         $result.Message = (Get-LogString -Key 'engine.env_not_compatible' -Parameters @{ Environment = $envCheck.Environment })
+        $result.Skipped = $true
         return $result
     }
 
@@ -807,15 +945,8 @@ function Install-Application {
             if ($ForceUpdate) {
                 Write-Status -Message (Get-LogString -Key 'orchestrator.checking_updates' -Parameters @{ AppName = $Application.Name }) -Level 'Info'
                 $upgradeResult = Invoke-ApplicationUpgrade -Application $Application
-                if ($upgradeResult.Success) {
-                    $upgradeResult.WasInstalled = $true
-                    return $upgradeResult
-                }
-                Write-Status -Message (Get-LogString -Key 'orchestrator.no_update_available' -Parameters @{ AppName = $Application.Name }) -Level 'Info'
-                $result.AlreadyInstalled = $true
-                $result.Success = $true
-                $result.Message = (Get-LogString -Key 'orchestrator.already_installed_no_update')
-                return $result
+                $upgradeResult.WasInstalled = $true
+                return $upgradeResult
             }
 
             Write-Status -Message (Get-LogString -Key 'orchestrator.already_installed' -Parameters @{ AppName = $Application.Name }) -Level 'Success'
@@ -833,11 +964,17 @@ function Install-Application {
     if ($installMethod) {
         $result = Invoke-CustomInstallMethod -Application $Application
     } else {
-        $result = Invoke-InstallationMethodSequence -Application $Application
+        $result = Invoke-InstallationMethodSequence -Application $Application -Force:$Force
     }
     $result.WasInstalled = [bool]$isInstalled
     if (-not $SkipRollbackJournal) {
-        Add-InstallationRollbackEntry -Application $Application -Result $result -WasInstalled ([bool]$isInstalled)
+        try {
+            Add-InstallationRollbackEntry -Application $Application -Result $result -WasInstalled ([bool]$isInstalled)
+        } catch {
+            # The application is installed: a broken journal only loses the rollback entry.
+            Write-Status -Message (Get-LogString -Key 'orchestrator.rollback_not_recorded' -Parameters @{ AppName = $Application.Name; Error = $_.Exception.Message }) -Level 'Warning'
+            $result.RollbackRecorded = $false
+        }
     }
     return $result
 }

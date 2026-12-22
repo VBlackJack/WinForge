@@ -76,7 +76,8 @@ if (-not (Get-Command -Name Test-FeatureEnabled -ErrorAction SilentlyContinue)) 
 }
 
 # Import DirectoryConstants for known shell folder paths
-if (-not (Get-Command -Name Get-ShellFolder -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command -Name Get-ShellFolder -ErrorAction SilentlyContinue) -or
+    -not (Get-Command -Name Get-ExitCodes -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DirectoryConstantsPath) {
         Import-Module -Name $script:DirectoryConstantsPath -Force
     }
@@ -92,19 +93,49 @@ if (-not (Get-Command -Name Resolve-DirectDownloadValidationMode -ErrorAction Si
 
 # Import ApplicationDetection for version detection
 $script:ApplicationDetectionPath = Join-Path $script:ModuleRoot 'ApplicationDetection.psm1'
-if (-not (Get-Command -Name Get-InstalledAppVersion -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command -Name Get-InstalledAppVersion -ErrorAction SilentlyContinue) -or
+    -not (Get-Command -Name Get-ChocolateyListArguments -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:ApplicationDetectionPath) {
         Import-Module -Name $script:ApplicationDetectionPath -Force
     }
 }
 
 # === TIMEOUT CONFIGURATION ===
-# Default timeout for installation processes (30 minutes)
-$script:DefaultInstallTimeoutSeconds = 1800
+# A retry after a busy installer needs at least this long, or it is only killed.
+$script:MinimumRetrySeconds = 60
 $script:DefaultOfficeInstallTimeoutSeconds = 2700
 $script:CurlConnectTimeoutSeconds = 30
-$script:WingetNetworkErrorExitCodes = @(-1978335212)
-$script:ChocolateyRebootExitCodes = @(1641, 3010)
+
+# === EXIT CODE CLASSES (values come from Core\DirectoryConstants.psm1) ===
+$script:WingetCodes = Get-ExitCodes -Manager 'Winget'
+$script:GeneralCodes = Get-ExitCodes -Manager 'General'
+
+# Windows Installer style results: success that still needs a restart, and "busy".
+$script:InstallerRestartExitCodes = @($script:GeneralCodes.RebootRequired, $script:GeneralCodes.RebootInitiated)
+$script:InstallerBusyExitCodes = @($script:GeneralCodes.InstallInProgress)
+$script:InstallBusyRetryDelaysSeconds = @(15, 30, 60)
+
+$script:WingetRestartExitCodes = @($script:WingetCodes.RebootRequiredToFinish, $script:WingetCodes.RebootInitiated) + $script:InstallerRestartExitCodes
+$script:WingetBusyExitCodes = @($script:WingetCodes.InstallInProgress) + $script:InstallerBusyExitCodes
+$script:WingetAlreadyInstalledExitCodes = @(
+    $script:WingetCodes.PackageAlreadyInstalled,
+    $script:WingetCodes.InstallerAlreadyInstalled,
+    $script:WingetCodes.UpdateNotApplicable,
+    $script:WingetCodes.UpgradeVersionNotNewer
+)
+$script:WingetTransientExitCodes = @(
+    $script:WingetCodes.DownloadFailed,
+    $script:WingetCodes.DownloadSizeMismatch,
+    $script:WingetCodes.NoNetwork
+)
+# Known failures: listing the package afterwards could only report an older copy as a success.
+$script:WingetFinalFailureExitCodes = @(
+    $script:WingetCodes.NoPackageFound,
+    $script:WingetCodes.NoApplicableInstaller,
+    $script:WingetCodes.PackageInUse,
+    $script:WingetCodes.FileInUse,
+    $script:WingetCodes.Downgrade
+)
 
 # Import TimeoutSettings module for centralized timeout configuration
 $script:TimeoutSettingsPath = Join-Path $script:RepositoryRoot 'Core\TimeoutSettings.psm1'
@@ -112,19 +143,209 @@ if (Test-Path -Path $script:TimeoutSettingsPath) {
     Import-Module -Name $script:TimeoutSettingsPath -Force -ErrorAction SilentlyContinue
 }
 
-# Helper function to get installation timeout (uses config or defaults)
-function script:Get-ConfiguredInstallTimeout {
-    param([string]$AppName = '')
+# Time budget of one application, all package manager attempts included. It is the slowest
+# configured install timeout (45 minutes by default), so a long install still finishes and
+# the total stays below the GUI limit, which is that value plus 150 seconds of headroom.
+# Nothing else is started after a timeout: the first installer may still be running.
+function Get-InstallTimeBudget {
+    <#
+    .SYNOPSIS
+        Returns the number of seconds one application may spend installing or upgrading.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param()
 
     if (Get-Command -Name Get-InstallationTimeout -ErrorAction SilentlyContinue) {
-        return Get-InstallationTimeout -AppName $AppName
+        return [int][Math]::Max((Get-InstallationTimeout -AppName ''), (Get-InstallationTimeout -AppName 'Office'))
+    }
+    return $script:DefaultOfficeInstallTimeoutSeconds
+}
+
+function Get-SecondsLeft {
+    <#
+    .SYNOPSIS
+        Returns the whole seconds left before a deadline, never less than one.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [datetime]$Deadline
+    )
+
+    return [int][Math]::Max(1, [Math]::Ceiling(($Deadline - [datetime]::UtcNow).TotalSeconds))
+}
+
+function Test-NativeCommandTimedOut {
+    <#
+    .SYNOPSIS
+        Tells whether a native command result comes from a command that was killed on timeout.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [object]$Response
+    )
+
+    if ($Response -is [System.Collections.IDictionary]) {
+        return [bool]($Response.Contains('TimedOut') -and $Response['TimedOut'])
+    }
+    return [bool]($Response.PSObject.Properties['TimedOut'] -and $Response.TimedOut)
+}
+
+# === INSTALL OUTCOME ===
+# The install functions return a boolean; the details of the last call are kept here.
+
+function Clear-InstallOutcome {
+    <#
+    .SYNOPSIS
+        Clears the details recorded for the last installation call.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $script:LastInstallOutcome = @{
+        ExitCode = $null
+        RestartRequired = $false
+        AlreadyInstalled = $false
+        Reason = ''
+        StopSequence = $false
+    }
+}
+
+function Save-InstallOutcome {
+    <#
+    .SYNOPSIS
+        Records the details of the current installation call.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [object]$ExitCode = $null,
+
+        [Parameter()]
+        [switch]$RestartRequired,
+
+        [Parameter()]
+        [switch]$AlreadyInstalled,
+
+        [Parameter()]
+        [string]$Reason = '',
+
+        # No other source may be tried: an installer may still be running.
+        [Parameter()]
+        [switch]$StopSequence
+    )
+
+    $script:LastInstallOutcome = @{
+        ExitCode = $ExitCode
+        RestartRequired = $RestartRequired.IsPresent
+        AlreadyInstalled = $AlreadyInstalled.IsPresent
+        Reason = $Reason
+        StopSequence = $StopSequence.IsPresent
+    }
+}
+
+function Get-LastInstallOutcome {
+    <#
+    .SYNOPSIS
+        Returns a copy of the details recorded by the last installation call.
+    .OUTPUTS
+        [hashtable] ExitCode, RestartRequired, AlreadyInstalled, Reason, StopSequence.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param()
+
+    return $script:LastInstallOutcome.Clone()
+}
+
+Clear-InstallOutcome
+
+function Write-InstallFailure {
+    <#
+    .SYNOPSIS
+        Reports a failed installation call and keeps the reason for the caller.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Message,
+
+        [Parameter()]
+        [object]$ExitCode = $null,
+
+        [Parameter()]
+        [switch]$StopSequence
+    )
+
+    Save-InstallOutcome -ExitCode $ExitCode -Reason $Message -StopSequence:$StopSequence
+    Write-Output "[WARNING] $Message"
+    Write-Status -Message $Message -Level 'Warning'
+}
+
+function Invoke-WhenInstallerIdle {
+    <#
+    .SYNOPSIS
+        Runs an installer command again while another installation holds the system.
+    .DESCRIPTION
+        Returns the last response; its ExitCode is still a busy code when the
+        other installation never finished within the retry delays.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [scriptblock]$Command,
+
+        [Parameter(Mandatory)]
+        [int[]]$BusyExitCodes,
+
+        # No retry starts with less than the minimum left: the busy result is returned instead.
+        [Parameter()]
+        [datetime]$RetryDeadline = [datetime]::MaxValue
+    )
+
+    $response = & $Command
+    foreach ($delaySeconds in $script:InstallBusyRetryDelaysSeconds) {
+        if ($BusyExitCodes -notcontains $response.ExitCode) { break }
+        if (($RetryDeadline - [datetime]::UtcNow).TotalSeconds - $delaySeconds -lt $script:MinimumRetrySeconds) { break }
+        Write-Status -Message (Get-LogString -Key 'install.method.installer_busy_retry' -Parameters @{ Delay = $delaySeconds }) -Level 'Warning'
+        Start-Sleep -Seconds $delaySeconds
+        $response = & $Command
+    }
+    return $response
+}
+
+function Test-InstallerExitCode {
+    <#
+    .SYNOPSIS
+        Classifies the exit code of a direct installer and records the outcome.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [int]$ExitCode
+    )
+
+    if ($ExitCode -eq 0) {
+        Save-InstallOutcome -ExitCode $ExitCode
+        return $true
+    }
+    if ($script:InstallerRestartExitCodes -contains $ExitCode) {
+        Save-InstallOutcome -ExitCode $ExitCode -RestartRequired
+        return $true
     }
 
-    # Fallback defaults if TimeoutSettings module not available
-    if ($AppName -match 'Office|Microsoft 365|Word|Excel|PowerPoint|Outlook') {
-        return $script:DefaultOfficeInstallTimeoutSeconds
+    $reason = ''
+    if ($script:InstallerBusyExitCodes -contains $ExitCode) {
+        $reason = Get-LogString -Key 'install.method.installer_busy'
+        Write-Status -Message $reason -Level 'Warning'
     }
-    return $script:DefaultInstallTimeoutSeconds
+    Save-InstallOutcome -ExitCode $ExitCode -Reason $reason
+    return $false
 }
 
 # === PERFORMANCE OPTIMIZATION: CACHED CONFIGURATION ===
@@ -660,7 +881,7 @@ function Start-ProcessWithTimeout {
                 }
             }
 
-            throw (Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds })
+            throw [System.TimeoutException]::new((Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds }))
         }
 
         # Refresh process object to ensure ExitCode is available
@@ -1028,6 +1249,58 @@ function Invoke-FileDownloadWithProgress {
 
 # === PACKAGE MANAGER INSTALLATION METHODS ===
 
+function Get-ChocolateyInstalledVersion {
+    <#
+    .SYNOPSIS
+        Returns the version Chocolatey has installed locally, or $null.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$PackageName,
+
+        [Parameter(Mandatory)]
+        [int]$TimeoutSeconds
+    )
+
+    try {
+        $listArguments = @(Get-ChocolateyListArguments -PackageName $PackageName -Exact)
+        $list = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $listArguments -TimeoutSeconds $TimeoutSeconds
+        $packageLine = '(?im)^\s*' + [regex]::Escape($PackageName) + '[\s|]+(\d[^\s|]*)'
+        if ($list.Output -match $packageLine) {
+            return $Matches[1]
+        }
+    } catch {
+        Write-Verbose "Chocolatey local list failed for $PackageName : $($_.Exception.Message)"
+    }
+    return $null
+}
+
+function Get-WingetInstalledVersion {
+    <#
+    .SYNOPSIS
+        Returns the installed version winget lists right after the exact package id, or $null.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$PackageId,
+
+        [Parameter(Mandatory)]
+        [int]$TimeoutSeconds
+    )
+
+    $listArguments = @('list', '--id', $PackageId, '--exact', '--accept-source-agreements')
+    $list = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $listArguments -TimeoutSeconds $TimeoutSeconds
+    # The display name may contain digits, so only the column after the id is read.
+    if ($list.Output -match ('(?im)\s' + [regex]::Escape($PackageId) + '\s+(\S+)')) {
+        return $Matches[1]
+    }
+    return $null
+}
+
 function Install-ViaWinget {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -1048,8 +1321,17 @@ function Install-ViaWinget {
         [int]$MaxRetries = 3,
 
         [Parameter()]
-        [int]$RetryDelaySeconds = 2
+        [int]$RetryDelaySeconds = 2,
+
+        # Forced reinstall: an installed copy must not turn the call into a no-op.
+        [Parameter()]
+        [switch]$Force,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
+
+    Clear-InstallOutcome
 
     if (-not (Test-CommandExists -Name 'winget')) {
         Write-Status -Message (Get-LogString -Key 'install.method.winget_unavailable') -Level 'Verbose'
@@ -1066,11 +1348,16 @@ function Install-ViaWinget {
         '--accept-package-agreements',
         '--accept-source-agreements'
     )
+    # Installing must never silently upgrade a copy that is already there.
+    if (-not $Force) { $arguments += '--no-upgrade' }
 
     if ($Version) { $arguments += @('--exact', '--version', $Version) }
     if ($isSilent) {
         $arguments += '--silent'
     }
+
+    if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
 
     # Retry logic with exponential backoff
     for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
@@ -1083,50 +1370,53 @@ function Install-ViaWinget {
                 Write-Status -Message "$(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }) - Winget: $PackageId" -Level 'Info'
             }
 
-            # Execute winget and capture output to detect "already installed" patterns.
-            $wingetResult = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments
-            $wingetOutput = $wingetResult.Output
+            # The exit code decides: winget output is localized.
+            $wingetResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetBusyExitCodes -RetryDeadline $deadline -Command {
+                Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
             $exitCode = $wingetResult.ExitCode
+            $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
 
-            # Check for "already installed" patterns in output - treat as success
-            # Winget may say "already installed", "No available upgrade", "No newer package versions"
-            if ($wingetOutput -match 'already installed' -or
-                $wingetOutput -match 'No available upgrade' -or
-                $wingetOutput -match 'No newer package versions' -or
-                $wingetOutput -match 'Successfully installed') {
+            if (Test-NativeCommandTimedOut -Response $wingetResult) {
+                Write-InstallFailure -ExitCode $exitCode -StopSequence -Message (Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds })
+                return $false
+            }
+
+            $restartRequired = $script:WingetRestartExitCodes -contains $exitCode
+            $alreadyInstalled = $script:WingetAlreadyInstalledExitCodes -contains $exitCode
+            if ($exitCode -eq 0 -or $restartRequired -or $alreadyInstalled) {
+                Save-InstallOutcome -ExitCode $exitCode -RestartRequired:$restartRequired -AlreadyInstalled:$alreadyInstalled
                 $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
+                # A source lock is only met by the locked version itself.
+                if ($alreadyInstalled -and $Version) {
+                    $observedVersion = Get-WingetInstalledVersion -PackageId $PackageId -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                }
+                if ($alreadyInstalled -and $Version -and $observedVersion -cne $Version) {
+                    Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.locked_version_mismatch' -Parameters @{ PackageId = $PackageId; Required = $Version; Installed = $(if ($observedVersion) { $observedVersion } else { '?' }) })
+                    return $false
+                }
                 $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
-                $successMsg = Get-LogString -Key 'install.method.winget_success' -Parameters @{ PackageId = $PackageId; Version = $versionInfo; Attempt = $attemptInfo }
+                $messageKey = if ($alreadyInstalled) { 'install.method.winget_already_installed' } else { 'install.method.winget_success' }
+                $successMsg = Get-LogString -Key $messageKey -Parameters @{ PackageId = $PackageId; Version = $versionInfo; Attempt = $attemptInfo }
                 Write-Output "[SUCCESS] $successMsg"
                 Write-Status -Message $successMsg -Level 'Success'
+                if ($restartRequired) {
+                    Write-Status -Message (Get-LogString -Key 'install.method.restart_required' -Parameters @{ PackageId = $PackageId }) -Level 'Warning'
+                }
                 return $true
             }
 
-            # Exit code 0 = success
-            if ($exitCode -eq 0) {
-                $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
-                $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
-                $successMsg = Get-LogString -Key 'install.method.winget_success' -Parameters @{ PackageId = $PackageId; Version = $versionInfo; Attempt = $attemptInfo }
-                Write-Output "[SUCCESS] $successMsg"
-                Write-Status -Message $successMsg -Level 'Success'
-                return $true
+            if ($script:WingetBusyExitCodes -contains $exitCode) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.installer_busy')
+                return $false
             }
 
-            # Exit code -1978334974 = APPINSTALLER_CLI_ERROR_INSTALL_PACKAGE_ALREADY_INSTALLED
-            if ($exitCode -eq -1978334974) {
-                $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
-                $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
-                $alreadyMsg = Get-LogString -Key 'install.method.winget_already_installed' -Parameters @{ PackageId = $PackageId; Version = $versionInfo; Attempt = $attemptInfo }
-                Write-Output "[SUCCESS] $alreadyMsg"
-                Write-Status -Message $alreadyMsg -Level 'Success'
-                return $true
+            if ($exitCode -eq $script:WingetCodes.RebootRequiredForInstall) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.reboot_before_install' -Parameters @{ PackageId = $PackageId })
+                return $false
             }
 
-            # Exit code -1978335215 = INSTALLER_HASH_MISMATCH
-            if ($exitCode -eq -1978335215) {
+            if ($exitCode -eq $script:WingetCodes.InstallerHashMismatch) {
                 $shouldForce = $ForceHashMismatch.IsPresent -or (Test-FeatureEnabled -FeatureName 'wingetForceOnHashMismatch')
 
                 if ($shouldForce) {
@@ -1136,12 +1426,27 @@ function Install-ViaWinget {
                     Write-Status -Message $retryMsg -Level 'Warning'
 
                     $forceArguments = $arguments + @('--force')
-                    $forceResult = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $forceArguments
-                    $forceOutput = $forceResult.Output
+                    $forceResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetBusyExitCodes -RetryDeadline $deadline -Command {
+                        Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $forceArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                    }
                     $forceExitCode = $forceResult.ExitCode
+                    if (Test-NativeCommandTimedOut -Response $forceResult) {
+                        Write-InstallFailure -ExitCode $forceExitCode -StopSequence -Message (Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds })
+                        return $false
+                    }
+                    $forceRestart = $script:WingetRestartExitCodes -contains $forceExitCode
+                    $forceAlreadyInstalled = $script:WingetAlreadyInstalledExitCodes -contains $forceExitCode
 
-                    if ($forceExitCode -eq 0 -or $forceOutput -match 'Successfully installed' -or $forceOutput -match 'already installed') {
+                    if ($forceExitCode -eq 0 -or $forceRestart -or $forceAlreadyInstalled) {
+                        Save-InstallOutcome -ExitCode $forceExitCode -RestartRequired:$forceRestart -AlreadyInstalled:$forceAlreadyInstalled
                         $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
+                        if ($forceAlreadyInstalled -and $Version) {
+                            $observedVersion = Get-WingetInstalledVersion -PackageId $PackageId -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                        }
+                        if ($forceAlreadyInstalled -and $Version -and $observedVersion -cne $Version) {
+                            Write-InstallFailure -ExitCode $forceExitCode -Message (Get-LogString -Key 'install.method.locked_version_mismatch' -Parameters @{ PackageId = $PackageId; Required = $Version; Installed = $(if ($observedVersion) { $observedVersion } else { '?' }) })
+                            return $false
+                        }
                         $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
                         $forceSuccessMsg = Get-LogString -Key 'install.method.winget_force_success' -Parameters @{ PackageId = $PackageId; Version = $versionInfo }
                         Write-Output "[SUCCESS] $forceSuccessMsg"
@@ -1149,22 +1454,16 @@ function Install-ViaWinget {
                         return $true
                     }
 
-                    $forceFailMsg = Get-LogString -Key 'install.method.winget_force_failed' -Parameters @{ PackageId = $PackageId; ExitCode = $forceExitCode }
-                    Write-Output "[WARNING] $forceFailMsg"
-                    Write-Status -Message $forceFailMsg -Level 'Warning'
+                    Write-InstallFailure -ExitCode $forceExitCode -Message (Get-LogString -Key 'install.method.winget_force_failed' -Parameters @{ PackageId = $PackageId; ExitCode = $forceExitCode })
                     return $false
                 }
 
                 # Default: fail fast without --force
-                $hashMsg = Get-LogString -Key 'install.method.winget_hash_mismatch' -Parameters @{ PackageId = $PackageId }
-                Write-Output "[WARNING] $hashMsg"
-                Write-Status -Message $hashMsg -Level 'Warning'
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.winget_hash_mismatch' -Parameters @{ PackageId = $PackageId })
                 return $false
             }
 
-            # Check for transient network errors (exit codes that might benefit from retry)
-            $transientErrors = $script:WingetNetworkErrorExitCodes
-            if ($transientErrors -contains $exitCode) {
+            if ($script:WingetTransientExitCodes -contains $exitCode) {
                 if ($attempt -lt $MaxRetries) {
                     $delay = $RetryDelaySeconds * [Math]::Pow(2, $attempt - 1)  # Exponential backoff
                     $transientMsg = Get-LogString -Key 'install.method.transient_error' -Parameters @{ ExitCode = $exitCode; Delay = $delay }
@@ -1174,9 +1473,18 @@ function Install-ViaWinget {
                     continue
                 }
                 # Last attempt with transient error - don't verify (could detect old install), just fail
-                $failMsg = Get-LogString -Key 'install.method.winget_failed_attempts' -Parameters @{ Attempts = $MaxRetries; ExitCode = $exitCode }
-                Write-Output "[WARNING] $failMsg"
-                Write-Status -Message $failMsg -Level 'Warning'
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.winget_failed_attempts' -Parameters @{ Attempts = $MaxRetries; ExitCode = $exitCode })
+                return $false
+            }
+
+            if ($script:WingetFinalFailureExitCodes -contains $exitCode) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.winget_failed' -Parameters @{ ExitCode = $exitCode })
+                return $false
+            }
+
+            # A forced reinstall that failed leaves the old copy listed: that proves nothing.
+            if ($Force) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.winget_failed' -Parameters @{ ExitCode = $exitCode })
                 return $false
             }
 
@@ -1186,18 +1494,16 @@ function Install-ViaWinget {
             $verifyCommand = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $PackageId, '--exact', '--source', 'winget', '--accept-source-agreements')
             $verifyResult = $verifyCommand.Output
             if ($verifyResult -match [regex]::Escape($PackageId) -and $verifyResult -notmatch "No installed package") {
+                Save-InstallOutcome -ExitCode $exitCode
                 $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
                 $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
                 $verifiedMsg = Get-LogString -Key 'install.method.winget_verified' -Parameters @{ PackageId = $PackageId; Version = $versionInfo; Attempt = $attemptInfo }
                 Write-Output "[SUCCESS] $verifiedMsg"
                 Write-Status -Message $verifiedMsg -Level 'Success'
                 return $true
             }
 
-            $wingetFailMsg = Get-LogString -Key 'install.method.winget_failed' -Parameters @{ ExitCode = $exitCode }
-            Write-Output "[WARNING] $wingetFailMsg"
-            Write-Status -Message $wingetFailMsg -Level 'Warning'
+            Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.winget_failed' -Parameters @{ ExitCode = $exitCode })
             return $false
 
         } catch {
@@ -1234,8 +1540,17 @@ function Install-ViaChocolatey {
         [int]$MaxRetries = 3,
 
         [Parameter()]
-        [int]$RetryDelaySeconds = 2
+        [int]$RetryDelaySeconds = 2,
+
+        # Forced reinstall: Chocolatey does nothing for a present package without --force.
+        [Parameter()]
+        [switch]$Force,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
+
+    Clear-InstallOutcome
 
     if (-not (Test-CommandExists -Name 'choco')) {
         Write-Status -Message (Get-LogString -Key 'install.method.choco_unavailable') -Level 'Verbose'
@@ -1248,6 +1563,13 @@ function Install-ViaChocolatey {
         '--no-progress'
     )
     if ($Version) { $arguments += @('--version', $Version) }
+    if ($Force) { $arguments += '--force' }
+
+    if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
+
+    # A package Chocolatey already has was not installed by this run: rollback must not remove it.
+    $wasPresent = [bool](Get-ChocolateyInstalledVersion -PackageName $PackageName -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline))
 
     # Retry logic with exponential backoff
     for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
@@ -1260,75 +1582,68 @@ function Install-ViaChocolatey {
                 Write-Status -Message "$(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }) - Chocolatey: $PackageName" -Level 'Info'
             }
 
-            # Execute choco and capture output to detect "already installed".
-            $chocoResult = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $arguments
-            $chocoOutput = $chocoResult.Output
+            $chocoResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:InstallerBusyExitCodes -RetryDeadline $deadline -Command {
+                Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
             $exitCode = $chocoResult.ExitCode
+            $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
 
-            # Check for "already installed" pattern in output - treat as success
-            if ($chocoOutput -match 'already installed' -or $chocoOutput -match 'has been installed') {
-                $observedVersion = Get-InstalledAppVersion -ChocolateyId $PackageName
-                $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
-                $chocoSuccessMsg = Get-LogString -Key 'install.method.choco_success' -Parameters @{ PackageName = $PackageName; Version = $versionInfo; Attempt = $attemptInfo }
-                Write-Output "[SUCCESS] $chocoSuccessMsg"
-                Write-Status -Message $chocoSuccessMsg -Level 'Success'
-                return $true
+            if (Test-NativeCommandTimedOut -Response $chocoResult) {
+                Write-InstallFailure -ExitCode $exitCode -StopSequence -Message (Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds })
+                return $false
             }
 
-            if ($exitCode -eq 0) {
+            # 3010 and 1641 mean installed, restart pending.
+            $restartRequired = $script:InstallerRestartExitCodes -contains $exitCode
+            if ($exitCode -eq 0 -or $restartRequired) {
+                Save-InstallOutcome -ExitCode $exitCode -RestartRequired:$restartRequired -AlreadyInstalled:$wasPresent
                 $observedVersion = Get-InstalledAppVersion -ChocolateyId $PackageName
-                $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
-                $chocoSuccessMsg = Get-LogString -Key 'install.method.choco_success' -Parameters @{ PackageName = $PackageName; Version = $versionInfo; Attempt = $attemptInfo }
-                Write-Output "[SUCCESS] $chocoSuccessMsg"
-                Write-Status -Message $chocoSuccessMsg -Level 'Success'
-                return $true
-            }
-
-            # Check for transient network errors (but NOT if already installed)
-            $transientErrors = $script:ChocolateyRebootExitCodes
-            if ($transientErrors -contains $exitCode -and $attempt -lt $MaxRetries) {
-                # Before retrying, check if package is already installed
-                Write-Output "[INFO] $(Get-LogString -Key 'install.method.verifying')"
-                $chocoListResult = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('list', '--local-only', '--exact', $PackageName)
-                $chocoList = $chocoListResult.Output
-                if ($chocoList -match $PackageName -and $chocoList -notmatch "0 packages installed") {
-                    $observedVersion = Get-InstalledAppVersion -ChocolateyId $PackageName
-                    $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                    $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
-                    $chocoVerifiedMsg = Get-LogString -Key 'install.method.choco_verified' -Parameters @{ PackageName = $PackageName; Version = $versionInfo; Attempt = $attemptInfo }
-                    Write-Output "[SUCCESS] $chocoVerifiedMsg"
-                    Write-Status -Message $chocoVerifiedMsg -Level 'Success'
-                    return $true
+                if ($wasPresent -and $Version) {
+                    $presentVersion = Get-ChocolateyInstalledVersion -PackageName $PackageName -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                    if ($presentVersion -cne $Version) {
+                        Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.locked_version_mismatch' -Parameters @{ PackageId = $PackageName; Required = $Version; Installed = $(if ($presentVersion) { $presentVersion } else { '?' }) })
+                        return $false
+                    }
                 }
+                $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
+                $successKey = if ($wasPresent -and -not $Force) { 'install.method.choco_already_installed' } else { 'install.method.choco_success' }
+                $chocoSuccessMsg = Get-LogString -Key $successKey -Parameters @{ PackageName = $PackageName; Version = $versionInfo; Attempt = $attemptInfo }
+                Write-Output "[SUCCESS] $chocoSuccessMsg"
+                Write-Status -Message $chocoSuccessMsg -Level 'Success'
+                if ($restartRequired) {
+                    Write-Status -Message (Get-LogString -Key 'install.method.restart_required' -Parameters @{ PackageId = $PackageName }) -Level 'Warning'
+                }
+                return $true
+            }
 
-                $delay = $RetryDelaySeconds * [Math]::Pow(2, $attempt - 1)  # Exponential backoff
-                $transientMsg = Get-LogString -Key 'install.method.transient_error' -Parameters @{ ExitCode = $exitCode; Delay = $delay }
-                Write-Output "[WARNING] $transientMsg"
-                Write-Status -Message $transientMsg -Level 'Warning'
-                Start-Sleep -Seconds $delay
-                continue
+            if ($script:InstallerBusyExitCodes -contains $exitCode) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.installer_busy')
+                return $false
+            }
+
+            # A package that was already listed cannot show that this run installed anything.
+            if ($wasPresent) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.choco_failed' -Parameters @{ ExitCode = $exitCode })
+                return $false
             }
 
             # Post-install verification: Check if package is actually installed despite non-zero exit code
             # Chocolatey may return non-zero codes even when installation succeeded
             Write-Output "[INFO] $(Get-LogString -Key 'install.method.verifying')"
-            $chocoListResult = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('list', '--local-only', '--exact', $PackageName)
+            $listArguments = @(Get-ChocolateyListArguments -PackageName $PackageName -Exact)
+            $chocoListResult = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             $chocoList = $chocoListResult.Output
-            if ($chocoList -match $PackageName -and $chocoList -notmatch "0 packages installed") {
+            if ($chocoList -match [regex]::Escape($PackageName) -and $chocoList -notmatch "\b0 packages installed") {
+                Save-InstallOutcome -ExitCode $exitCode
                 $observedVersion = Get-InstalledAppVersion -ChocolateyId $PackageName
                 $versionInfo = if ($observedVersion) { " v$observedVersion" } else { "" }
-                $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
                 $chocoVerifiedMsg = Get-LogString -Key 'install.method.choco_verified' -Parameters @{ PackageName = $PackageName; Version = $versionInfo; Attempt = $attemptInfo }
                 Write-Output "[SUCCESS] $chocoVerifiedMsg"
                 Write-Status -Message $chocoVerifiedMsg -Level 'Success'
                 return $true
             }
 
-            $chocoFailMsg = Get-LogString -Key 'install.method.choco_failed' -Parameters @{ ExitCode = $exitCode }
-            Write-Output "[WARNING] $chocoFailMsg"
-            Write-Status -Message $chocoFailMsg -Level 'Verbose'
+            Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.choco_failed' -Parameters @{ ExitCode = $exitCode })
             return $false
 
         } catch {
@@ -1357,8 +1672,16 @@ function Install-ViaStore {
     param(
         [Parameter(Mandatory)]
         [ValidatePattern('^[a-zA-Z0-9._-]+$')]
-        [string]$ProductId
+        [string]$ProductId,
+
+        [Parameter()]
+        [switch]$Force,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
+
+    Clear-InstallOutcome
 
     # Check for Windows Sandbox - Store is unavailable
     if (Test-IsWindowsSandbox) {
@@ -1380,32 +1703,49 @@ function Install-ViaStore {
                 '--accept-source-agreements',
                 '--silent'
             )
+            # Installing must never silently upgrade a copy that is already there.
+            if (-not $Force) { $arguments += '--no-upgrade' }
 
-            # Execute winget and capture output to detect "already installed" patterns
-            $storeResult = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments
-            $storeOutput = $storeResult.Output
+            # The exit code decides: winget output is localized.
+            if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+            $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
+            $storeResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetBusyExitCodes -RetryDeadline $deadline -Command {
+                Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
             $exitCode = $storeResult.ExitCode
+            # A manual install from the Store window cannot help with a timed out command.
+            if (Test-NativeCommandTimedOut -Response $storeResult) {
+                Write-InstallFailure -ExitCode $exitCode -StopSequence -Message (Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds })
+                return $false
+            }
+            $restartRequired = $script:WingetRestartExitCodes -contains $exitCode
+            $alreadyInstalled = $script:WingetAlreadyInstalledExitCodes -contains $exitCode
+            Save-InstallOutcome -ExitCode $exitCode -RestartRequired:$restartRequired -AlreadyInstalled:$alreadyInstalled
 
-            # Check for "already installed" patterns in output - treat as success
-            if ($storeOutput -match 'already installed' -or
-                $storeOutput -match 'No available upgrade' -or
-                $storeOutput -match 'No newer package versions' -or
-                $storeOutput -match 'Successfully installed') {
+            if ($exitCode -eq 0 -or $restartRequired -or $alreadyInstalled) {
                 $version = Get-InstalledAppVersion -WingetId $ProductId
                 $versionInfo = if ($version) { " v$version" } else { "" }
-                $storeSuccessMsg = Get-LogString -Key 'install.method.store_success' -Parameters @{ ProductId = $ProductId; Version = $versionInfo }
+                $storeSuccessMsg = if ($alreadyInstalled) {
+                    Get-LogString -Key 'install.method.winget_already_installed' -Parameters @{ PackageId = $ProductId; Version = $versionInfo; Attempt = '' }
+                } else {
+                    Get-LogString -Key 'install.method.store_success' -Parameters @{ ProductId = $ProductId; Version = $versionInfo }
+                }
                 Write-Output "[SUCCESS] $storeSuccessMsg"
                 Write-Status -Message $storeSuccessMsg -Level 'Success'
+                if ($restartRequired) {
+                    Write-Status -Message (Get-LogString -Key 'install.method.restart_required' -Parameters @{ PackageId = $ProductId }) -Level 'Warning'
+                }
                 return $true
             }
 
-            if ($exitCode -eq 0) {
-                $version = Get-InstalledAppVersion -WingetId $ProductId
-                $versionInfo = if ($version) { " v$version" } else { "" }
-                $storeSuccessMsg = Get-LogString -Key 'install.method.store_success' -Parameters @{ ProductId = $ProductId; Version = $versionInfo }
-                Write-Output "[SUCCESS] $storeSuccessMsg"
-                Write-Status -Message $storeSuccessMsg -Level 'Success'
-                return $true
+            # A manual install from the Store window cannot help with these.
+            if ($script:WingetBusyExitCodes -contains $exitCode) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.installer_busy')
+                return $false
+            }
+            if ($exitCode -eq $script:WingetCodes.RebootRequiredForInstall) {
+                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.reboot_before_install' -Parameters @{ PackageId = $ProductId })
+                return $false
             }
         }
 
@@ -1431,24 +1771,38 @@ function Install-MsiPackage {
     .DESCRIPTION
         Runs msiexec.exe with the /qn (quiet, no UI) and /norestart flags to
         perform a silent MSI installation. Uses Start-ProcessWithTimeout to
-        enforce the default installation timeout and reports the exit code.
+        enforce the given time limit and reports the exit code.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param(
         [Parameter(Mandatory)]
-        [string]$InstallerPath
+        [string]$InstallerPath,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
 
+    Clear-InstallOutcome
+    if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
     Write-Output "[INFO] $(Get-LogString -Key 'install.method.msi_installing')"
     $arguments = @('/i', "`"$InstallerPath`"", '/qn', '/norestart')
-    $process = Start-ProcessWithTimeout -FilePath 'msiexec.exe' -ArgumentList $arguments -NoNewWindow -PassThru -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
-    if ($process.ExitCode -eq 0) {
+    try {
+        $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:InstallerBusyExitCodes -RetryDeadline $deadline -Command {
+            Start-ProcessWithTimeout -FilePath 'msiexec.exe' -ArgumentList $arguments -NoNewWindow -PassThru -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+        }
+    } catch [System.TimeoutException] {
+        Write-InstallFailure -StopSequence -Message $_.Exception.Message
+        return $false
+    }
+    $succeeded = Test-InstallerExitCode -ExitCode $process.ExitCode
+    if ($succeeded) {
         Write-Output "[SUCCESS] $(Get-LogString -Key 'install.method.msi_success')"
     } else {
         Write-Output "[WARNING] $(Get-LogString -Key 'install.method.msi_exit_code' -Parameters @{ ExitCode = $process.ExitCode })"
     }
-    return ($process.ExitCode -eq 0)
+    return $succeeded
 }
 
 function Install-ExePackage {
@@ -1468,22 +1822,35 @@ function Install-ExePackage {
         [string]$InstallerPath,
 
         [Parameter()]
-        [string]$CustomArguments = $null
+        [string]$CustomArguments = $null,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
+
+    Clear-InstallOutcome
+    if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
 
     if ($CustomArguments) {
         Write-Output "[INFO] $(Get-LogString -Key 'install.method.exe_custom_args' -Parameters @{ Arguments = $CustomArguments })"
         Write-Status -Message (Get-LogString -Key 'install.method.exe_executing' -Parameters @{ Path = $InstallerPath; Arguments = $CustomArguments }) -Level 'Info'
         try {
-            $process = Start-ProcessWithTimeout -FilePath $InstallerPath -ArgumentList $CustomArguments -NoNewWindow -PassThru -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
+            $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:InstallerBusyExitCodes -RetryDeadline $deadline -Command {
+                Start-ProcessWithTimeout -FilePath $InstallerPath -ArgumentList $CustomArguments -NoNewWindow -PassThru -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
             Write-Status -Message (Get-LogString -Key 'install.method.exe_exit_code' -Parameters @{ ExitCode = $process.ExitCode }) -Level 'Info'
-            if ($process.ExitCode -eq 0) {
+            $succeeded = Test-InstallerExitCode -ExitCode $process.ExitCode
+            if ($succeeded) {
                 Write-Output "[SUCCESS] $(Get-LogString -Key 'install.method.exe_success')"
             } else {
                 Write-Output "[WARNING] $(Get-LogString -Key 'install.method.exe_exit_code' -Parameters @{ ExitCode = $process.ExitCode })"
                 Write-Status -Message (Get-LogString -Key 'install.method.exe_nonzero_exit' -Parameters @{ ExitCode = $process.ExitCode }) -Level 'Warning'
             }
-            return ($process.ExitCode -eq 0)
+            return $succeeded
+        } catch [System.TimeoutException] {
+            Write-InstallFailure -StopSequence -Message $_.Exception.Message
+            return $false
         } catch {
             $exeFailMsg = Get-LogString -Key 'install.method.exe_failed' -Parameters @{ Error = $_.Exception.Message }
             Write-Output "[ERROR] $exeFailMsg"
@@ -1495,13 +1862,23 @@ function Install-ExePackage {
     Write-Output "[INFO] $(Get-LogString -Key 'install.method.exe_trying_silent')"
     # Try common silent switches
     $silentSwitches = @('/S', '/SILENT', '/VERYSILENT', '/quiet', '/qn')
-    foreach ($switch in $silentSwitches) {
+    foreach ($silentSwitch in $silentSwitches) {
         try {
-            $process = Start-ProcessWithTimeout -FilePath $InstallerPath -ArgumentList $switch -NoNewWindow -PassThru -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
-            if ($process.ExitCode -eq 0) {
-                Write-Output "[SUCCESS] $(Get-LogString -Key 'install.method.exe_switch_success' -Parameters @{ Switch = $switch })"
+            $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:InstallerBusyExitCodes -RetryDeadline $deadline -Command {
+                Start-ProcessWithTimeout -FilePath $InstallerPath -ArgumentList $silentSwitch -NoNewWindow -PassThru -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
+            if (Test-InstallerExitCode -ExitCode $process.ExitCode) {
+                Write-Output "[SUCCESS] $(Get-LogString -Key 'install.method.exe_switch_success' -Parameters @{ Switch = $silentSwitch })"
                 return $true
             }
+            if ($script:InstallerBusyExitCodes -contains $process.ExitCode) {
+                # Another switch cannot help while the installer service is taken.
+                return $false
+            }
+        } catch [System.TimeoutException] {
+            # The installer may still be running: another switch would start a second copy.
+            Write-InstallFailure -StopSequence -Message $_.Exception.Message
+            return $false
         } catch {
             continue
         }
@@ -1534,9 +1911,15 @@ function Install-ZipPackage {
         [string]$CustomArguments = $null,
 
         [Parameter()]
-        [string]$DetectionPath = $null
+        [string]$DetectionPath = $null,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
 
+    Clear-InstallOutcome
+    if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
     Write-Status -Message (Get-LogString -Key 'install.method.zip_extracting') -Level 'Info'
     $extractPath = Join-Path $TempDir "extracted"
 
@@ -1556,8 +1939,13 @@ function Install-ZipPackage {
         Write-Status -Message (Get-LogString -Key 'install.method.zip_executing_installer' -Parameters @{ FileName = $setupExe.Name }) -Level 'Info'
         try {
             $installerArguments = if ($CustomArguments) { $CustomArguments } else { '/S' }
-            $process = Start-ProcessWithTimeout -FilePath $setupExe.FullName -ArgumentList $installerArguments -NoNewWindow -PassThru -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
-            return ($process.ExitCode -eq 0)
+            $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:InstallerBusyExitCodes -RetryDeadline $deadline -Command {
+                Start-ProcessWithTimeout -FilePath $setupExe.FullName -ArgumentList $installerArguments -NoNewWindow -PassThru -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            }
+            return (Test-InstallerExitCode -ExitCode $process.ExitCode)
+        } catch [System.TimeoutException] {
+            Write-InstallFailure -StopSequence -Message $_.Exception.Message
+            return $false
         } catch {
             Write-Status -Message (Get-LogString -Key 'install.method.zip_installer_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Verbose'
             return $false
@@ -1619,9 +2007,15 @@ function Install-ViaDirectDownload {
         [string]$ExpectedSHA256 = $null,  # Optional SHA256 checksum
 
         [Parameter()]
-        [string]$ExpectedPublisher = $null
+        [string]$ExpectedPublisher = $null,
+
+        [Parameter()]
+        [int]$TimeoutSeconds = 0
     )
 
+    Clear-InstallOutcome
+    if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
     Write-Verbose (Get-LogString 'install.method.debug.attempting_direct' -Parameters @{ Url = $Url })
     Write-Verbose (Get-LogString 'install.method.debug.direct_custom_args_status' -Parameters @{ Arguments = $CustomArguments })
 
@@ -1705,6 +2099,8 @@ function Install-ViaDirectDownload {
         $downloadParams = @{
             Url = $Url
             OutputPath = $installerPath
+            # The download helper accepts at most two hours.
+            TimeoutSeconds = [Math]::Min(7200, (Get-SecondsLeft -Deadline $deadline))
         }
 
         # SKIP_VALIDATION is an explicit opt-out: never forward it to the hash compare.
@@ -1715,7 +2111,9 @@ function Install-ViaDirectDownload {
         }
 
         Write-Host ('[STATUS] ' + (Get-LogString 'install.method.direct_downloading' -Parameters @{ Url = $Url }))
-        $downloadSuccess = Invoke-FileDownloadWithProgress @downloadParams
+        # The helper emits log lines before its boolean: only that final boolean counts.
+        $downloadOutput = @(Invoke-FileDownloadWithProgress @downloadParams)
+        $downloadSuccess = $downloadOutput.Count -gt 0 -and $downloadOutput[-1] -is [bool] -and $downloadOutput[-1]
 
         if (-not $downloadSuccess -or -not (Test-Path -Path $installerPath)) {
             Write-Verbose (Get-LogString 'install.method.debug.direct_download_failed_verbose')
@@ -1747,13 +2145,20 @@ function Install-ViaDirectDownload {
         Write-Status -Message (Get-LogString 'install.method.debug.direct_custom_args_status' -Parameters @{ Arguments = $CustomArguments }) -Level 'Verbose'
         Write-Status -Message (Get-LogString 'install.method.debug.direct_path_exists' -Parameters @{ Exists = "$(Test-Path $installerPath)" }) -Level 'Verbose'
 
+        # An installer killed in the middle of its work is worse than one never started.
+        if (($deadline - [datetime]::UtcNow).TotalSeconds -lt $script:MinimumRetrySeconds) {
+            Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+            Write-InstallFailure -Message (Get-LogString -Key 'install.method.time_budget_exhausted')
+            return $false
+        }
+
         Write-Host ('[STATUS] ' + (Get-LogString 'install.method.direct_running_installer' -Parameters @{ Type = $InstallerType; FileName = $filename }))
         # Install using appropriate method (delegated to helper functions)
         # Note: Helper functions output strings AND return boolean, so we must extract the boolean
         $installOutput = switch ($InstallerType) {
-            'msi' { Install-MsiPackage -InstallerPath $installerPath }
-            'exe' { Install-ExePackage -InstallerPath $installerPath -CustomArguments $CustomArguments }
-            'zip' { Install-ZipPackage -InstallerPath $installerPath -TempDir $tempDir -CustomArguments $CustomArguments -DetectionPath $DetectionPath }
+            'msi' { Install-MsiPackage -InstallerPath $installerPath -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline) }
+            'exe' { Install-ExePackage -InstallerPath $installerPath -CustomArguments $CustomArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline) }
+            'zip' { Install-ZipPackage -InstallerPath $installerPath -TempDir $tempDir -CustomArguments $CustomArguments -DetectionPath $DetectionPath -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline) }
             default { $false }
         }
 
@@ -1809,7 +2214,9 @@ function Install-WindowsFeature {
             return $true
         }
 
-        Enable-WindowsOptionalFeature -Online -FeatureName $FeatureName -NoRestart -ErrorAction Stop | Out-Null
+        $servicingResult = Enable-WindowsOptionalFeature -Online -FeatureName $FeatureName -NoRestart -ErrorAction Stop
+        $restartRequired = $null -ne $servicingResult -and $null -ne $servicingResult.PSObject.Properties['RestartNeeded'] -and [bool]$servicingResult.RestartNeeded
+        Save-InstallOutcome -RestartRequired:$restartRequired
 
         Write-Status -Message (Get-LogString -Key 'install.method.feature_enabled' -Parameters @{ Feature = $FeatureName }) -Level 'Success'
         return $true
@@ -1846,7 +2253,9 @@ function Install-WindowsCapability {
         }
 
         Write-Status -Message (Get-LogString -Key 'install.method.capability_installing' -Parameters @{ Capability = $capability.Name }) -Level 'Verbose'
-        Add-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop | Out-Null
+        $servicingResult = Add-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop
+        $restartRequired = $null -ne $servicingResult -and $null -ne $servicingResult.PSObject.Properties['RestartNeeded'] -and [bool]$servicingResult.RestartNeeded
+        Save-InstallOutcome -RestartRequired:$restartRequired
 
         Write-Status -Message (Get-LogString -Key 'install.method.capability_success' -Parameters @{ Capability = $CapabilityName }) -Level 'Success'
         return $true
@@ -1887,9 +2296,12 @@ function Invoke-CustomInstallMethod {
         AlreadyInstalled = $false
         Method = $null
         Message = ''
+        RestartRequired = $false
+        ExitCode = $null
     }
 
     $installMethod = $Application.InstallMethod
+    Clear-InstallOutcome
 
     switch ($installMethod) {
         'WindowsFeature' {
@@ -1917,6 +2329,8 @@ function Invoke-CustomInstallMethod {
         }
     }
 
+    $result.RestartRequired = (Get-LastInstallOutcome).RestartRequired
+
     return $result
 }
 
@@ -1942,5 +2356,11 @@ Export-ModuleMember -Function @(
     'Install-WindowsFeature',
     'Install-WindowsCapability',
     # Orchestration helpers
-    'Invoke-CustomInstallMethod'
+    'Invoke-CustomInstallMethod',
+    'Clear-InstallOutcome',
+    'Get-LastInstallOutcome',
+    'Invoke-WhenInstallerIdle',
+    'Get-InstallTimeBudget',
+    'Get-SecondsLeft',
+    'Test-NativeCommandTimedOut'
 )
