@@ -101,7 +101,6 @@ public partial class AppsViewModel
         if (underWay)
         {
             _operationGate.TryEnter(this);
-            _changedByOperation.Clear();
             _watchedApplications = _allApplications.ToList();
             _watchedApplications.ForEach(app => app.PropertyChanged += NoteChangedByOperation);
         }
@@ -127,11 +126,14 @@ public partial class AppsViewModel
     {
         DeferredScan? scan = _deferredScan;
         _deferredScan = null;
-        if (scan is null)
+        if (scan is not null)
         {
-            return;
+            ApplyPublishedScan(scan);
         }
+    }
 
+    private void ApplyPublishedScan(DeferredScan scan)
+    {
         // What the operation established is newer than what the scan saw.
         HashSet<string> established = _changedByOperation.Keys
             .Concat(_deploymentStateService.IsDeploying ? _deploymentStateService.Applications : [])

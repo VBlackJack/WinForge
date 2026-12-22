@@ -21,6 +21,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.PowerShell;
 using DataValidationContext = System.ComponentModel.DataAnnotations.ValidationContext;
 using DataValidationResult = System.ComponentModel.DataAnnotations.ValidationResult;
 using DataValidator = System.ComponentModel.DataAnnotations.Validator;
@@ -222,7 +223,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
                 cancellationToken);
 
             string script = $@"
-                Import-Module '{EscapePath(Path.Combine(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
+                Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
                 $appData = @'
 {appJson}
 '@ | ConvertFrom-Json
@@ -286,8 +287,8 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         try
         {
             string script = $@"
-                Import-Module '{EscapePath(Path.Combine(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
-                $result = Remove-Application -AppId '{EscapeForPowerShell(appId)}'
+                Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
+                $result = Remove-Application -AppId '{PowerShellValidation.EscapeSingleQuoted(appId)}'
                 $result | ConvertTo-Json -Depth 5 -Compress
             ";
 
@@ -455,8 +456,8 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
             string modeString = mode.ToString();
 
             string script = $@"
-                Import-Module '{EscapePath(Path.Combine(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
-                $result = Import-ApplicationsFromFile -Path '{EscapePath(filePath)}' -Mode '{modeString}'
+                Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
+                $result = Import-ApplicationsFromFile -Path '{PowerShellValidation.EscapeSingleQuoted(filePath)}' -Mode '{modeString}'
                 $result | ConvertTo-Json -Depth 5 -Compress
             ";
 
@@ -514,12 +515,12 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         }
 
         // Validate and escape app IDs
-        string escapedIds = string.Join("','", appIdList.Select(EscapeForPowerShell));
+        string escapedIds = string.Join("','", appIdList.Select(PowerShellValidation.EscapeSingleQuoted));
 
         string script = $@"
-            Import-Module '{EscapePath(Path.Combine(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
+            Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
             $appIds = @('{escapedIds}')
-            Export-ApplicationsToFile -AppIds $appIds -Path '{EscapePath(filePath)}'
+            Export-ApplicationsToFile -AppIds $appIds -Path '{PowerShellValidation.EscapeSingleQuoted(filePath)}'
         ";
 
         string result = await ExecutePowerShellAsync(script, cancellationToken);
@@ -532,7 +533,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
     public async Task<string> CreateBackupAsync(CancellationToken cancellationToken = default)
     {
         string script = $@"
-            Import-Module '{EscapePath(Path.Combine(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
+            Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
             New-DatabaseBackup
         ";
 
@@ -1195,37 +1196,6 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
 
         value = default;
         return false;
-    }
-
-    /// <summary>
-    /// Escapes a string for safe use in PowerShell single-quoted strings.
-    /// In PowerShell single-quoted strings, special characters like $, `, (, ) are treated literally.
-    /// Only single quotes need to be escaped by doubling them.
-    /// </summary>
-    private static string EscapeForPowerShell(string value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return value;
-        }
-
-        // In single-quoted strings, only single quotes need escaping (doubled)
-        // All other characters ($, `, (, ), etc.) are treated literally inside single quotes
-        return value.Replace("'", "''");
-    }
-
-    /// <summary>
-    /// Escapes a file path for PowerShell.
-    /// </summary>
-    private static string EscapePath(string path)
-    {
-        if (string.IsNullOrEmpty(path))
-        {
-            return path;
-        }
-
-        // Replace single quotes with doubled quotes for PowerShell
-        return path.Replace("'", "''");
     }
 
     /// <summary>

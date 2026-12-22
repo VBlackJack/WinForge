@@ -467,6 +467,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         if (_updateScanStateService is not null)
         {
             _updateScanStateService.UpdateScanCompleted += OnUpdateScanCompleted;
+            _updateScanStateService.UpdateScanStarted += OnUpdateScanStarted;
         }
     }
 
@@ -685,6 +686,9 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         RefreshSelectionActionState();
     }
 
+    // What an operation changes from here on is newer than what the scan reads.
+    private void OnUpdateScanStarted(object? sender, EventArgs e) => _changedByOperation.Clear();
+
     private void OnUpdateScanCompleted(object? sender, UpdateScanCompletedEventArgs e)
     {
         DeferredScan scan = new DeferredScan(
@@ -698,7 +702,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ApplyExternalUpdateScanResult(scan.Applications, scan.CheckFailed, scan.UncheckedIds);
+        ApplyPublishedScan(scan);
     }
 
     /// <summary>
@@ -727,6 +731,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             if (_updateScanStateService is not null)
             {
                 _updateScanStateService.UpdateScanCompleted -= OnUpdateScanCompleted;
+                _updateScanStateService.UpdateScanStarted -= OnUpdateScanStarted;
             }
 
             // Unsubscribe from events

@@ -44,6 +44,9 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
     private readonly RegistryDetectionService _registryService;
     private readonly JsonApplicationDetectionService _jsonDetectionService;
     private readonly ILoggingService _logger;
+
+    // Set while one refresh runs; refreshes never overlap.
+    private bool _listPartial;
     private readonly IAppxPackageProvider _appxPackageProvider;
     private readonly object _cacheLock = new();
     private readonly SemaphoreSlim _refreshSemaphore = new(1, 1);
@@ -279,9 +282,10 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
         {
             // Without a usable module the exact ids still come from winget itself.
             _logger.LogInfo($"WinGet module unused, reading winget list: {moduleFailure}");
+            _listPartial = false;
             string? listed = await QueryCliInstalledListAsync();
-            listFailed = listed == null;
             (wingetList, bool queryFailed) = await ResolveTruncatedIdsAsync(listed ?? string.Empty);
+            listFailed = listed == null || _listPartial;
             sourceFailed |= queryFailed;
         }
 
@@ -722,10 +726,33 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
             return string.Empty;
         }
 
-        return exitCode == 0 ? output : null;
+        // A source that failed makes winget exit with an error after listing the others.
+        bool holdsRows = output.Split('\n')
+            .SkipWhile(line => !line.Contains("----------", StringComparison.Ordinal))
+            .Skip(1)
+            .Any(line => !string.IsNullOrWhiteSpace(line));
+        return exitCode == 0 || holdsRows ? output : null;
     }
 
     private async Task<string?> RunWingetListAsync(string arguments)
+    {
+        (int? exitCode, string output) = await RunWingetProcessAsync(arguments).ConfigureAwait(false);
+        if (exitCode is not int code)
+        {
+            return null;
+        }
+
+        string? list = ReadWingetListResult(code, output);
+        // Rows from a command that failed are kept, but something may be missing.
+        _listPartial |= code != 0 && !string.IsNullOrEmpty(list);
+        return list;
+    }
+
+    /// <summary>
+    /// Runs winget; no exit code when it was stopped or could not be read, and an empty
+    /// success without winget, since there is nothing to list.
+    /// </summary>
+    internal virtual async Task<(int? ExitCode, string Output)> RunWingetProcessAsync(string arguments)
     {
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
@@ -764,7 +791,7 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
                 }
 
                 _logger.LogWarning("WinGet CLI list timed out.");
-                return null;
+                return (null, string.Empty);
             }
 
             await errorTask.ConfigureAwait(false);
@@ -774,18 +801,18 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
                 _logger.LogDebug($"WinGet CLI list exited with code {process.ExitCode}.");
             }
 
-            return ReadWingetListResult(process.ExitCode, output);
+            return (process.ExitCode, output);
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
             // Without winget there is nothing to list, and asking again changes nothing.
             _logger.LogWarning($"WinGet CLI is not available: {ex.Message}");
-            return string.Empty;
+            return (0, string.Empty);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
             _logger.LogWarning($"WinGet CLI list failed: {ex.Message}");
-            return null;
+            return (null, string.Empty);
         }
     }
 

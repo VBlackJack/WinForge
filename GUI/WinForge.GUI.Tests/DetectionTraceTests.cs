@@ -95,6 +95,27 @@ public sealed class DetectionTraceTests
         Assert.Equal(expected, HybridDetectionService.ReadWingetListResult(exitCode, output));
     }
 
+    [Theory]
+    [InlineData("Name  Id  Version\n-----------------\nGit  Git.Git  2.0\n", true)]
+    [InlineData("A source failed.\n", false)]
+    public async Task FailedListing_KeepsItsRowsAndIsIncomplete(string output, bool rows)
+    {
+        using TestWorkspace workspace = new TestWorkspace();
+        WriteDatabase(workspace, """{ "Applications": {} }""");
+        LoggerFactory factory = new LoggerFactory();
+        using FailingListScan service = new FailingListScan(
+            factory, new EmptyRegistry(), new JsonApplicationDetectionService(
+                Paths(workspace), null, new DetectionProbe(null, null, new NoPackages())))
+        {
+            Output = output
+        };
+
+        BatchDetectionResult result = await service.GetInstalledPackagesAsync();
+
+        Assert.False(result.IsComplete);
+        Assert.Equal(rows, result.WingetList.Contains("Git.Git", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task WindowsFeatureCheckThatTimesOut_IsUndeterminedNotAbsent()
     {
@@ -149,6 +170,22 @@ public sealed class DetectionTraceTests
         public void Invalidate()
         {
         }
+    }
+
+    private sealed class FailingListScan : HybridDetectionService
+    {
+        public FailingListScan(
+            ILoggerFactory factory, RegistryDetectionService registry, JsonApplicationDetectionService rules)
+            : base(factory, registry, rules, new NoPackages())
+        {
+        }
+
+        public string Output { get; init; } = string.Empty;
+
+        internal override Task<bool> IsWinGetModuleAvailableAsync() => Task.FromResult(false);
+
+        internal override Task<(int? ExitCode, string Output)> RunWingetProcessAsync(string arguments) =>
+            Task.FromResult<(int?, string)>((1, Output));
     }
 
     private sealed class ScriptedScan : HybridDetectionService

@@ -545,6 +545,7 @@ public partial class DashboardViewModel : ViewModelBase
                 return;
             }
 
+            _updateScanStateService?.PublishUpdateScanStarted();
             List<ApplicationModel> allApplications = await _powerShellBridge.GetAllApplicationsAsync();
 
             if (allApplications.Count == 0)

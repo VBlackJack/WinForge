@@ -1276,6 +1276,69 @@ public sealed class AppsListHonestyTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DashboardScanStartedBeforeAnInstallation_DoesNotUndoIt(bool installedBeforeTheScan)
+    {
+        UpdateScanStateService state = new UpdateScanStateService();
+        Mock<IAppInstallationCoordinator> installer = new Mock<IAppInstallationCoordinator>();
+        installer.Setup(x => x.InstallAsync(
+                It.IsAny<IReadOnlyCollection<ApplicationModel>>(),
+                It.IsAny<AppInstallationOptions>(),
+                It.IsAny<IProgress<AppOperationProgress>?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<ApplicationModel>, AppInstallationOptions,
+                IProgress<AppOperationProgress>?, CancellationToken>((apps, _, _, _) =>
+                {
+                    foreach (ApplicationModel installed in apps)
+                    {
+                        installed.Status = ApplicationStatus.Installed;
+                    }
+                })
+            .ReturnsAsync(new AppInstallationResult(1, 1, 0, 0, 0, WasCancelled: false));
+        AppsViewModel viewModel = Create(installer: installer.Object, state: state);
+        await viewModel.InitializeAsync();
+        ApplicationModel app = App(viewModel, Git);
+        app.Status = ApplicationStatus.Pending;
+
+        Mock<IPowerShellBridge> bridge = new Mock<IPowerShellBridge>();
+        bridge.Setup(x => x.GetAllApplicationsAsync())
+            .ReturnsAsync([new ApplicationModel { AppId = Git, Name = "Git", Status = ApplicationStatus.Pending }]);
+        TaskCompletionSource<AppScanResult> held = new TaskCompletionSource<AppScanResult>();
+        Mock<IAppScanCoordinator> scans = new Mock<IAppScanCoordinator>();
+        scans.Setup(x => x.ScanAsync(
+                It.IsAny<IReadOnlyCollection<ApplicationModel>>(),
+                It.IsAny<IProgress<AppOperationProgress>?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(held.Task);
+        DashboardViewModel dashboard = new DashboardViewModel(
+            bridge.Object,
+            new Mock<IDeploymentHistoryService>().Object,
+            new MockAppSettingsService(),
+            scans.Object,
+            state);
+
+        if (installedBeforeTheScan)
+        {
+            // What happened before the scan started is older than what the scan sees.
+            await viewModel.InstallAppCommand.ExecuteAsync(app);
+        }
+
+        Task scan = dashboard.ScanUpdatesCommand.ExecuteAsync(null);
+        if (!installedBeforeTheScan)
+        {
+            await viewModel.InstallAppCommand.ExecuteAsync(app);
+        }
+
+        held.SetResult(new AppScanResult(1, 0, 0, WasCancelled: false));
+        await scan;
+
+        Assert.Equal(
+            installedBeforeTheScan ? ApplicationStatus.Pending : ApplicationStatus.Installed,
+            app.Status);
+    }
+
     private static AppsViewModel Create(
         MockPowerShellBridge? bridge = null,
         MockAppSettingsService? settings = null,
@@ -1312,6 +1375,23 @@ public sealed class AppsListHonestyTests
             WeakReferenceMessenger.Default.UnregisterAll(viewModel);
         }
 
+        return viewModel;
+    }
+
+    internal static AppsViewModel PreviewPage(IPowerShellBridge bridge, IRepositoryPathService paths)
+    {
+        AppsViewModel viewModel = new AppsViewModel(
+            bridge,
+            new MockAppSettingsService(),
+            new MockDeploymentStateService(),
+            new TestAppScanCoordinator(),
+            new TestAppInstallationCoordinator(),
+            new TestAppUpdateCoordinator(),
+            new TestAppUninstallCoordinator(),
+            new TestPauseGate(),
+            new TestDialogService(),
+            pathService: paths);
+        WeakReferenceMessenger.Default.UnregisterAll(viewModel);
         return viewModel;
     }
 

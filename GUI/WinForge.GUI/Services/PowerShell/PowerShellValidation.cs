@@ -134,6 +134,33 @@ internal static class PowerShellValidation
         return appId;
     }
 
+    // PowerShell also ends a single-quoted string on the four typographic quotation marks.
+    private static readonly char[] SingleQuoteCharacters = ['\u0027', '\u2018', '\u2019', '\u201A', '\u201B'];
+
+    /// <summary>
+    /// Doubles every character that ends a PowerShell single-quoted string. Every text
+    /// written between single quotes in a script goes through here.
+    /// </summary>
+    public static string EscapeSingleQuoted(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.IndexOfAny(SingleQuoteCharacters) < 0)
+        {
+            return value;
+        }
+
+        System.Text.StringBuilder escaped = new System.Text.StringBuilder(value.Length * 2);
+        foreach (char character in value)
+        {
+            escaped.Append(character);
+            if (Array.IndexOf(SingleQuoteCharacters, character) >= 0)
+            {
+                escaped.Append(character);
+            }
+        }
+
+        return escaped.ToString();
+    }
+
     /// <summary>
     /// Escapes a string for safe use in PowerShell single-quoted strings.
     /// Even though ValidateAppId blocks dangerous characters, this provides defense in depth.
@@ -147,10 +174,9 @@ internal static class PowerShellValidation
             return value;
         }
 
-        // In single-quoted PowerShell strings, only single quotes need escaping (doubled)
+        // Inside single quotes only the quotation marks matter (doubled above)
         // But we also remove any potentially dangerous characters as defense in depth
-        return value
-            .Replace("'", "''")           // Escape single quotes
+        return EscapeSingleQuoted(value)
             .Replace("`", "")             // Remove backticks (escape char)
             .Replace("$", "")             // Remove dollar signs (variable expansion)
             .Replace("(", "")             // Remove opening parens (subexpression)

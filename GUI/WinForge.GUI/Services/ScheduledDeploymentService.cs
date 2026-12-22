@@ -93,11 +93,11 @@ Get-ScheduledDeployment 6>$null | ForEach-Object {{
         ScheduledTriggerType triggerType,
         CancellationToken cancellationToken = default)
     {
-        string escapedProfile = EscapePowerShellSingleQuotedString(profileName);
-        string triggerTypeText = EscapePowerShellSingleQuotedString(triggerType.ToString());
-        string scheduledTimeText = EscapePowerShellSingleQuotedString(scheduledTime.ToString("o"));
-        string userProfiles = EscapePowerShellSingleQuotedString(_pathService.UserProfilesDirectory);
-        string defaults = EscapePowerShellSingleQuotedString(_pathService.DefaultProfilesDirectory);
+        string escapedProfile = PowerShellValidation.EscapeSingleQuoted(profileName);
+        string triggerTypeText = PowerShellValidation.EscapeSingleQuoted(triggerType.ToString());
+        string scheduledTimeText = PowerShellValidation.EscapeSingleQuoted(scheduledTime.ToString("o"));
+        string userProfiles = PowerShellValidation.EscapeSingleQuoted(_pathService.UserProfilesDirectory);
+        string defaults = PowerShellValidation.EscapeSingleQuoted(_pathService.DefaultProfilesDirectory);
 
         // Without a day the engine takes Monday
         string daysArgument = triggerType == ScheduledTriggerType.Weekly
@@ -127,7 +127,7 @@ $deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDi
 
     public Task RemoveScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
     {
-        string escapedId = EscapePowerShellSingleQuotedString(id);
+        string escapedId = PowerShellValidation.EscapeSingleQuoted(id);
         return RunAsync($@"
 Remove-ScheduledDeployment -Id '{escapedId}' -Force
 ", cancellationToken);
@@ -135,7 +135,7 @@ Remove-ScheduledDeployment -Id '{escapedId}' -Force
 
     public Task StartScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
     {
-        string escapedId = EscapePowerShellSingleQuotedString(id);
+        string escapedId = PowerShellValidation.EscapeSingleQuoted(id);
         return RunAsync($@"
 Start-ScheduledDeployment -Id '{escapedId}'
 ", cancellationToken);
@@ -181,13 +181,8 @@ try {{
 
     private string GetModuleImportScript()
     {
-        string repoRoot = EscapePowerShellSingleQuotedString(_powerShellBridge.RepositoryRoot);
+        string repoRoot = PowerShellValidation.EscapeSingleQuoted(_powerShellBridge.RepositoryRoot);
         return $"Import-Module (Join-Path '{repoRoot}' 'Modules\\ScheduledDeployment.psm1') -Force -ErrorAction Stop 6>$null";
-    }
-
-    private static string EscapePowerShellSingleQuotedString(string value)
-    {
-        return value.Replace("'", "''", StringComparison.Ordinal);
     }
 
     private static List<ScheduledDeploymentJson>? DeserializeSingleDeployment(string json)

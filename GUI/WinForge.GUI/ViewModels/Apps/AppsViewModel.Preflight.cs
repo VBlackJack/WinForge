@@ -13,6 +13,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
+using WinForge.GUI.Services.PowerShell;
 using WinForge.GUI.Models;
 using WinForge.GUI.Resources;
 
@@ -34,9 +35,9 @@ public partial class AppsViewModel
         try
         {
             string encodedIds = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(selected.Select(app => app.AppId))));
-            string root = _pathService.RepositoryRoot.Replace("'", "''", StringComparison.Ordinal);
+            string root = PowerShellValidation.EscapeSingleQuoted(_pathService.RepositoryRoot);
             string destination = _pathService.GetUserDataPath("plans", Guid.NewGuid().ToString("D") + ".json");
-            string quotedDestination = destination.Replace("'", "''", StringComparison.Ordinal);
+            string quotedDestination = PowerShellValidation.EscapeSingleQuoted(destination);
             string script = $$"""
                 $ErrorActionPreference = 'Stop'
                 try {

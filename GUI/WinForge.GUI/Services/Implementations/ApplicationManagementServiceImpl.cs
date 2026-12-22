@@ -203,10 +203,10 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
     /// <inheritdoc/>
     public async Task<ApplicationStatus> GetApplicationStatusAsync(string appId)
     {
-        string corePath = _pathService.GetPathForPowerShell("Core", "Core.psm1");
-        string dbModulePath = _pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1");
-        string enginePath = _pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1");
-        string detectionPath = _pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1");
+        string corePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "Core.psm1"));
+        string dbModulePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1"));
+        string enginePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1"));
+        string detectionPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1"));
 
         try
         {
@@ -319,10 +319,10 @@ try {{
     /// </summary>
     private async Task<Dictionary<string, BatchAppStatus>?> GetBatchApplicationStatusPowerShellAsync(IReadOnlyList<ApplicationModel> apps)
     {
-        string corePath = _pathService.GetPathForPowerShell("Core", "Core.psm1");
-        string dbModulePath = _pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1");
-        string enginePath = _pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1");
-        string detectionPath = _pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1");
+        string corePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "Core.psm1"));
+        string dbModulePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1"));
+        string enginePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1"));
+        string detectionPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1"));
 
         try
         {
@@ -430,11 +430,11 @@ try {{
             return InstallResult.DryRun(app.Name);
         }
 
-        string corePath = _pathService.GetPathForPowerShell("Core", "Core.psm1");
-        string dbModulePath = _pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1");
-        string enginePath = _pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1");
-        string orchestratorPath = _pathService.GetPathForPowerShell("Modules", "InstallationOrchestrator.psm1");
-        string detectionPath = _pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1");
+        string corePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "Core.psm1"));
+        string dbModulePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1"));
+        string enginePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1"));
+        string orchestratorPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "InstallationOrchestrator.psm1"));
+        string detectionPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1"));
 
         return await Task.Run(async () =>
         {
@@ -895,10 +895,9 @@ try {{
 
         try
         {
-            string updateManagerPath = _pathService.GetPathForPowerShell("Modules", "UpdateManager.psm1");
-            string escapedUpdateManagerPath = PowerShellValidation.EscapeForPowerShell(updateManagerPath);
+            string updateManagerPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "UpdateManager.psm1"));
             string script = PowerShellExecutionPolicy.ReportIfBlocked($@"
-Import-Module '{escapedUpdateManagerPath}' -Force -ErrorAction Stop
+Import-Module '{updateManagerPath}' -Force -ErrorAction Stop
 if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) {{
     Clear-WingetUpdatesCache
 }} elseif (Get-Command -Name 'Clear-BatchUpdateCache' -ErrorAction SilentlyContinue) {{

@@ -27,6 +27,12 @@ public sealed class UpdateScanStateService : IUpdateScanStateService
     public event EventHandler<UpdateScanCompletedEventArgs>? UpdateScanCompleted;
 
     /// <inheritdoc/>
+    public event EventHandler? UpdateScanStarted;
+
+    /// <inheritdoc/>
+    public void PublishUpdateScanStarted() => UpdateScanStarted?.Invoke(this, EventArgs.Empty);
+
+    /// <inheritdoc/>
     public UpdateScanCompletedEventArgs? LastScan { get; private set; }
 
     /// <inheritdoc/>
