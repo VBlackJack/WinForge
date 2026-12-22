@@ -39,71 +39,44 @@ Set-StrictMode -Version Latest
 # === MODULE INITIALIZATION ===
 $script:ModuleRoot = Split-Path -Parent $PSCommandPath
 $script:RepositoryRoot = Split-Path $script:ModuleRoot -Parent
-$script:CoreModulePath = Join-Path $script:RepositoryRoot 'Core\Core.psm1'
-$script:LocalizationModulePath = Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
-$script:EnvironmentDetectionPath = Join-Path $script:ModuleRoot 'EnvironmentDetection.psm1'
-
-if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue) -or
-    -not (Get-Command -Name Invoke-NativeCommandUtf8 -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:CoreModulePath) {
-        Import-Module -Name $script:CoreModulePath -Force
+# Dependencies are imported unconditionally and without -Force: a command seen from
+# elsewhere may disappear later, and -Force would take the module away from others.
+$script:DependencyPaths = @(
+    Join-Path $script:RepositoryRoot 'Core\Core.psm1'
+    Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
+    Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
+    Join-Path $script:ModuleRoot 'EnvironmentDetection.psm1'
+    Join-Path $script:ModuleRoot 'WingetCache.psm1'
+    Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
+    Join-Path $script:ModuleRoot 'DetectionArgumentGuard.psm1'
+    Join-Path $script:ModuleRoot 'DetectionRegistryGuard.psm1'
+)
+foreach ($dependencyPath in $script:DependencyPaths) {
+    if (Test-Path -Path $dependencyPath) {
+        Import-Module -Name $dependencyPath
     }
 }
 
-# Import Localization module for i18n support
-if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:LocalizationModulePath) {
-        Import-Module -Name $script:LocalizationModulePath -Force
-    }
-}
-
-# Import EnvironmentDetection for sandbox detection
-if (-not (Get-Command -Name Test-IsWindowsSandbox -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:EnvironmentDetectionPath) {
-        Import-Module -Name $script:EnvironmentDetectionPath -Force
-    }
-}
-
-# Import DirectoryConstants for centralized registry paths
-$script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
-if (-not (Get-Command -Name Get-RegistryPath -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DirectoryConstantsPath) {
-        Import-Module -Name $script:DirectoryConstantsPath -Force
-    }
-}
-
-# Import WingetCache for optimized winget list caching
-$script:WingetCachePath = Join-Path $script:ModuleRoot 'WingetCache.psm1'
-if (-not (Get-Command -Name Get-CachedWingetList -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:WingetCachePath) {
-        Import-Module -Name $script:WingetCachePath -Force
-    }
-}
-
-# === CONFIGURATION ===
-
-# Import DetectionAllowlist: the shared command-detection allowlist (single source).
-$script:DetectionAllowlistModulePath = Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
-if (-not (Get-Command -Name Get-DetectionAllowlist -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DetectionAllowlistModulePath) {
-        Import-Module -Name $script:DetectionAllowlistModulePath -Force
-    }
-}
-
-# Import DetectionArgumentGuard: the shared command-detection argument sanitizer (single source).
-$script:DetectionArgumentGuardPath = Join-Path $script:ModuleRoot 'DetectionArgumentGuard.psm1'
-if (-not (Get-Command -Name Test-DetectionArgumentDangerous -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DetectionArgumentGuardPath) {
-        Import-Module -Name $script:DetectionArgumentGuardPath -Force
-    }
-}
-
-# Import DetectionRegistryGuard: the shared registry-path validation (single source).
-$script:DetectionRegistryGuardPath = Join-Path $script:ModuleRoot 'DetectionRegistryGuard.psm1'
-if (-not (Get-Command -Name Test-RegistryPathAllowed -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DetectionRegistryGuardPath) {
-        Import-Module -Name $script:DetectionRegistryGuardPath -Force
-    }
+# A missing helper would read as "not installed": refuse to load instead.
+$script:RequiredFunctions = @(
+    'ConvertTo-DetectionArgumentArray'
+    'Get-CachedWingetList'
+    'Get-ChocolateyListArguments'
+    'Get-DetectionAllowlist'
+    'Get-LogString'
+    'Get-RegistryPath'
+    'Get-Timeout'
+    'Invoke-NativeCommandUtf8'
+    'Test-CommandExists'
+    'Test-DetectionArgumentAllowed'
+    'Test-RegistryPathAllowed'
+    'Write-Status'
+)
+$script:MissingFunctions = @($script:RequiredFunctions | Where-Object {
+        -not (Get-Command -Name $_ -CommandType Function -ErrorAction SilentlyContinue)
+    })
+if ($script:MissingFunctions.Count -gt 0) {
+    throw "$(Split-Path -Leaf $PSCommandPath) cannot load, missing: $($script:MissingFunctions -join ', ')"
 }
 
 # Characters that turn a detection file path into a wildcard pattern.

@@ -31,38 +31,47 @@ Set-StrictMode -Version Latest
 
 # === CONFIGURATION ===
 
-# Import DetectionAllowlist: the shared command-detection allowlist (single source).
 $script:ModuleRoot = Split-Path -Parent $PSCommandPath
-$script:DetectionAllowlistModulePath = Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
-if (-not (Get-Command -Name Get-DetectionAllowlist -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DetectionAllowlistModulePath) {
-        Import-Module -Name $script:DetectionAllowlistModulePath -Force
+$script:RepositoryRoot = Split-Path $script:ModuleRoot -Parent
+
+# Dependencies are imported unconditionally and without -Force: a command seen from
+# elsewhere may disappear later, and -Force would take the module away from others.
+$script:DependencyPaths = @(
+    Join-Path $script:RepositoryRoot 'Core\Core.psm1'
+    Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
+    Join-Path $script:ModuleRoot 'DetectionArgumentGuard.psm1'
+    Join-Path $script:ModuleRoot 'DetectionRegistryGuard.psm1'
+    Join-Path $script:ModuleRoot 'ApplicationDetection.psm1'
+)
+foreach ($dependencyPath in $script:DependencyPaths) {
+    if (Test-Path -Path $dependencyPath) {
+        Import-Module -Name $dependencyPath
     }
 }
 
-# Import DetectionArgumentGuard: the shared command-detection argument sanitizer (single source).
-$script:DetectionArgumentGuardPath = Join-Path $script:ModuleRoot 'DetectionArgumentGuard.psm1'
-if (-not (Get-Command -Name Test-DetectionArgumentDangerous -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DetectionArgumentGuardPath) {
-        Import-Module -Name $script:DetectionArgumentGuardPath -Force
-    }
-}
-
-# Import DetectionRegistryGuard: the shared registry-path validation (single source).
-$script:DetectionRegistryGuardPath = Join-Path $script:ModuleRoot 'DetectionRegistryGuard.psm1'
-if (-not (Get-Command -Name Test-RegistryPathAllowed -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:DetectionRegistryGuardPath) {
-        Import-Module -Name $script:DetectionRegistryGuardPath -Force
-    }
-}
-
-# Import ApplicationDetection for Resolve-DetectionPath, the shared path resolution.
-# No -Force: it would unload a copy another module already relies on.
-$script:ApplicationDetectionModulePath = Join-Path $script:ModuleRoot 'ApplicationDetection.psm1'
-if (-not (Get-Command -Name Find-ApplicationIdentifier -ErrorAction SilentlyContinue)) {
-    if (Test-Path -Path $script:ApplicationDetectionModulePath) {
-        Import-Module -Name $script:ApplicationDetectionModulePath
-    }
+# A missing helper would read as "not installed": refuse to load instead.
+$script:RequiredFunctions = @(
+    'ConvertTo-DetectionArgumentArray'
+    'Find-ApplicationIdentifier'
+    'Find-WingetId'
+    'Get-DetectionAliases'
+    'Get-DetectionAllowlist'
+    'Get-DetectionStorePackageNames'
+    'Get-RegistryInstalledApp'
+    'Get-SourceId'
+    'Invoke-NativeCommandUtf8'
+    'Resolve-DetectionPath'
+    'Test-AppxPackageName'
+    'Test-DetectionArgumentAllowed'
+    'Test-DetectionRuleEvaluable'
+    'Test-WingetListAppxPackage'
+    'Test-WingetListName'
+)
+$script:MissingFunctions = @($script:RequiredFunctions | Where-Object {
+        -not (Get-Command -Name $_ -CommandType Function -ErrorAction SilentlyContinue)
+    })
+if ($script:MissingFunctions.Count -gt 0) {
+    throw "$(Split-Path -Leaf $PSCommandPath) cannot load, missing: $($script:MissingFunctions -join ', ')"
 }
 
 # Special-case detections: applications that require bespoke detection logic

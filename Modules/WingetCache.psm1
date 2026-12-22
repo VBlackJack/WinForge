@@ -44,14 +44,14 @@ $script:LocalizationModulePath = Join-Path $script:RepositoryRoot 'Core\Localiza
 if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue) -or
     -not (Get-Command -Name Invoke-NativeCommandUtf8 -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:CoreModulePath) {
-        Import-Module -Name $script:CoreModulePath -Force
+        Import-Module -Name $script:CoreModulePath
     }
 }
 
 # Import Localization module
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationModulePath) {
-        Import-Module -Name $script:LocalizationModulePath -Force
+        Import-Module -Name $script:LocalizationModulePath
     }
 }
 
@@ -59,7 +59,7 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
 $script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
 if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:DirectoryConstantsPath) {
-        Import-Module -Name $script:DirectoryConstantsPath -Force
+        Import-Module -Name $script:DirectoryConstantsPath
     }
 }
 
