@@ -227,12 +227,14 @@ public sealed class GuiShellTests
         }
 
         ObservableCollection<ApplicationModel> second = [];
-        using FavoritesKeeper restarted = new(new AppSettingsService(path), second);
-        second.Add(new ApplicationModel { AppId = "Vendor.App", Name = "App" });
+        using (new FavoritesKeeper(new AppSettingsService(path), second))
+        {
+            second.Add(new ApplicationModel { AppId = "Vendor.App", Name = "App" });
 
-        Assert.True(second[0].IsFavorite);
-        second[0].IsFavorite = false;
-        Assert.Empty(new AppSettingsService(path).LoadSettings().FavoriteApplicationIds);
+            Assert.True(second[0].IsFavorite);
+            second[0].IsFavorite = false;
+            Assert.Empty(new AppSettingsService(path).LoadSettings().FavoriteApplicationIds);
+        }
     }
 
     [Theory]

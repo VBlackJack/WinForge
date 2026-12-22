@@ -376,7 +376,7 @@ public sealed class AppsListHonestyTests
     public async Task DuplicateApplicationId_KeepsTheFirstAndScansWithoutThrowing()
     {
         MockPowerShellBridge bridge = new MockPowerShellBridge();
-        ((List<ApplicationModel>)bridge.Applications).Add(new ApplicationModel { AppId = "git.git", Name = "Second" });
+        bridge.AddApplication(new ApplicationModel { AppId = "git.git", Name = "Second" });
         UpdateScanStateService state = new UpdateScanStateService();
         AppsViewModel viewModel = Create(bridge, state: state);
         await viewModel.InitializeAsync();

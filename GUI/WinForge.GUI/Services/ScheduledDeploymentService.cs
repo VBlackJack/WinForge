@@ -232,16 +232,12 @@ try {{
     // A schedule saved without a day was registered for Monday by the engine
     private static DayOfWeek[] ParseDays(IReadOnlyList<string>? names)
     {
-        List<DayOfWeek> days = [];
-        foreach (string name in names ?? [])
-        {
-            if (Enum.TryParse(name, ignoreCase: true, out DayOfWeek day))
-            {
-                days.Add(day);
-            }
-        }
+        DayOfWeek[] days = (names ?? [])
+            .Select(name => Enum.TryParse(name, ignoreCase: true, out DayOfWeek day) ? day : (DayOfWeek?)null)
+            .OfType<DayOfWeek>()
+            .ToArray();
 
-        return days.Count > 0 ? [.. days] : [DayOfWeek.Monday];
+        return days.Length > 0 ? days : [DayOfWeek.Monday];
     }
 
     private sealed class ScheduledDeploymentJson

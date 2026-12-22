@@ -149,7 +149,7 @@ public sealed class GuiShellReviewTests
         using DeploymentStateService owned = service;
         IDeploymentStateService state = service;
         List<ApplicationModel> batch = Apps(ApplicationStatus.Pending, ApplicationStatus.Pending);
-        IDisposable running = Assert.IsAssignableFrom<IDisposable>(state.TryStartDeployment(batch));
+        using IDisposable running = Assert.IsAssignableFrom<IDisposable>(state.TryStartDeployment(batch));
 
         Assert.Null(state.TryStartDeployment(Apps(ApplicationStatus.Pending)));
         state.StartDeployment(Apps(ApplicationStatus.Pending));
@@ -182,7 +182,7 @@ public sealed class GuiShellReviewTests
     {
         using DeploymentStateService service = new();
         IDeploymentStateService state = service;
-        IDisposable first = state.TryStartDeployment(Apps(ApplicationStatus.Pending))!;
+        using IDisposable first = state.TryStartDeployment(Apps(ApplicationStatus.Pending))!;
         first.Dispose();
         state.StartDeployment(Apps(ApplicationStatus.Pending));
 
@@ -221,7 +221,7 @@ public sealed class GuiShellReviewTests
         using DeploymentStateService service = new();
         AppsViewModel apps = CreateApps(new Mock<IDialogService>().Object, state: service);
         await apps.InitializeAsync();
-        ApplicationModel app = ((ObservableCollection<ApplicationModel>)apps.FilteredApplications.SourceCollection)[0];
+        ApplicationModel app = apps.FilteredApplications.SourceCollection.Cast<ApplicationModel>().First();
         app.Status = ApplicationStatus.Pending;
         app.IsSelected = true;
         bool thrown = false;

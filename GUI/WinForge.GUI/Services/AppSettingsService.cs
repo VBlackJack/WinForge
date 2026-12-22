@@ -57,7 +57,7 @@ public class AppSettingsService : IAppSettingsService
     private const string CorruptFileMarker = ".corrupt-";
     private const string CorruptFileDateFormat = "yyyyMMdd-HHmmssfff";
 
-    private CultureInfo _displayLanguage = SystemDisplayLanguage;
+    private readonly CultureInfo _displayLanguage = SystemDisplayLanguage;
     private bool _preservationPending;
     private bool _readFailed;
 

@@ -138,14 +138,16 @@ public class ApplicationLauncher : IApplicationLauncher
             return null;
         }
 
-        foreach (RegistryKey hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-        {
-            using RegistryKey? key = hive.OpenSubKey(AppPathsKey + fileName);
-            string? registered = (key?.GetValue(null) as string)?.Trim('"');
-            if (!string.IsNullOrEmpty(registered) && File.Exists(registered))
+        string? registeredPath = new[] { Registry.CurrentUser, Registry.LocalMachine }
+            .Select(hive =>
             {
-                return registered;
-            }
+                using RegistryKey? key = hive.OpenSubKey(AppPathsKey + fileName);
+                return (key?.GetValue(null) as string)?.Trim('"');
+            })
+            .FirstOrDefault(registered => !string.IsNullOrEmpty(registered) && File.Exists(registered));
+        if (registeredPath != null)
+        {
+            return registeredPath;
         }
 
         return (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
@@ -194,9 +196,8 @@ public class ApplicationLauncher : IApplicationLauncher
                 }
 
                 // Strategy 2: Try to find in Start Menu
-                foreach (string startMenuPath in _startMenuRoots)
+                foreach (string programsPath in _startMenuRoots.Select(root => Path.Join(root, "Programs")))
                 {
-                    string programsPath = Path.Join(startMenuPath, "Programs");
                     if (!Directory.Exists(programsPath))
                         continue;
 
@@ -253,11 +254,11 @@ public class ApplicationLauncher : IApplicationLauncher
                             string[] appFolders = Directory.GetDirectories(programDir, $"*{term}*",
                                 SearchOption.TopDirectoryOnly);
 
-                            foreach (string folder in appFolders)
-                            {
-                                string[] exeFiles = Directory.GetFiles(folder, "*.exe", SearchOption.TopDirectoryOnly)
+                            foreach (string[] exeFiles in appFolders.Select(folder =>
+                                Directory.GetFiles(folder, "*.exe", SearchOption.TopDirectoryOnly)
                                     .Where(e => !IsExcludedCandidate(Path.GetFileNameWithoutExtension(e), app.Name))
-                                    .ToArray();
+                                    .ToArray()))
+                            {
                                 string? mainExe = exeFiles.FirstOrDefault(e =>
                                 {
                                     string exeName = Path.GetFileNameWithoutExtension(e);

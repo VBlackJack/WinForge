@@ -2473,6 +2473,8 @@ internal class MockPowerShellBridge : IPowerShellBridge
 {
     private readonly List<ApplicationModel> _mockApplications;
 
+    public void AddApplication(ApplicationModel application) => _mockApplications.Add(application);
+
     public MockPowerShellBridge()
     {
         _mockApplications =

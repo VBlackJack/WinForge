@@ -534,14 +534,10 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
                 SearchText = string.Empty;
             }
 
-            if (!showsUpdates && !string.IsNullOrEmpty(persistedCategory) && Categories.Contains(persistedCategory))
-            {
-                SelectedCategory = persistedCategory;
-            }
-            else
-            {
-                SelectedCategory = Categories[0];
-            }
+            SelectedCategory =
+                !showsUpdates && !string.IsNullOrEmpty(persistedCategory) && Categories.Contains(persistedCategory)
+                    ? persistedCategory
+                    : Categories[0];
 
             // Initialize status filters (status filter is already restored in constructor)
             StatusFilters = new ObservableCollection<StatusFilterOption>(
