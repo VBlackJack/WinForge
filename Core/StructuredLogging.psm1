@@ -996,7 +996,7 @@ function Get-LoggingStatistics {
     $newestLog = $null
 
     if (Test-Path -Path $jsonDir) {
-        $files = Get-ChildItem -Path $jsonDir -Filter '*.jsonl'
+        $files = @(Get-ChildItem -Path $jsonDir -Filter '*.jsonl')
         $fileCount = $files.Count
 
         foreach ($file in $files) {

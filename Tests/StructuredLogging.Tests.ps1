@@ -1497,3 +1497,40 @@ Describe 'StructuredLogging Module' {
         }
     }
 }
+
+Describe 'Get-LoggingStatistics on a folder with few log files' {
+    It 'counts <Count> log file(s)' -ForEach @(
+        @{ Count = 0 }
+        @{ Count = 1 }
+        @{ Count = 2 }
+    ) {
+        $folder = Join-Path $TestDrive "statistics-$Count"
+        New-Item -Path $folder -ItemType Directory | Out-Null
+        for ($index = 1; $index -le $Count; $index++) {
+            $file = New-Item -Path (Join-Path $folder "$index.jsonl") -ItemType File
+            $file.LastWriteTime = [datetime]::new(2026, 1, $index)
+        }
+
+        $stats = InModuleScope StructuredLogging -Parameters @{ Folder = $folder } {
+            param($Folder)
+            Set-StrictMode -Version Latest
+            $previous = $script:LoggingState.Config
+            try {
+                $script:LoggingState.Config = [PSCustomObject]@{
+                    JsonLogging = [PSCustomObject]@{ Directory = $Folder; Enabled = $true; RetentionDays = 30 }
+                }
+                Get-LoggingStatistics
+            } finally {
+                $script:LoggingState.Config = $previous
+            }
+        }
+
+        $stats.TotalLogFiles | Should -Be $Count
+        if ($Count -eq 0) {
+            $stats.OldestLogDate | Should -BeNullOrEmpty
+        } else {
+            $stats.OldestLogDate | Should -Be ([datetime]::new(2026, 1, 1))
+            $stats.NewestLogDate | Should -Be ([datetime]::new(2026, 1, $Count))
+        }
+    }
+}
