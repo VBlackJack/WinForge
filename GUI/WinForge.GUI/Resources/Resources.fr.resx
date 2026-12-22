@@ -835,35 +835,20 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="Prerequisites_Chocolatey" xml:space="preserve">
     <value>Chocolatey</value>
   </data>
-  <data name="Prerequisites_DotNet" xml:space="preserve">
-    <value>Runtime .NET</value>
-  </data>
-  <data name="Prerequisites_DotNetFramework" xml:space="preserve">
-    <value>.NET Framework</value>
-  </data>
-  <data name="Prerequisites_VCRedist" xml:space="preserve">
-    <value>Visual C++ Redistributable</value>
-  </data>
-  <data name="Prerequisites_Java" xml:space="preserve">
-    <value>Runtime Java</value>
-  </data>
   <data name="Prerequisites_PageTitle" xml:space="preserve">
     <value>Prérequis Système</value>
   </data>
   <data name="Prerequisites_PageDescription" xml:space="preserve">
-    <value>WinForge nécessite les composants suivants pour fonctionner correctement.</value>
+    <value>Les outils que WinForge utilise et les runtimes dont vos applications ont besoin.</value>
   </data>
   <data name="Prerequisites_CategoryPackageManagers" xml:space="preserve">
-    <value>Gestionnaires de paquets</value>
+    <value>Outils</value>
   </data>
   <data name="Prerequisites_CategoryRuntimes" xml:space="preserve">
-    <value>Environnements d'exécution</value>
+    <value>Runtimes</value>
   </data>
   <data name="Prerequisites_Required" xml:space="preserve">
     <value>Requis</value>
-  </data>
-  <data name="Prerequisites_Optional" xml:space="preserve">
-    <value>Optionnel</value>
   </data>
   <data name="Prerequisites_StatusSummary" xml:space="preserve">
     <value>{0} sur {1} composants installés</value>
@@ -872,16 +857,61 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Effacer le journal</value>
   </data>
   <data name="Prerequisites_InstallAll" xml:space="preserve">
-    <value>Installer / Réinstaller</value>
+    <value>Installer les outils</value>
   </data>
   <data name="Prerequisites_ReinstallTooltip" xml:space="preserve">
-    <value>Installer les prérequis manquants ou réinstaller les existants</value>
+    <value>Installer Chocolatey et PowerShell 7</value>
   </data>
   <data name="Prerequisites_ComponentsInstalled" xml:space="preserve">
-    <value>composants installés</value>
+    <value>outils installés</value>
   </data>
   <data name="Prerequisites_Missing" xml:space="preserve">
     <value>manquant(s)</value>
+  </data>
+  <data name="Prerequisites_WingetHowTo" xml:space="preserve">
+    <value>WinGet est absent. Il est fourni avec "App Installer" (Programme d'installation d'application) du Microsoft Store.</value>
+  </data>
+  <data name="Prerequisites_NoPackageManager" xml:space="preserve">
+    <value>Ni WinGet ni Chocolatey ne sont disponibles. WinGet est fourni avec "App Installer" du Microsoft Store.</value>
+  </data>
+  <data name="Prerequisites_CheckFailed" xml:space="preserve">
+    <value>L'état des outils n'a pas pu être vérifié.</value>
+  </data>
+  <data name="Prerequisites_Runtime_Description" xml:space="preserve">
+    <value>Coché : nécessaire par défaut et introuvable sur ce PC.</value>
+  </data>
+  <data name="Prerequisites_Runtime_InstallSelected" xml:space="preserve">
+    <value>Installer les runtimes cochés</value>
+  </data>
+  <data name="Prerequisites_Runtime_Checking" xml:space="preserve">
+    <value>Vérification...</value>
+  </data>
+  <data name="Prerequisites_Runtime_InstalledVersion" xml:space="preserve">
+    <value>Installé, version {0}</value>
+  </data>
+  <data name="Prerequisites_Runtime_NotInstalled" xml:space="preserve">
+    <value>Non installé</value>
+  </data>
+  <data name="Prerequisites_Runtime_Unknown" xml:space="preserve">
+    <value>Vérification impossible</value>
+  </data>
+  <data name="Prerequisites_Runtime_Failed" xml:space="preserve">
+    <value>Échec de l'installation</value>
+  </data>
+  <data name="Prerequisites_Runtime_SupportedUntil" xml:space="preserve">
+    <value>pris en charge jusqu'au {0:d MMMM yyyy}</value>
+  </data>
+  <data name="Prerequisites_Runtime_UnsupportedSince" xml:space="preserve">
+    <value>prise en charge terminée le {0:d MMMM yyyy}</value>
+  </data>
+  <data name="Prerequisites_Runtime_ListUnavailable" xml:space="preserve">
+    <value>La liste des runtimes n'a pas pu être lue dans le catalogue.</value>
+  </data>
+  <data name="Prerequisites_Runtime_Failures" xml:space="preserve">
+    <value>Non installé : {0}. Le journal en donne la raison.</value>
+  </data>
+  <data name="Prerequisites_Runtime_RestartWindows" xml:space="preserve">
+    <value>Redémarrez Windows pour terminer l'installation de : {0}.</value>
   </data>
   <data name="Prerequisites_LogTitle" xml:space="preserve">
     <value>Journal d'installation</value>
@@ -1109,7 +1139,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Vérifier les prérequis</value>
   </data>
   <data name="Onboarding_Step1_Desc" xml:space="preserve">
-    <value>Commencez par vérifier que tous les composants requis sont installés (Winget, Chocolatey, etc.)</value>
+    <value>Commencez par vérifier que WinGet est présent. Chocolatey et PowerShell 7 sont facultatifs.</value>
   </data>
   <data name="Onboarding_Step2_Title" xml:space="preserve">
     <value>Parcourir les applications</value>
@@ -1528,7 +1558,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Analyser vos applications installées pour les mises à jour disponibles</value>
   </data>
   <data name="Dashboard_Nav_PrereqsHint" xml:space="preserve">
-    <value>Vérifier et installer les composants requis (Winget, Chocolatey)</value>
+    <value>Vérifier WinGet et les runtimes, installer les outils</value>
   </data>
   <data name="Dashboard_Nav_AppsHint" xml:space="preserve">
     <value>Parcourir, rechercher et gérer les installations d'applications</value>
@@ -1590,7 +1620,7 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Tous les systèmes sont prêts</value>
   </data>
   <data name="Dashboard_Hero_Subtitle_Prereqs" xml:space="preserve">
-    <value>Installéz les composants manquants pour continuer</value>
+    <value>WinGet est absent : installez "App Installer" depuis le Microsoft Store pour continuer</value>
   </data>
   <data name="Dashboard_Hero_Subtitle_Updates" xml:space="preserve">
     <value>Mises à jour disponibles pour les applications installées</value>
@@ -2783,7 +2813,7 @@ Cette action est irréversible.</value>
     <value>Vérifiez votre stratégie d'exécution PowerShell (Set-ExecutionPolicy RemoteSigned)</value>
   </data>
   <data name="Recovery_CheckPrerequisites" xml:space="preserve">
-    <value>Assurez-vous que tous les prérequis sont installés (Winget, Chocolatey, PowerShell 7)</value>
+    <value>Assurez-vous que WinGet est installé (il est fourni avec "App Installer" du Microsoft Store)</value>
   </data>
   <data name="Recovery_Generic_CheckLogs" xml:space="preserve">
     <value>Consultez le dossier des journaux pour plus de détails</value>

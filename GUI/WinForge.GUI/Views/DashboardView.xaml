@@ -297,6 +297,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
                             <!-- Hostname -->
@@ -388,6 +389,20 @@
                                     <TextBlock Text="{Binding PowerShellVersion}"
                                                FontSize="{StaticResource FontSizeBody}"/>
                                 </StackPanel>
+                            </StackPanel>
+
+                            <!-- A check that failed -->
+                            <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0,16,0,0"
+                                        Visibility="{Binding ArePrerequisitesUnknown, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{loc:Loc Prerequisites_CheckFailed}"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                                <ui:Button Command="{Binding CheckPrerequisitesAgainCommand}"
+                                           Style="{StaticResource SecondaryButton}"
+                                           HorizontalAlignment="Left"
+                                           Margin="0,8,0,0"
+                                           Content="{loc:Loc Prerequisites_Check}"
+                                           AutomationProperties.Name="{loc:Loc Prerequisites_Check}"/>
                             </StackPanel>
                         </Grid>
                     </Grid>

@@ -55,10 +55,27 @@
                 </StackPanel>
             </Grid>
 
+            <!-- A status that could not be read -->
+            <Border Grid.Row="1"
+                    Style="{StaticResource SectionCardStyle}"
+                    Visibility="{Binding IsStatusCheckFailed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="{loc:Loc Prerequisites_CheckFailed}"
+                               TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <ui:Button Command="{Binding CheckPrerequisitesCommand}"
+                               Style="{StaticResource SecondaryButton}"
+                               HorizontalAlignment="Left"
+                               Margin="0,8,0,0"
+                               Content="{loc:Loc Prerequisites_Check}"
+                               AutomationProperties.Name="{loc:Loc Prerequisites_Check}"/>
+                </StackPanel>
+            </Border>
+
             <!-- Status Summary Card -->
             <Border Grid.Row="1"
                     Style="{StaticResource SectionCardStyle}"
-                    Visibility="{Binding Status, Converter={StaticResource NullableToVisibilityConverter}}">
+                    Visibility="{Binding HasStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -66,23 +83,23 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="{Binding Status.AllInstalled, Converter={StaticResource BoolToInstalledIconConverter}}"
+                        <ui:SymbolIcon Symbol="{Binding Status.AllPrerequisitesMet, Mode=OneWay, Converter={StaticResource BoolToInstalledIconConverter}}"
                                        FontSize="{StaticResource FontSizeDisplay}"
-                                       Foreground="{Binding Status.AllInstalled, Converter={StaticResource BoolToInstalledColorConverter}}"
+                                       Foreground="{Binding Status.AllPrerequisitesMet, Mode=OneWay, Converter={StaticResource BoolToInstalledColorConverter}}"
                                        VerticalAlignment="Center"
                                        Margin="0,0,16,0"/>
                         <StackPanel>
                             <TextBlock FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold">
-                                <Run Text="{Binding Status.InstalledCount, Mode=OneWay}"/>
+                                <Run Text="{Binding Status.InstalledRequiredCount, Mode=OneWay}"/>
                                 <Run Text="/"/>
-                                <Run Text="{Binding Status.TotalCount, Mode=OneWay}"/>
+                                <Run Text="{Binding Status.RequiredCount, Mode=OneWay}"/>
                                 <Run Text=" "/>
                                 <Run Text="{loc:Loc Prerequisites_ComponentsInstalled}"/>
                             </TextBlock>
                             <TextBlock FontSize="{StaticResource FontSizeCaption}"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Visibility="{Binding Status.AllInstalled, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
-                                <Run Text="{Binding Status.TotalMissingCount, Mode=OneWay}"/>
+                                       Visibility="{Binding Status.AllPrerequisitesMet, Mode=OneWay, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                                <Run Text="{Binding Status.MissingCount, Mode=OneWay}"/>
                                 <Run Text=" "/>
                                 <Run Text="{loc:Loc Prerequisites_Missing}"/>
                             </TextBlock>
@@ -92,6 +109,7 @@
                     <ui:Button Grid.Column="1"
                                Style="{StaticResource PrimaryButton}"
                                Command="{Binding InstallPrerequisitesCommand}"
+                               AutomationProperties.Name="{loc:Loc Prerequisites_InstallAll}"
                                IsEnabled="{Binding IsInstalling, Converter={StaticResource InverseBoolConverter}}"
                                ToolTip="{loc:Loc Prerequisites_ReinstallTooltip}">
                         <StackPanel Orientation="Horizontal">
@@ -110,9 +128,10 @@
             <!-- Package Managers Section -->
             <Border Grid.Row="2"
                     Style="{StaticResource SectionCardStyle}"
-                    Visibility="{Binding Status, Converter={StaticResource NullableToVisibilityConverter}}">
+                    Visibility="{Binding HasStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Grid>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -126,15 +145,6 @@
                         <TextBlock Text="{loc:Loc Prerequisites_CategoryPackageManagers}"
                                    FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold"
                                    VerticalAlignment="Center"/>
-                        <Border Background="{DynamicResource SystemAccentColorPrimaryBrush}"
-                                CornerRadius="{StaticResource RadiusSmall}"
-                                Padding="8,2"
-                                Margin="12,0,0,0"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Loc Prerequisites_Required}"
-                                       FontSize="{StaticResource FontSizeCaption}"
-                                       Foreground="{DynamicResource BadgePrimaryForegroundBrush}"/>
-                        </Border>
                     </StackPanel>
 
                     <!-- Package Managers List -->
@@ -159,7 +169,7 @@
                                     <TextBlock Text="{loc:Loc Prerequisites_PowerShell7}"
                                                FontSize="{StaticResource FontSizeBody}"
                                                FontWeight="Medium"/>
-                                    <TextBlock Text="{Binding Status.PowerShellVersion}"
+                                    <TextBlock Text="{Binding PowerShellVersionText}"
                                                FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 </StackPanel>
                             </Grid>
@@ -182,10 +192,21 @@
                                                VerticalAlignment="Center"
                                                Margin="0,0,12,0"/>
                                 <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{loc:Loc Prerequisites_Winget}"
-                                               FontSize="{StaticResource FontSizeBody}"
-                                               FontWeight="Medium"/>
-                                    <TextBlock Text="{Binding Status.WingetVersion}"
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{loc:Loc Prerequisites_Winget}"
+                                                   FontSize="{StaticResource FontSizeBody}"
+                                                   FontWeight="Medium"/>
+                                        <Border Background="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                                CornerRadius="{StaticResource RadiusSmall}"
+                                                Padding="8,2"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{loc:Loc Prerequisites_Required}"
+                                                       FontSize="{StaticResource FontSizeCaption}"
+                                                       Foreground="{DynamicResource BadgePrimaryForegroundBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding WingetVersionText}"
                                                FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 </StackPanel>
                             </Grid>
@@ -207,18 +228,25 @@
                                 <TextBlock Text="{loc:Loc Prerequisites_Chocolatey}"
                                            FontSize="{StaticResource FontSizeBody}"
                                            FontWeight="Medium"/>
-                                <TextBlock Text="{Binding Status.ChocolateyVersion}"
+                                <TextBlock Text="{Binding ChocolateyVersionText}"
                                            FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
                         </Grid>
                     </UniformGrid>
+
+                    <TextBlock Grid.Row="2"
+                               Text="{loc:Loc Prerequisites_WingetHowTo}"
+                               FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,12,0,0"
+                               AutomationProperties.LiveSetting="Polite"
+                               Visibility="{Binding IsWingetMissing, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                 </Grid>
             </Border>
 
             <!-- Runtime Environments Section -->
             <Border Grid.Row="3"
-                    Style="{StaticResource SectionCardStyle}"
-                    Visibility="{Binding Status, Converter={StaticResource NullableToVisibilityConverter}}">
+                    Style="{StaticResource SectionCardStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -226,127 +254,130 @@
                     </Grid.RowDefinitions>
 
                     <!-- Section Header -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="{StaticResource BlockGap}">
-                        <ui:SymbolIcon Symbol="Code24"
-                                       FontSize="{StaticResource FontSizeTitle}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,8,0"/>
-                        <TextBlock Text="{loc:Loc Prerequisites_CategoryRuntimes}"
-                                   FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold"
-                                   VerticalAlignment="Center"/>
-                        <Border Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                CornerRadius="{StaticResource RadiusSmall}"
-                                Padding="8,2"
-                                Margin="12,0,0,0"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Loc Prerequisites_Optional}"
-                                       FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        </Border>
-                    </StackPanel>
+                    <Grid Grid.Row="0" Margin="{StaticResource BlockGap}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <!-- Runtimes List -->
-                    <UniformGrid Grid.Row="1" Columns="2" Rows="2">
-                        <!-- .NET Core -->
-                        <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                BorderThickness="0,0,1,1"
-                                Padding="0,0,16,16"
-                                Margin="0,0,16,16">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <ui:SymbolIcon Grid.Column="0"
-                                               Symbol="{Binding Status.DotNetInstalled, Converter={StaticResource BoolToInstalledIconConverter}}"
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Code24"
                                                FontSize="{StaticResource FontSizeTitle}"
-                                               Foreground="{Binding Status.DotNetInstalled, Converter={StaticResource BoolToInstalledColorConverter}}"
                                                VerticalAlignment="Center"
-                                               Margin="0,0,12,0"/>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{loc:Loc Prerequisites_DotNet}"
-                                               FontSize="{StaticResource FontSizeBody}"
-                                               FontWeight="Medium"/>
-                                    <TextBlock Text="{Binding Status.DotNetVersion}"
-                                               FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <!-- .NET Framework -->
-                        <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                BorderThickness="0,0,0,1"
-                                Padding="0,0,0,16"
-                                Margin="{StaticResource BlockGap}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <ui:SymbolIcon Grid.Column="0"
-                                               Symbol="{Binding Status.DotNetFrameworkInstalled, Converter={StaticResource BoolToInstalledIconConverter}}"
-                                               FontSize="{StaticResource FontSizeTitle}"
-                                               Foreground="{Binding Status.DotNetFrameworkInstalled, Converter={StaticResource BoolToInstalledColorConverter}}"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,12,0"/>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{loc:Loc Prerequisites_DotNetFramework}"
-                                               FontSize="{StaticResource FontSizeBody}"
-                                               FontWeight="Medium"/>
-                                    <TextBlock Text="{Binding Status.DotNetFrameworkVersion}"
-                                               FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <!-- Visual C++ Redistributable -->
-                        <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                BorderThickness="0,0,1,0"
-                                Padding="0,0,16,0"
-                                Margin="0,0,16,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <ui:SymbolIcon Grid.Column="0"
-                                               Symbol="{Binding Status.VCRedistInstalled, Converter={StaticResource BoolToInstalledIconConverter}}"
-                                               FontSize="{StaticResource FontSizeTitle}"
-                                               Foreground="{Binding Status.VCRedistInstalled, Converter={StaticResource BoolToInstalledColorConverter}}"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,12,0"/>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{loc:Loc Prerequisites_VCRedist}"
-                                               FontSize="{StaticResource FontSizeBody}"
-                                               FontWeight="Medium"/>
-                                    <TextBlock Text="{Binding Status.VCRedistVersion}"
-                                               FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <!-- Java Runtime -->
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <ui:SymbolIcon Grid.Column="0"
-                                           Symbol="{Binding Status.JavaInstalled, Converter={StaticResource BoolToInstalledIconConverter}}"
-                                           FontSize="{StaticResource FontSizeTitle}"
-                                           Foreground="{Binding Status.JavaInstalled, Converter={StaticResource BoolToInstalledColorConverter}}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,12,0"/>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{loc:Loc Prerequisites_Java}"
-                                           FontSize="{StaticResource FontSizeBody}"
-                                           FontWeight="Medium"/>
-                                <TextBlock Text="{Binding Status.JavaVersion}"
-                                           FontSize="{StaticResource FontSizeCaption}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           TextTrimming="CharacterEllipsis"/>
+                                               Margin="0,0,8,0"/>
+                                <TextBlock Text="{loc:Loc Prerequisites_CategoryRuntimes}"
+                                           FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+                                <ui:ProgressRing IsIndeterminate="True"
+                                                 Width="16" Height="16"
+                                                 Margin="12,0,0,0"
+                                                 Visibility="{Binding IsDetectingRuntimes, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             </StackPanel>
-                        </Grid>
-                    </UniformGrid>
+                            <TextBlock Text="{loc:Loc Prerequisites_Runtime_Description}"
+                                       FontSize="{StaticResource FontSizeCaption}"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <ui:Button Grid.Column="1"
+                                   Style="{StaticResource PrimaryButton}"
+                                   Command="{Binding InstallSelectedRuntimesCommand}"
+                                   Margin="12,0,0,0"
+                                   AutomationProperties.AutomationId="PrerequisitesInstallRuntimes"
+                                   AutomationProperties.Name="{loc:Loc Prerequisites_Runtime_InstallSelected}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="{StaticResource FontSizeLarge}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="{loc:Loc Prerequisites_Runtime_InstallSelected}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ui:Button>
+                    </Grid>
+
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="{loc:Loc Prerequisites_Runtime_ListUnavailable}"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding AreRuntimesUnavailable, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                        <!-- One line per runtime -->
+                        <ItemsControl ItemsSource="{Binding Runtimes}"
+                                      Grid.IsSharedSizeScope="True"
+                                      IsTabStop="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type viewModels:RuntimeItemViewModel}">
+                                    <Grid Margin="0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="RuntimeStatus"/>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="RuntimeSupport"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Grid Grid.Column="0" Width="32">
+                                            <CheckBox IsChecked="{Binding IsSelected}"
+                                                      IsEnabled="{Binding CanSelect, Mode=OneWay}"
+                                                      MinWidth="0"
+                                                      AutomationProperties.Name="{Binding AccessibleName, Mode=OneWay}">
+                                                <CheckBox.Style>
+                                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding State}" Value="Installed">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </CheckBox.Style>
+                                            </CheckBox>
+                                            <ui:SymbolIcon Symbol="CheckmarkCircle24"
+                                                           FontSize="{StaticResource FontSizeTitle}"
+                                                           Foreground="{DynamicResource SystemFillColorSuccessBrush}"
+                                                           HorizontalAlignment="Left"
+                                                           VerticalAlignment="Center">
+                                                <ui:SymbolIcon.Style>
+                                                    <Style TargetType="ui:SymbolIcon">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding State}" Value="Installed">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ui:SymbolIcon.Style>
+                                            </ui:SymbolIcon>
+                                        </Grid>
+
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding Name, Mode=OneWay}"
+                                                   FontSize="{StaticResource FontSizeBody}"
+                                                   FontWeight="Medium"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding StatusText, Mode=OneWay}"
+                                                   FontSize="{StaticResource FontSizeCaption}"
+                                                   Margin="16,0,0,0"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{Binding SupportText, Mode=OneWay}"
+                                                   FontSize="{StaticResource FontSizeCaption}"
+                                                   Margin="16,0,0,0"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSupported}" Value="False">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </Grid>
             </Border>
 

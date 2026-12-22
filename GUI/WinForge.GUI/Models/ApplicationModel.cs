@@ -72,6 +72,13 @@ public partial class ApplicationModel : ObservableValidator
     /// <summary>Whether this application is a required system prerequisite.</summary>
     public bool IsRequiredPrerequisite => IsRequired && IsPrerequisite;
 
+    /// <summary>Whether the prerequisites page offers this runtime.</summary>
+    [ObservableProperty]
+    private bool _isRuntimeBase;
+
+    /// <summary>Last day of vendor support, or null when the catalogue names none.</summary>
+    public DateOnly? EndOfSupport { get; set; }
+
     /// <summary>Current installation status.</summary>
     [ObservableProperty]
     private ApplicationStatus _status = ApplicationStatus.Pending;

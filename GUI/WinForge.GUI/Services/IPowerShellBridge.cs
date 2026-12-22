@@ -36,6 +36,7 @@ public interface IPowerShellBridge :
     IVersionService,
     IProfileManagementService,
     IApplicationManagementService,
+    ILiveStatusReader,
     ISystemInfoService
 {
     /// <summary>
@@ -72,4 +73,10 @@ public interface IPowerShellBridge :
 /// <summary>
 /// Batch detection result for a single application.
 /// </summary>
-public record BatchAppStatus(ApplicationStatus Status, string? Version);
+public record BatchAppStatus(ApplicationStatus Status, string? Version)
+{
+    /// <summary>
+    /// Whether the detection could not tell. The status is then no proof of absence.
+    /// </summary>
+    public bool IsInconclusive { get; init; }
+}

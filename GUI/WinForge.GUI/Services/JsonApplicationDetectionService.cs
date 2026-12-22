@@ -261,7 +261,7 @@ public class JsonApplicationDetectionService
 
             if (result.Outcome != DetectionOutcome.Found)
             {
-                return (result.Outcome == DetectionOutcome.NotFound, null);
+                return (result.Outcome == DetectionOutcome.NotFound && !result.IsRefused, null);
             }
 
             return (true, new InstalledPackageInfo

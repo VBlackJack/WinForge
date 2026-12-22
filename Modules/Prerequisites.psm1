@@ -7,7 +7,7 @@
     - PowerShell 7
     - Chocolatey
     - Winget
-    - .NET runtimes (.NET 6, 8, Framework 4.8.1)
+    - .NET Desktop runtimes named by the application catalogue
     - Visual C++ redistributables (2015-2022)
     - Java runtime
     - Environment variable refresh
@@ -133,6 +133,12 @@ $script:DownloadSourcesPath = Join-Path $script:RepositoryRoot 'Config\download-
 
 # Default location of PowerShell 7 below Program Files
 $script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
+
+# Catalogue entries that describe the runtime base of a fresh PC
+$script:ApplicationDatabasePath = Join-Path $script:RepositoryRoot 'Apps\Database\applications.json'
+$script:RuntimeBaseTag = 'runtime-base'
+$script:DotNetTag = 'dotnet'
+$script:SupportDateFormat = 'yyyy-MM-dd'
 
 # === DOWNLOAD SOURCES CONFIGURATION ===
 $script:DownloadSources = $null
@@ -840,62 +846,80 @@ function Install-PowerShell7 {
 
 # === .NET RUNTIME INSTALLATION ===
 
+function Get-DefaultDotNetRuntime {
+    <#
+    .SYNOPSIS
+        Returns the .NET runtimes of the catalogue that are installed without being asked for.
+    .DESCRIPTION
+        An entry qualifies when it belongs to the runtime base, is a .NET runtime, is
+        required by default and its vendor still supports it on the given day.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [datetime]$Today
+    )
+
+    try {
+        $catalogue = Get-Content -LiteralPath $script:ApplicationDatabasePath -Raw -Encoding UTF8 -ErrorAction Stop |
+            ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw (Get-LogString -Key 'prerequisites.config.load_failed' -Parameters @{ Error = $_.Exception.Message })
+    }
+
+    foreach ($application in $catalogue.Applications.PSObject.Properties) {
+        $entry = $application.Value
+        $names = @($entry.PSObject.Properties.Name)
+        if ($names -notcontains 'Tags' -or
+            @($entry.Tags) -notcontains $script:RuntimeBaseTag -or
+            @($entry.Tags) -notcontains $script:DotNetTag -or
+            $names -notcontains 'DefaultRequired' -or
+            -not $entry.DefaultRequired) {
+            continue
+        }
+
+        if ($names -contains 'EndOfSupport' -and $entry.EndOfSupport) {
+            $lastDay = [datetime]::ParseExact($entry.EndOfSupport, $script:SupportDateFormat,
+                [System.Globalization.CultureInfo]::InvariantCulture)
+            if ($Today.Date -gt $lastDay) {
+                continue
+            }
+        }
+
+        @{
+            Name         = $entry.Name
+            WingetId     = $entry.Sources.Winget
+            ChocolateyId = $entry.Sources.Chocolatey
+        }
+    }
+}
+
 function Install-DotNetRuntime {
     <#
     .SYNOPSIS
-        Installs .NET runtimes (Framework 4.8.1, .NET 6, .NET 8).
+        Installs the supported .NET runtimes that the catalogue requires by default.
     .DESCRIPTION
-        Installs the required .NET runtimes for the framework and its dependencies using Winget
-        or Chocolatey as available. Targets .NET Framework 4.8.1, .NET 6 Desktop Runtime, and
-        .NET 8 Desktop Runtime.
+        Reads the runtime base of the application catalogue and installs, with Winget or
+        Chocolatey, each .NET runtime that is required by default and still supported.
+        Older runtimes are installed only when a profile names them.
+    .PARAMETER Force
+        Installs again a runtime that is already there.
+    .PARAMETER Today
+        Day against which the end of support is judged.
     #>
     [CmdletBinding()]
-    param([switch]$Force)
+    param(
+        [switch]$Force,
 
-    $runtimes = @(
-        @{
-            Name = '.NET Framework 4.8.1'
-            WingetId = 'Microsoft.DotNet.Framework.DeveloperPack_4'
-            ChocolateyId = 'dotnetfx'
-            Type = 'Framework'
-        },
-        @{
-            Name = '.NET 6 Runtime'
-            WingetId = 'Microsoft.DotNet.Runtime.6'
-            ChocolateyId = 'dotnet-6.0-runtime'
-            Type = 'Core'
-        },
-        @{
-            Name = '.NET 6 Desktop Runtime'
-            WingetId = 'Microsoft.DotNet.DesktopRuntime.6'
-            ChocolateyId = 'dotnet-6.0-desktopruntime'
-            Type = 'Core'
-        },
-        @{
-            Name = '.NET 8 Runtime'
-            WingetId = 'Microsoft.DotNet.Runtime.8'
-            ChocolateyId = 'dotnet-8.0-runtime'
-            Type = 'Core'
-        },
-        @{
-            Name = '.NET 8 Desktop Runtime'
-            WingetId = 'Microsoft.DotNet.DesktopRuntime.8'
-            ChocolateyId = 'dotnet-8.0-desktopruntime'
-            Type = 'Core'
-        },
-        @{
-            Name = '.NET 9 Runtime'
-            WingetId = 'Microsoft.DotNet.Runtime.9'
-            ChocolateyId = 'dotnet-9.0-runtime'
-            Type = 'Core'
-        },
-        @{
-            Name = '.NET 9 Desktop Runtime'
-            WingetId = 'Microsoft.DotNet.DesktopRuntime.9'
-            ChocolateyId = 'dotnet-9.0-desktopruntime'
-            Type = 'Core'
-        }
+        [datetime]$Today = (Get-Date)
     )
+
+    $runtimes = @(Get-DefaultDotNetRuntime -Today $Today)
+    if ($runtimes.Count -eq 0) {
+        Write-Status -Message (Get-LogString -Key 'prerequisites.dotnet.none_supported') -Level 'Warning'
+        return $false
+    }
 
     $allSucceeded = $true
 
@@ -912,7 +936,7 @@ function Install-DotNetRuntime {
         }
 
         # Try Chocolatey as fallback
-        $choco = if (-not $installed) { (Get-RunnableChocolatey).Program }
+        $choco = if ((-not $installed) -and $runtime.ChocolateyId) { (Get-RunnableChocolatey).Program }
         if ($choco) {
             $arguments = @('install', $runtime.ChocolateyId, '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
@@ -1239,16 +1263,24 @@ function Test-Prerequisites {
 function Start-PrerequisitesInstallation {
     <#
     .SYNOPSIS
-        Installs all system prerequisites with automatic environment refresh.
+        Installs the tools and runtimes of a fresh PC with automatic environment refresh.
     .DESCRIPTION
-        Orchestrates the full prerequisite installation workflow: installs Chocolatey, PowerShell 7,
-        .NET runtimes, VC++ redistributables, and Java in sequence, refreshing the environment
+        Orchestrates the installation workflow: installs Chocolatey, PowerShell 7, the default
+        .NET runtimes, the VC++ redistributables and Java in sequence, refreshing the environment
         after each stage. A failing step is logged and does not stop the following ones.
         Returns an ordered dictionary with the final status of each prerequisite and a
         FailedSteps list. Throws only when no step could run at all.
+    .PARAMETER Force
+        Installs again what is already there.
+    .PARAMETER ToolsOnly
+        Installs Chocolatey and PowerShell 7 only. The runtimes are then chosen one by one.
     #>
     [CmdletBinding()]
-    param([switch]$Force)
+    param(
+        [switch]$Force,
+
+        [switch]$ToolsOnly
+    )
 
     Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.starting') -Level 'Info'
 
@@ -1268,6 +1300,13 @@ function Start-PrerequisitesInstallation {
             @{ Name = 'VCRedist'; Action = { Install-VCRedist -Force:$Force } },
             @{ Name = 'Java'; Action = { Install-JavaRuntime -Force:$Force } }
         )
+
+        $reportedKeys = $null
+        if ($ToolsOnly) {
+            $toolSteps = @('Chocolatey', 'PowerShell7')
+            $steps = @($steps | Where-Object { $toolSteps -contains $_.Name })
+            $reportedKeys = $toolSteps + 'Winget'
+        }
 
         $failedSteps = @()
         $errorMessages = @()
@@ -1300,6 +1339,7 @@ function Start-PrerequisitesInstallation {
         Write-Status -Message (Get-LogString -Key 'prerequisites.workflow.summary_title') -Level 'Info'
 
         foreach ($key in $results.Keys) {
+            if ($reportedKeys -and $reportedKeys -notcontains $key) { continue }
             $refused = [bool]$results[$key]['Refused']
             $status = if ($refused) { '[REFUSED]' } elseif ($results[$key].Installed) { '[OK]' } else { '[MISSING]' }
             $statusLevel = if ($results[$key].Installed -and -not $refused) { 'Success' } else { 'Warning' }

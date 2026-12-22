@@ -311,7 +311,7 @@ public sealed class DetectionProbe : IDetectionProbe
 
     /// <summary>
     /// Probes each candidate in order and returns the first match. Without a match, a probe
-    /// failure outranks an absence, which outranks a rejected candidate.
+    /// failure or a refusal outranks an absence, which outranks a rejected candidate.
     /// </summary>
     private static DetectionProbeResult ProbeCandidates(
         IReadOnlyList<string> candidates,
@@ -330,6 +330,7 @@ public sealed class DetectionProbe : IDetectionProbe
         }
 
         return misses.FirstOrDefault(miss => miss.Outcome == DetectionOutcome.Error)
+            ?? misses.FirstOrDefault(miss => miss.IsRefused)
             ?? misses.FirstOrDefault(miss => miss.Outcome == DetectionOutcome.NotFound)
             ?? misses[0];
     }
@@ -358,7 +359,7 @@ public sealed class DetectionProbe : IDetectionProbe
             {
                 _logger.LogWarning(
                     $"Registry detection blocked: '{path}' is not allowed by the registry policy.");
-                return DetectionProbeResult.NotFound("Registry path is not allowed for detection.");
+                return DetectionProbeResult.Refused("Registry path is not allowed for detection.");
             }
 
             (RegistryKey? hive, string? subKey) = ParseRegistryPath(path);
@@ -491,7 +492,7 @@ public sealed class DetectionProbe : IDetectionProbe
         try
         {
             string[] parts = config.Command.Split(' ', 2);
-            string executable = ResolveExecutablePath(parts[0]);
+            string executable = ResolveExecutablePath(parts[0], Environment.GetEnvironmentVariable);
 
             // Security: only allowlisted executables may be launched for Command detection.
             // Mirrors the PowerShell modules' allowlist gate and closes the arbitrary command
@@ -501,7 +502,7 @@ public sealed class DetectionProbe : IDetectionProbe
             {
                 _logger.LogWarning(
                     $"Command detection blocked: '{executable}' is not in the detection allowlist.");
-                return DetectionProbeResult.NotFound("Executable is not allowed for command detection.");
+                return DetectionProbeResult.Refused("Executable is not allowed for command detection.");
             }
 
             string arguments = parts.Length > 1 ? parts[1] : string.Empty;
@@ -515,7 +516,7 @@ public sealed class DetectionProbe : IDetectionProbe
             {
                 _logger.LogWarning(
                     $"Command detection blocked: arguments for '{executable}' are not on the detection argument allowlist.");
-                return DetectionProbeResult.NotFound("Command arguments are not allowed for command detection.");
+                return DetectionProbeResult.Refused("Command arguments are not allowed for command detection.");
             }
 
             ProcessStartInfo processStartInfo = CreateStartInfo(executable, arguments);
@@ -978,13 +979,13 @@ public sealed class DetectionProbe : IDetectionProbe
     /// Resolves common executable names to their full paths.
     /// This helps when the executable isn't in the GUI process's PATH.
     /// </summary>
-    private static string ResolveExecutablePath(string executable)
+    internal static string ResolveExecutablePath(string executable, Func<string, string?> readVariable)
     {
         if (Path.IsPathRooted(executable) && File.Exists(executable))
             return executable;
 
         string executableLower = executable.ToLowerInvariant();
-        string? pathResolvedExecutable = ResolveExecutableFromPath(executable);
+        string? pathResolvedExecutable = ResolveExecutableFromPath(executable, readVariable);
         if (!string.IsNullOrEmpty(pathResolvedExecutable))
         {
             return pathResolvedExecutable;
@@ -999,12 +1000,22 @@ public sealed class DetectionProbe : IDetectionProbe
             },
             ["java"] = new[]
             {
-                Environment.GetEnvironmentVariable("JAVA_HOME") is string javaHome && !string.IsNullOrEmpty(javaHome)
+                readVariable("JAVA_HOME") is string javaHome && !string.IsNullOrEmpty(javaHome)
                     ? Path.Combine(javaHome, "bin", "java.exe")
                     : "",
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Java", "jdk-21", "bin", "java.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Eclipse Adoptium", "jdk-21", "bin", "java.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "jdk-21", "bin", "java.exe")
+            },
+            // javac proves the development kit; it is looked for in the same places as java.
+            ["javac"] = new[]
+            {
+                readVariable("JAVA_HOME") is string jdkHome && !string.IsNullOrEmpty(jdkHome)
+                    ? Path.Join(jdkHome, "bin", "javac.exe")
+                    : "",
+                Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Java", "jdk-21", "bin", "javac.exe"),
+                Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Eclipse Adoptium", "jdk-21", "bin", "javac.exe"),
+                Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "jdk-21", "bin", "javac.exe")
             },
             ["node"] = new[]
             {
@@ -1065,9 +1076,9 @@ public sealed class DetectionProbe : IDetectionProbe
         return executable;
     }
 
-    private static string? ResolveExecutableFromPath(string executable)
+    private static string? ResolveExecutableFromPath(string executable, Func<string, string?> readVariable)
     {
-        string? path = Environment.GetEnvironmentVariable("PATH");
+        string? path = readVariable("PATH");
         if (string.IsNullOrWhiteSpace(path))
         {
             return null;

@@ -1133,45 +1133,25 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Chocolatey</value>
     <comment>Chocolatey label</comment>
   </data>
-  <data name="Prerequisites_DotNet" xml:space="preserve">
-    <value>.NET Runtime</value>
-    <comment>.NET Core runtime label</comment>
-  </data>
-  <data name="Prerequisites_DotNetFramework" xml:space="preserve">
-    <value>.NET Framework</value>
-    <comment>.NET Framework label</comment>
-  </data>
-  <data name="Prerequisites_VCRedist" xml:space="preserve">
-    <value>Visual C++ Redistributable</value>
-    <comment>VC++ redistributable label</comment>
-  </data>
-  <data name="Prerequisites_Java" xml:space="preserve">
-    <value>Java Runtime</value>
-    <comment>Java runtime label</comment>
-  </data>
   <data name="Prerequisites_PageTitle" xml:space="preserve">
     <value>System Prerequisites</value>
     <comment>Prerequisites page title</comment>
   </data>
   <data name="Prerequisites_PageDescription" xml:space="preserve">
-    <value>WinForge requires the following components to be installed for full functionality.</value>
+    <value>The tools WinForge uses, and the runtimes your applications need.</value>
     <comment>Prerequisites page description</comment>
   </data>
   <data name="Prerequisites_CategoryPackageManagers" xml:space="preserve">
-    <value>Package Managers</value>
+    <value>Tools</value>
     <comment>Package managers category</comment>
   </data>
   <data name="Prerequisites_CategoryRuntimes" xml:space="preserve">
-    <value>Runtime Environments</value>
+    <value>Runtimes</value>
     <comment>Runtime environments category</comment>
   </data>
   <data name="Prerequisites_Required" xml:space="preserve">
     <value>Required</value>
     <comment>Required prerequisite tag</comment>
-  </data>
-  <data name="Prerequisites_Optional" xml:space="preserve">
-    <value>Optional</value>
-    <comment>Optional prerequisite tag</comment>
   </data>
   <data name="Prerequisites_StatusSummary" xml:space="preserve">
     <value>{0} of {1} components installed</value>
@@ -1182,20 +1162,65 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <comment>Clear log button</comment>
   </data>
   <data name="Prerequisites_InstallAll" xml:space="preserve">
-    <value>Install / Reinstall</value>
+    <value>Install tools</value>
     <comment>Install or reinstall all prerequisites button</comment>
   </data>
   <data name="Prerequisites_ReinstallTooltip" xml:space="preserve">
-    <value>Install missing prerequisites or reinstall existing ones</value>
+    <value>Install Chocolatey and PowerShell 7</value>
     <comment>Tooltip for install/reinstall button</comment>
   </data>
   <data name="Prerequisites_ComponentsInstalled" xml:space="preserve">
-    <value>components installed</value>
+    <value>tools installed</value>
     <comment>Status summary suffix for installed components</comment>
   </data>
   <data name="Prerequisites_Missing" xml:space="preserve">
     <value>missing</value>
     <comment>Status suffix for missing components</comment>
+  </data>
+  <data name="Prerequisites_WingetHowTo" xml:space="preserve">
+    <value>WinGet is missing. It comes with "App Installer" from the Microsoft Store.</value>
+  </data>
+  <data name="Prerequisites_NoPackageManager" xml:space="preserve">
+    <value>Neither WinGet nor Chocolatey is available. WinGet comes with "App Installer" from the Microsoft Store.</value>
+  </data>
+  <data name="Prerequisites_CheckFailed" xml:space="preserve">
+    <value>The status of the tools could not be checked.</value>
+  </data>
+  <data name="Prerequisites_Runtime_Description" xml:space="preserve">
+    <value>Ticked: needed by default and not found on this PC.</value>
+  </data>
+  <data name="Prerequisites_Runtime_InstallSelected" xml:space="preserve">
+    <value>Install selected runtimes</value>
+  </data>
+  <data name="Prerequisites_Runtime_Checking" xml:space="preserve">
+    <value>Checking...</value>
+  </data>
+  <data name="Prerequisites_Runtime_InstalledVersion" xml:space="preserve">
+    <value>Installed, version {0}</value>
+  </data>
+  <data name="Prerequisites_Runtime_NotInstalled" xml:space="preserve">
+    <value>Not installed</value>
+  </data>
+  <data name="Prerequisites_Runtime_Unknown" xml:space="preserve">
+    <value>Could not be checked</value>
+  </data>
+  <data name="Prerequisites_Runtime_Failed" xml:space="preserve">
+    <value>Installation failed</value>
+  </data>
+  <data name="Prerequisites_Runtime_SupportedUntil" xml:space="preserve">
+    <value>supported until {0:MMMM d, yyyy}</value>
+  </data>
+  <data name="Prerequisites_Runtime_UnsupportedSince" xml:space="preserve">
+    <value>support ended on {0:MMMM d, yyyy}</value>
+  </data>
+  <data name="Prerequisites_Runtime_ListUnavailable" xml:space="preserve">
+    <value>The list of runtimes could not be read from the catalog.</value>
+  </data>
+  <data name="Prerequisites_Runtime_Failures" xml:space="preserve">
+    <value>Not installed: {0}. The log gives the reason.</value>
+  </data>
+  <data name="Prerequisites_Runtime_RestartWindows" xml:space="preserve">
+    <value>Restart Windows to finish installing: {0}.</value>
   </data>
   <data name="Prerequisites_LogTitle" xml:space="preserve">
     <value>Installation Log</value>
@@ -1464,7 +1489,7 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <comment>Onboarding step 1 title</comment>
   </data>
   <data name="Onboarding_Step1_Desc" xml:space="preserve">
-    <value>Start by ensuring all required components are installed (Winget, Chocolatey, etc.)</value>
+    <value>Start by checking that WinGet is there. Chocolatey and PowerShell 7 are optional.</value>
     <comment>Onboarding step 1 description</comment>
   </data>
   <data name="Onboarding_Step2_Title" xml:space="preserve">
@@ -1834,7 +1859,7 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <comment>Recovery suggestion for corrupted installations</comment>
   </data>
   <data name="Recovery_CheckPrerequisites" xml:space="preserve">
-    <value>Make sure all prerequisites are installed (Winget, Chocolatey, PowerShell 7)</value>
+    <value>Make sure WinGet is installed (it comes with "App Installer" from the Microsoft Store)</value>
     <comment>Recovery suggestion for missing prerequisites</comment>
   </data>
   <data name="Recovery_RetryInstall" xml:space="preserve">
@@ -2366,7 +2391,7 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <comment>Tooltip for scan updates button</comment>
   </data>
   <data name="Dashboard_Nav_PrereqsHint" xml:space="preserve">
-    <value>Verify and install required components (Winget, Chocolatey)</value>
+    <value>Check WinGet and the runtimes, and install the tools</value>
     <comment>Tooltip for prerequisites navigation button</comment>
   </data>
   <data name="Dashboard_Nav_AppsHint" xml:space="preserve">
@@ -2447,7 +2472,7 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <comment>Hero subtitle when ready state</comment>
   </data>
   <data name="Dashboard_Hero_Subtitle_Prereqs" xml:space="preserve">
-    <value>Install missing components to continue</value>
+    <value>WinGet is missing: install "App Installer" from the Microsoft Store to continue</value>
     <comment>Hero subtitle when prerequisites missing</comment>
   </data>
   <data name="Dashboard_Hero_Subtitle_Updates" xml:space="preserve">
