@@ -55,7 +55,7 @@ Pour réutiliser votre sélection, enregistrez-la comme nouveau profil. Pour mod
 
 ## Ce qu'il faut savoir
 
-- Le catalogue contient **201 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
+- Le catalogue contient **203 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
 - Installation et validation du fonctionnement sont distinctes. Le fonctionnement des applications de virtualisation est hors du périmètre des essais dans notre VM jetable. Il doit être vérifié sur du matériel physique adapté ou une configuration de virtualisation imbriquée prise en charge.
 - Un déploiement installe seulement des applications. Les réglages Windows et le menu Démarrer ne sont modifiés qu'avec `-ApplySystemConfig`.
 - Le retour arrière peut supprimer les nouveaux paquets pris en charge. Il ne restaure ni une ancienne version d'application ni la configuration Windows.

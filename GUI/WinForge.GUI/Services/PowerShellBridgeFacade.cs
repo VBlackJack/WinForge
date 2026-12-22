@@ -108,6 +108,12 @@ public class PowerShellBridgeFacade : IPowerShellBridge, IDisposable
         => _appService.GetBatchApplicationStatusAsync(apps);
 
     /// <inheritdoc/>
+    public Task<Dictionary<string, BatchAppStatus>?> GetLiveStatusAsync(IReadOnlyList<ApplicationModel> apps)
+        => _appService is ILiveStatusReader reader
+            ? reader.GetLiveStatusAsync(apps)
+            : _appService.GetBatchApplicationStatusAsync(apps);
+
+    /// <inheritdoc/>
     public Task<InstallResult> InstallApplicationAsync(ApplicationModel app, bool isDryRun, bool forceUpdate = false, Action<string>? progressCallback = null)
         => _appService.InstallApplicationAsync(app, isDryRun, forceUpdate, progressCallback);
 

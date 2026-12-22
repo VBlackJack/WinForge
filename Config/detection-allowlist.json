@@ -13,7 +13,8 @@
     "-V",
     "version",
     "--list-runtimes",
-    "--list-sdks"
+    "--list-sdks",
+    "-J-version"
   ],
   "allowedExecutables": [
     "java", "java.exe",

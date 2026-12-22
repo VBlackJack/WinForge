@@ -106,6 +106,11 @@ public sealed class DetectionProbeResult
     public string? Detail { get; init; }
 
     /// <summary>
+    /// Whether the rule was refused and nothing was looked at: the absence is not established.
+    /// </summary>
+    public bool IsRefused { get; init; }
+
+    /// <summary>
     /// Creates a successful probe result.
     /// </summary>
     public static DetectionProbeResult Found(DetectionSource source, string? version = null, string? detail = null)
@@ -127,6 +132,19 @@ public sealed class DetectionProbeResult
         return new DetectionProbeResult
         {
             Outcome = DetectionOutcome.NotFound,
+            Detail = detail
+        };
+    }
+
+    /// <summary>
+    /// Creates the result of a rule that the security policy does not let run.
+    /// </summary>
+    public static DetectionProbeResult Refused(string detail)
+    {
+        return new DetectionProbeResult
+        {
+            Outcome = DetectionOutcome.NotFound,
+            IsRefused = true,
             Detail = detail
         };
     }

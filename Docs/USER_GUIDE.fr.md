@@ -11,6 +11,16 @@ Version actuelle du framework : `2026090801`.
 3. Choisir un profil ou ajuster manuellement la sélection d'applications.
 4. Démarrer le déploiement et suivre sa progression.
 
+## Runtimes et outils
+
+WinForge démarre sur un PC neuf sans qu'aucun runtime soit déjà installé. Sur la page **Prérequis** :
+
+- **Runtimes** : une ligne par runtime, avec son état et, pour .NET, la fin de prise en charge. Les runtimes nécessaires par défaut, encore pris en charge et introuvables sont cochés : .NET Desktop Runtime 10 et les redistribuables Visual C++. Cocher ou décocher, puis **Installer les runtimes cochés**.
+- Une ligne **Vérification impossible** signifie que la détection a échoué ou a été refusée, pas que le runtime est absent. **Vérifier l'état** interroge à nouveau le PC : un runtime installé ou retiré hors de WinForge est pris en compte.
+- **Outils** : **Installer les outils** installe Chocolatey et PowerShell 7. Seul WinGet est requis. Il est fourni avec "App Installer" du Microsoft Store ; WinForge ne l'installe pas.
+
+Le déploiement en ligne de commande installe sans question les runtimes par défaut et Java. Il n'installe plus .NET 6, 8 ni 9 : ajouter `DotNetDesktopRuntime8` à un profil pour obtenir .NET 8.
+
 ## Profils
 
 - `Base` : applications et utilitaires essentiels.
@@ -94,7 +104,7 @@ Le fichier du profil est mis à jour avec les applications cochées. Si le profi
 
 ## Parcours habituel
 
-1. Valider les prérequis.
+1. Installer les runtimes nécessaires depuis la page Prérequis.
 2. Vérifier les applications sélectionnées.
 3. Lancer le déploiement.
 4. Consulter les journaux si une étape échoue.

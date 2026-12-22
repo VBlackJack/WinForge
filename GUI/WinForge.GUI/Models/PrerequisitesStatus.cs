@@ -68,6 +68,11 @@ public class PrerequisiteItem
 public class PrerequisitesStatus
 {
     /// <summary>
+    /// Whether the status could not be read: nothing else here is then known.
+    /// </summary>
+    public bool CheckFailed { get; set; }
+
+    /// <summary>
     /// Whether PowerShell 7+ is installed.
     /// </summary>
     public bool PowerShell7Installed { get; set; }
@@ -178,6 +183,11 @@ public class PrerequisitesStatus
     /// Total number of required prerequisites.
     /// </summary>
     public int RequiredCount => RequiredPrerequisiteStatuses.Length;
+
+    /// <summary>
+    /// Number of required prerequisites that are there.
+    /// </summary>
+    public int InstalledRequiredCount => RequiredCount - MissingCount;
 
     /// <summary>
     /// Array of all prerequisite installation statuses for dynamic counting.

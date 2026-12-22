@@ -219,10 +219,10 @@ $result | ConvertTo-Json -Compress
         }
         catch
         {
-            // Return default status on error
+            // Reported below: an unread status is not a list of absent tools
         }
 
-        return new PrerequisitesStatus();
+        return new PrerequisitesStatus { CheckFailed = true };
     }
 
     /// <inheritdoc/>
@@ -259,8 +259,8 @@ try {{
     Initialize-Localization -Locale '{powerShellLocale}'
     Import-Module '{prerequisitesModule}' -Force -ErrorAction Stop
 
-    # Run prerequisites installation
-    $result = Start-PrerequisitesInstallation
+    # Install the tools; the runtimes are chosen one by one on the page
+    $result = Start-PrerequisitesInstallation -ToolsOnly
 
     # A failing step does not throw: the summary lists it
     $summary = @($result) | Where-Object {{ $_ -is [System.Collections.IDictionary] }} | Select-Object -Last 1

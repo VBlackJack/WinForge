@@ -336,7 +336,8 @@
     "dotnet": {
       "installing": "Installing {Name}...",
       "installed_success": "{Name} installed successfully",
-      "install_failed": "Installation failed for {Name}"
+      "install_failed": "Installation failed for {Name}",
+      "none_supported": "No supported .NET runtime is selected by default"
     },
     "vcredist": {
       "installing": "Installing {Name}...",
@@ -1837,7 +1838,7 @@
       "CheckPermissions": "Check that you have permission to access the required files or folders",
       "CheckPath": "Verify the file or folder path exists",
       "ReinstallApp": "Try reinstalling the application",
-      "CheckPrerequisites": "Make sure all prerequisites are installed (Winget, Chocolatey, PowerShell 7)",
+      "CheckPrerequisites": "Make sure WinGet is installed (it comes with \"App Installer\" from the Microsoft Store)",
       "RetryInstall": "Try installing the application again",
       "ManualInstall": "Consider installing the application manually from its official website",
       "CheckPowerShell": "Check your PowerShell execution policy (Set-ExecutionPolicy RemoteSigned)",

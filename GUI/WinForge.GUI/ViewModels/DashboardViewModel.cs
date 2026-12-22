@@ -371,9 +371,9 @@ public partial class DashboardViewModel : ViewModelBase
             await LoadPrerequisitesStatusAsync();
 
             // Determine state based on prerequisites
-            int missingCount = 0;
-            if (!WingetInstalled) missingCount++;
-            if (!PowerShellInstalled) missingCount++;
+            // Only WinGet is needed to go on: PowerShell 7 is an optional tool.
+            // A failed check proves no absence and blocks nothing.
+            int missingCount = WingetInstalled || ArePrerequisitesUnknown ? 0 : 1;
 
             MissingPrerequisitesCount = missingCount;
 
@@ -458,8 +458,9 @@ public partial class DashboardViewModel : ViewModelBase
         try
         {
             PrerequisitesStatus prereqStatus = await _powerShellBridge.CheckPrerequisitesAsync();
-            if (prereqStatus != null)
+            if (prereqStatus is { CheckFailed: false })
             {
+                ArePrerequisitesUnknown = false;
                 PowerShellInstalled = prereqStatus.PowerShell7Installed;
                 PowerShellVersion = prereqStatus.PowerShell7Installed
                     ? (!string.IsNullOrEmpty(prereqStatus.PowerShellVersion) ? prereqStatus.PowerShellVersion : "7+")
@@ -486,8 +487,17 @@ public partial class DashboardViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Whether the tools could not be checked.</summary>
+    [ObservableProperty]
+    private bool _arePrerequisitesUnknown;
+
+    /// <summary>Reads the dashboard again after a failed check.</summary>
+    [RelayCommand]
+    private Task CheckPrerequisitesAgainAsync() => InitializeAsync();
+
     private void SetPrerequisitesUnknown()
     {
+        ArePrerequisitesUnknown = true;
         PowerShellInstalled = false;
         PowerShellVersion = Resources.Resources.Common_Unknown;
         WingetInstalled = false;

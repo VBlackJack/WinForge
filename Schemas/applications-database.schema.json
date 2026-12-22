@@ -82,6 +82,11 @@
           "type": "boolean",
           "description": "Whether the application is required by default"
         },
+        "EndOfSupport": {
+          "type": "string",
+          "description": "Last day of vendor support",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
         "EnvironmentRestrictions": {
           "type": "array",
           "description": "Environments where the app cannot be installed",

@@ -30,7 +30,7 @@ namespace WinForge.GUI.Services.Implementations;
 /// <summary>
 /// Implementation of IApplicationManagementService for application lifecycle operations.
 /// </summary>
-public class ApplicationManagementServiceImpl : IApplicationManagementService
+public class ApplicationManagementServiceImpl : ILiveStatusReader
 {
     private const string PreferredUpdateSourcePropertyName = "PreferredUpdateSource";
     private const string DetectionPropertyName = "Detection";
@@ -39,6 +39,9 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
     private const string DetectionVersionRegexPropertyName = "VersionRegex";
     private const string DetectionMethodCommand = "Command";
     private const string PrerequisiteTag = "prerequisite";
+    private const string RuntimeBaseTag = "runtime-base";
+    private const string EndOfSupportPropertyName = "EndOfSupport";
+    private const string EndOfSupportFormat = "yyyy-MM-dd";
     private static readonly TimeSpan DetectionRegexTimeout = TimeSpan.FromMilliseconds(500);
 
     /// <summary>First Chocolatey major version whose list command only reads local packages.</summary>
@@ -63,6 +66,7 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
     /// executable that catalog-driven detection would otherwise reject (fail-closed).
     /// </summary>
     private readonly VendorCommandRunner _commandRunner;
+    private JsonApplicationDetectionService? _ruleDetection;
 
     /// <summary>
     /// Initializes a new instance of the ApplicationManagementServiceImpl.
@@ -73,7 +77,8 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
         IApplicationCacheService cacheService,
         IApplicationDetectionService detectionService,
         IApplicationLauncher launcher,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        JsonApplicationDetectionService? ruleDetection = null)
     {
         _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
         _executionService = executionService ?? throw new ArgumentNullException(nameof(executionService));
@@ -82,6 +87,7 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<ApplicationManagementServiceImpl>();
         _commandRunner = new VendorCommandRunner(_executionService, _pathService, _logger);
+        _ruleDetection = ruleDetection;
     }
 
     /// <inheritdoc/>
@@ -127,6 +133,16 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
             }
 
             app.IsPrerequisite = HasTag(appData, PrerequisiteTag);
+            app.IsRuntimeBase = HasTag(appData, RuntimeBaseTag);
+            if (DateOnly.TryParseExact(
+                    JsonHelper.GetJsonString(appData, EndOfSupportPropertyName),
+                    EndOfSupportFormat,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out DateOnly endOfSupport))
+            {
+                app.EndOfSupport = endOfSupport;
+            }
 
             // Build sources list from Sources object
             List<string> sourcesList = new List<string>();
@@ -274,6 +290,28 @@ try {{
         return await GetBatchApplicationStatusPowerShellAsync(apps);
     }
 
+    /// <inheritdoc/>
+    public async Task<Dictionary<string, BatchAppStatus>?> GetLiveStatusAsync(IReadOnlyList<ApplicationModel> apps)
+    {
+        ArgumentNullException.ThrowIfNull(apps);
+        _ruleDetection ??= new JsonApplicationDetectionService(_pathService);
+
+        // Off the caller's thread: registry and file rules are read synchronously.
+        Dictionary<string, InstalledPackageInfo?> answers = await Task.Run(
+            () => _ruleDetection.EvaluateRulesAsync(apps.Select(app => app.AppId).ToList()));
+
+        Dictionary<string, BatchAppStatus> result = new Dictionary<string, BatchAppStatus>(StringComparer.OrdinalIgnoreCase);
+        foreach (ApplicationModel app in apps)
+        {
+            bool answered = answers.TryGetValue(app.AppId, out InstalledPackageInfo? info);
+            result[app.AppId] = info != null
+                ? new BatchAppStatus(ApplicationStatus.Installed, info.InstalledVersion)
+                : new BatchAppStatus(ApplicationStatus.Pending, null) { IsInconclusive = !answered };
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Gets batch application status using optimized registry-first detection.
     /// </summary>
@@ -287,10 +325,9 @@ try {{
             foreach (ApplicationModel app in apps)
             {
                 string appId = app.AppId;
-                CatalogueIdentity? identity =
-                    _cacheService.ApplicationsCache?.TryGetValue(appId, out JsonElement entry) == true
-                        ? CatalogueIdentity.FromJson(entry)
-                        : null;
+                JsonElement entry = default;
+                bool listed = _cacheService.ApplicationsCache?.TryGetValue(appId, out entry) == true;
+                CatalogueIdentity? identity = listed ? CatalogueIdentity.FromJson(entry) : null;
                 InstalledPackageInfo? packageInfo = PackageMatcher.FindDetectedPackage(app, detectionResult, identity);
 
                 if (packageInfo != null)
@@ -301,7 +338,13 @@ try {{
                 }
                 else
                 {
-                    result[appId] = new BatchAppStatus(ApplicationStatus.Pending, null);
+                    // A rule that answered is proof; without one, a silent source proves nothing.
+                    bool hasRule = listed && entry.TryGetProperty(DetectionPropertyName, out _);
+                    result[appId] = new BatchAppStatus(ApplicationStatus.Pending, null)
+                    {
+                        IsInconclusive = !detectionResult.RuleResults.ContainsKey(appId) &&
+                            (hasRule || !detectionResult.IsComplete)
+                    };
                 }
             }
 
@@ -400,7 +443,9 @@ try {{
                         }
 
                         ApplicationStatus status = isInstalled ? ApplicationStatus.Installed : ApplicationStatus.Pending;
-                        result[appId] = new BatchAppStatus(status, version);
+                        // This path only runs after the first detection failed, and the engine
+                        // answers "not installed" also when it could not tell.
+                        result[appId] = new BatchAppStatus(status, version) { IsInconclusive = !isInstalled };
                     }
 
                     return result;

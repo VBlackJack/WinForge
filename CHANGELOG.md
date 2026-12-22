@@ -9,6 +9,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 ### Added
 
 - Select the applications with an update, retry failed items, and export or import a selection.
+- The Prerequisites page lists the runtimes a new PC may need (.NET Desktop 8, 9, 10 and 11, Visual C++ x64 and x86, Java 21), with their end of support, and installs the ticked ones in one click.
 
 ### Security
 
@@ -34,7 +35,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - A schedule keeps its local hour when daylight saving time changes.
 - One unreadable scheduled task no longer hides the others.
 - An application is shown as installed only when it is really there: a name that merely looks alike no longer counts. The application and the engine now give the same answer.
-- A detection that failed or timed out is no longer taken for an absent application.
+- In the application, a detection that failed, timed out or was refused is no longer taken for an absent application.
+- A Java runtime no longer makes the Temurin development kit look installed.
 - An update is offered only for the edition that the catalog updates. Python 3.13 is no longer offered an update that changed Python 3.12.
 - The application editor keeps every field that it does not show, and writes the download hash where the engine checks it.
 - Saving a profile keeps the applications that the catalog does not know.
@@ -51,11 +53,13 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Changed
 
+- Unattended runs install .NET Desktop 10 instead of .NET 6, 8 and 9. Adding `DotNetDesktopRuntime8` to a profile brings .NET 8 back. The .NET Framework developer pack is no longer installed.
+- The button for tools installs Chocolatey and PowerShell 7 only. PowerShell 7 and Chocolatey are no longer called required, and only a missing WinGet stops the dashboard.
 - A command-line deployment installs applications only. Windows settings and the Start menu are changed only with `-ApplySystemConfig`, which first lists every change; `-TestMode` lists them and makes none.
 - The profiles list only settings that WinForge really applies. The Enterprise profile no longer announces hardening, password, audit or compliance policies that were never applied.
 - DNS servers are changed only on the network adapters in use, never on a VPN or on a domain-joined PC. The previous values are written to the deployment log.
 - The startup blacklist is applied only with `-ApplyStartupBlacklist`, and the removed entries can be restored.
-- The catalog goes from 195 to 201 applications. Added: System Informer, Yubico Authenticator, .NET Desktop Runtime 10, Visual C++ x86, GitHub Desktop, Ubisoft Connect, LocalSend, ONLYOFFICE and ChatGPT. Removed, without a working source: LDPlayer, Windsurf and Perplexity.
+- The catalog goes from 195 to 203 applications. Added: System Informer, Yubico Authenticator, .NET Desktop Runtime 10 and 11, Eclipse Temurin JRE 21, Visual C++ x86, GitHub Desktop, Ubisoft Connect, LocalSend, ONLYOFFICE and ChatGPT. Removed, without a working source: LDPlayer, Windsurf and Perplexity.
 - System Informer replaces Process Hacker, and Yubico Authenticator replaces YubiKey Manager, in the shipped profiles.
 - The weekly checks run in their own workflow, so a quiet period no longer switches off the required pull request checks.
 - Missing or insufficient coverage and files that could not be analyzed now fail the build.

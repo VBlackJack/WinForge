@@ -279,6 +279,21 @@ public class Resources
 
     // Prerequisites
     public static string Prerequisites_Title => ResourceManager.GetString("Prerequisites_Title", resourceCulture);
+    public static string Prerequisites_CheckFailed => ResourceManager.GetString("Prerequisites_CheckFailed", resourceCulture);
+    public static string Prerequisites_WingetHowTo => ResourceManager.GetString("Prerequisites_WingetHowTo", resourceCulture);
+    public static string Prerequisites_NoPackageManager => ResourceManager.GetString("Prerequisites_NoPackageManager", resourceCulture);
+    public static string Prerequisites_Runtime_Description => ResourceManager.GetString("Prerequisites_Runtime_Description", resourceCulture);
+    public static string Prerequisites_Runtime_InstallSelected => ResourceManager.GetString("Prerequisites_Runtime_InstallSelected", resourceCulture);
+    public static string Prerequisites_Runtime_Checking => ResourceManager.GetString("Prerequisites_Runtime_Checking", resourceCulture);
+    public static string Prerequisites_Runtime_InstalledVersion => ResourceManager.GetString("Prerequisites_Runtime_InstalledVersion", resourceCulture);
+    public static string Prerequisites_Runtime_NotInstalled => ResourceManager.GetString("Prerequisites_Runtime_NotInstalled", resourceCulture);
+    public static string Prerequisites_Runtime_Unknown => ResourceManager.GetString("Prerequisites_Runtime_Unknown", resourceCulture);
+    public static string Prerequisites_Runtime_Failed => ResourceManager.GetString("Prerequisites_Runtime_Failed", resourceCulture);
+    public static string Prerequisites_Runtime_SupportedUntil => ResourceManager.GetString("Prerequisites_Runtime_SupportedUntil", resourceCulture);
+    public static string Prerequisites_Runtime_UnsupportedSince => ResourceManager.GetString("Prerequisites_Runtime_UnsupportedSince", resourceCulture);
+    public static string Prerequisites_Runtime_ListUnavailable => ResourceManager.GetString("Prerequisites_Runtime_ListUnavailable", resourceCulture);
+    public static string Prerequisites_Runtime_Failures => ResourceManager.GetString("Prerequisites_Runtime_Failures", resourceCulture);
+    public static string Prerequisites_Runtime_RestartWindows => ResourceManager.GetString("Prerequisites_Runtime_RestartWindows", resourceCulture);
     public static string Prerequisites_AllInstalled => ResourceManager.GetString("Prerequisites_AllInstalled", resourceCulture);
     public static string Prerequisites_MissingCount => ResourceManager.GetString("Prerequisites_MissingCount", resourceCulture);
     public static string Prerequisites_Install => ResourceManager.GetString("Prerequisites_Install", resourceCulture);

@@ -108,6 +108,9 @@ $Script:SourceStore        = 'Store'
 $Script:SourceDirectUrl    = 'DirectUrl'
 $Script:SourceSchemaLint   = 'SchemaLint'
 
+# A default entry is reported this long before its vendor support ends.
+$Script:EndOfSupportWarningDays = 90
+
 $Script:HttpUserAgent = 'WinForge-FreshnessCheck/1.0'
 $Script:HttpTimeoutSeconds = 15
 
@@ -574,9 +577,12 @@ function Invoke-SchemaLint {
     .SYNOPSIS
         Offline consistency checks. Always emits Suspect, never Broken.
     #>
-    param([Parameter(Mandatory)] [object[]] $Applications)
+    param(
+        [Parameter(Mandatory)] [object[]] $Applications,
+        [Parameter()] [datetime] $Today = (Get-Date)
+    )
 
-    $now = Get-Date
+    $now = $Today
     $findings = [System.Collections.Generic.List[object]]::new()
 
     foreach ($app in $Applications) {
@@ -624,6 +630,34 @@ function Invoke-SchemaLint {
                 Reason = 'store-id-in-winget-field'
                 Detail = "Sources.Winget '$winget' is a Microsoft Store product ID"
             })
+        }
+
+        # Rule 5: installed by default although its support ends soon or has ended
+        $endOfSupport = [string](Get-PropertyValueOrNull -InputObject $app -PropertyName 'EndOfSupport')
+        if ($endOfSupport -and (Get-PropertyValueOrNull -InputObject $app -PropertyName 'DefaultRequired') -eq $true) {
+            $lastDay = [datetime]::MinValue
+            if ([datetime]::TryParseExact($endOfSupport, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture,
+                    [System.Globalization.DateTimeStyles]::None, [ref]$lastDay)) {
+                $daysLeft = ($lastDay - $now.Date).TotalDays
+                if ($daysLeft -le $Script:EndOfSupportWarningDays) {
+                    $reason = if ($daysLeft -lt 0) { 'end-of-support-passed' } else { 'end-of-support-near' }
+                    [void]$findings.Add([PSCustomObject]@{
+                        AppId  = $app.AppId
+                        Source = $Script:SourceSchemaLint
+                        Status = $Script:StatusSuspect
+                        Reason = $reason
+                        Detail = "Installed by default, supported until $endOfSupport"
+                    })
+                }
+            } else {
+                [void]$findings.Add([PSCustomObject]@{
+                    AppId  = $app.AppId
+                    Source = $Script:SourceSchemaLint
+                    Status = $Script:StatusSuspect
+                    Reason = 'end-of-support-unparseable'
+                    Detail = "EndOfSupport '$endOfSupport' is not in YYYY-MM-DD format"
+                })
+            }
         }
 
         # Rule 4: Verified=true with stale or missing LastVerified
