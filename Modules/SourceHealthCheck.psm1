@@ -5,7 +5,7 @@
 .DESCRIPTION
     Validates installation source availability for applications in the database.
     Checks Winget, Chocolatey, and DirectUrl sources and reports health status.
-    Supports auto-repair for common issues.
+    Supports reporting of common issues. It never changes installer hash verification.
 
 .NOTES
     Author: Julien Bombled
@@ -38,11 +38,6 @@ $script:RepositoryRoot = Split-Path $script:ModuleRoot -Parent
 $localizationPath = Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
 if (Test-Path $localizationPath) {
     Import-Module $localizationPath -Force -ErrorAction SilentlyContinue
-}
-
-$featureFlagsPath = Join-Path $script:RepositoryRoot 'Core\FeatureFlags.psm1'
-if (Test-Path $featureFlagsPath) {
-    Import-Module $featureFlagsPath -Force -ErrorAction SilentlyContinue
 }
 
 $appDatabasePath = Join-Path $script:ModuleRoot 'ApplicationDatabase.psm1'
@@ -184,12 +179,12 @@ function Test-SourceHealth {
 function Repair-AppSources {
     <#
     .SYNOPSIS
-        Attempts automatic repair of application source issues.
+        Reports application source issues found by a health check.
     .DESCRIPTION
-        Analyzes health check results and performs automatic repairs where possible:
-        - Enables wingetForceOnHashMismatch feature flag for Winget hash issues
+        Analyzes health check results without weakening installer verification:
         - Flags dead DirectUrls
-        - Updates LastVerified dates for healthy apps
+        - Lists missing Chocolatey packages
+        - Lists applications whose sources were all verified
     .PARAMETER HealthResults
         Results from Test-SourceHealth.
     .OUTPUTS
@@ -208,11 +203,8 @@ function Repair-AppSources {
     $report = [PSCustomObject]@{
         DeadUrls            = @()
         MissingChocoPackages = @()
-        ForceEnabled        = $false
         VerifiedUpdated     = @()
     }
-
-    $hasWingetIssues = $false
 
     foreach ($result in $HealthResults) {
         # Check for dead DirectUrls
@@ -226,23 +218,11 @@ function Repair-AppSources {
             $report.MissingChocoPackages += $result.AppName
         }
 
-        # Check for Winget issues (could be hash mismatch)
-        if ($result.Sources.ContainsKey('Winget') -and $result.Sources['Winget'].Status -eq 'FAIL') {
-            $hasWingetIssues = $true
-        }
-
         # Update LastVerified for fully healthy apps
         if ($result.HealthySourceCount -eq $result.TotalSourceCount -and $result.TotalSourceCount -gt 0) {
             $report.VerifiedUpdated += $result.AppName
             Write-Verbose (Get-LogString -Key 'sourcehealth.repair.updated_verified' -Parameters @{ AppName = $result.AppName })
         }
-    }
-
-    # Enable force flag if Winget issues detected
-    if ($hasWingetIssues -and -not (Test-FeatureEnabled -FeatureName 'wingetForceOnHashMismatch')) {
-        Set-FeatureOverride -FeatureName 'wingetForceOnHashMismatch' -Enabled $true
-        $report.ForceEnabled = $true
-        Write-Verbose (Get-LogString -Key 'sourcehealth.repair.enabled_force_flag')
     }
 
     return $report

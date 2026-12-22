@@ -52,7 +52,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$coverageTargetPercent = 40
+$coverageTargetPercent = 48
 $coverageGateFailed = $false
 
 $frameworkVersion = 'unknown'

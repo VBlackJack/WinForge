@@ -4,6 +4,20 @@
 
 Note: the framework version source of truth is `Config/version.json`. Launchers and GUI read this value dynamically.
 
+## [Unreleased]
+
+### Fixed
+
+- A release downloaded with a browser can install applications without unblocking the ZIP first. A clear message appears when a Windows group policy still refuses the scripts.
+- Command-line and scheduled deployments run again: the deployment script stopped on its first message. A schedule created with an earlier version may therefore start installing applications after the update.
+- The source health repair no longer turns off installer hash verification.
+
+### Changed
+
+- The weekly checks run in their own workflow, so a quiet period no longer switches off the required pull request checks.
+- Missing or insufficient coverage and files that could not be analyzed now fail the build.
+- The catalog freshness report skips sources already declared unavailable and flags Store identifiers declared as winget packages.
+
 ## [2026090801] - 2026-09-08
 
 ### Fixed

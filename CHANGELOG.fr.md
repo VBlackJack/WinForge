@@ -4,6 +4,20 @@
 
 La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d’origine restent consultables dans l’historique Git.
 
+## [Non publié]
+
+### Corrigé
+
+- Une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP. Un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts.
+- Les déploiements en ligne de commande et planifiés fonctionnent de nouveau : le script de déploiement s'arrêtait à son premier message. Une planification créée avec une ancienne version peut donc commencer à installer des applications après la mise à jour.
+- La réparation des sources ne désactive plus la vérification des empreintes des installateurs.
+
+### Modifié
+
+- Les contrôles hebdomadaires ont leur propre workflow : une période calme ne coupe plus les contrôles obligatoires des pull requests.
+- Une couverture absente ou insuffisante et les fichiers non analysés font maintenant échouer la construction.
+- Le rapport de fraîcheur du catalogue ignore les sources déjà déclarées indisponibles et signale les identifiants du Store déclarés comme paquets winget.
+
 ## [2026090801] - 2026-09-08
 
 ### Corrigé

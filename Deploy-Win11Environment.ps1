@@ -183,12 +183,12 @@ function Import-DeploymentModule {
     $modulePath = Join-Path -Path $script:ScriptRoot -ChildPath $RelativePath
     if (Test-Path -Path $modulePath) {
         Import-Module -Name $modulePath -Force -Global -WarningAction SilentlyContinue
-        Write-Log -Message (Get-LocalizedString -Key 'launcher.module_loaded_specific' -Params @{ Name = $Name }) -Level 'Success'
+        Write-Log -Message (Get-LocalizedString -Key 'launcher.module_loaded_specific' -Parameters @{ Name = $Name }) -Level 'Success'
         return $true
     }
 
     if ($Required) {
-        throw (Get-LocalizedString -Key 'launcher.module_missing' -Params @{ Path = $modulePath })
+        throw (Get-LocalizedString -Key 'launcher.module_missing' -Parameters @{ Path = $modulePath })
     }
 
     return $false
@@ -261,14 +261,14 @@ if ([string]::IsNullOrWhiteSpace([string]$versionData.Version)) {
 
 $frameworkVersion = [string]$versionData.Version
 
-Write-Log -Message "=== $(Get-LocalizedString -Key 'setup.banner_title' -Params @{ Version = $frameworkVersion }) ===" -Level 'Info'
-Write-Log -Message (Get-LocalizedString -Key 'setup.ps_version' -Params @{ Version = $PSVersionTable.PSVersion }) -Level 'Info'
+Write-Log -Message "=== $(Get-LocalizedString -Key 'setup.banner_title' -Parameters @{ Version = $frameworkVersion }) ===" -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'setup.ps_version' -Parameters @{ Version = $PSVersionTable.PSVersion }) -Level 'Info'
 Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.starting') -Level 'Info'
 
 # Validate the PowerShell version required by parallel mode
 if ($Parallel -and $PSVersionTable.PSVersion.Major -lt 7) {
     Write-Log -Message (Get-LocalizedString -Key 'parallel.requires_ps7') -Level 'Warning'
-    Write-Log -Message (Get-LocalizedString -Key 'parallel.current_version' -Params @{ Version = $PSVersionTable.PSVersion }) -Level 'Warning'
+    Write-Log -Message (Get-LocalizedString -Key 'parallel.current_version' -Parameters @{ Version = $PSVersionTable.PSVersion }) -Level 'Warning'
     Write-Log -Message (Get-LocalizedString -Key 'parallel.fallback_sequential') -Level 'Warning'
     $Parallel = $false
 }
@@ -278,8 +278,8 @@ $modeText = if ($Parallel) {
 } else {
     Get-LocalizedString -Key 'gui.deploy.mode_name_sequential'
 }
-Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.mode_label' -Params @{ Mode = $modeText }) -Level 'Info'
-Write-Log -Message (Get-LocalizedString -Key 'launcher.log_file_path' -Params @{ Path = $LogFile }) -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.mode_label' -Parameters @{ Mode = $modeText }) -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'launcher.log_file_path' -Parameters @{ Path = $LogFile }) -Level 'Info'
 Write-Host ""
 
 try {
@@ -297,7 +297,7 @@ try {
     }
 
 } catch {
-    Write-Log -Message (Get-LocalizedString -Key 'launcher.load_failed' -Params @{ Error = $_.Exception.Message }) -Level 'Error'
+    Write-Log -Message (Get-LocalizedString -Key 'launcher.load_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
     return (Stop-Deployment -ExitCode 1)
 }
 
@@ -333,7 +333,7 @@ try {
     }
 
 } catch {
-    Write-Log -Message (Get-LocalizedString -Key 'launcher.env_detection_failed' -Params @{ Error = $_.Exception.Message }) -Level 'Warning'
+    Write-Log -Message (Get-LocalizedString -Key 'launcher.env_detection_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Warning'
     Write-Log -Message (Get-LocalizedString -Key 'launcher.continuing_defaults') -Level 'Warning'
 
     # Create fallback environment report to prevent null reference errors
@@ -401,7 +401,7 @@ if (-not $SkipPrerequisites) {
             }
 
         } catch {
-            Write-Log -Message (Get-LocalizedString -Key 'prerequisites.workflow.failed' -Params @{ Error = $_.Exception.Message }) -Level 'Error'
+            Write-Log -Message (Get-LocalizedString -Key 'prerequisites.workflow.failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
             Write-Log -Message (Get-LocalizedString -Key 'prerequisites.some_missing') -Level 'Warning'
         }
     }
@@ -415,7 +415,7 @@ Write-Host ""
 
 # === PROFILE LOADING ===
 
-Write-Log -Message "=== $(Get-LocalizedString -Key 'profile.loading' -Params @{ Name = $ProfileName }) ===" -Level 'Info'
+Write-Log -Message "=== $(Get-LocalizedString -Key 'profile.loading' -Parameters @{ Name = $ProfileName }) ===" -Level 'Info'
 
 try {
     $profilesDirectory = Join-Path -Path $script:ScriptRoot -ChildPath 'Profiles'
@@ -426,8 +426,8 @@ try {
     }
     $deploymentProfile = Get-DeploymentProfile -ProfileName $ProfileName -ProfilesDirectory $profilesDirectory
 
-    Write-Log -Message (Get-LocalizedString -Key 'profile.loaded' -Params @{ Name = $deploymentProfile.Name; AppCount = $deploymentProfile.Applications.Count }) -Level 'Success'
-    Write-Log -Message (Get-LocalizedString -Key 'gui.profiles.desc_label' -Params @{ Description = $deploymentProfile.Description }) -Level 'Info'
+    Write-Log -Message (Get-LocalizedString -Key 'profile.loaded' -Parameters @{ Name = $deploymentProfile.Name; AppCount = $deploymentProfile.Applications.Count }) -Level 'Success'
+    Write-Log -Message (Get-LocalizedString -Key 'gui.profiles.desc_label' -Parameters @{ Description = $deploymentProfile.Description }) -Level 'Info'
 
     # FIXED: Robust handling of InheritanceChain
     if ($deploymentProfile.InheritanceChain) {
@@ -454,7 +454,7 @@ try {
             } else {
                 $deploymentProfile.InheritanceChain.ToString()
             }
-            Write-Log -Message (Get-LocalizedString -Key 'profile.inheritance.inherits_from' -Params @{ Parent = $chainDisplay }) -Level 'Info'
+            Write-Log -Message (Get-LocalizedString -Key 'profile.inheritance.inherits_from' -Parameters @{ Parent = $chainDisplay }) -Level 'Info'
         }
     }
 
@@ -462,10 +462,10 @@ try {
     $systemConfig = $deploymentProfile.SystemConfig
 
     $script:DeploymentStats.TotalApplications = $applications.Count
-    Write-Log -Message (Get-LocalizedString -Key 'profile.applications.total' -Params @{ Count = $applications.Count }) -Level 'Info'
+    Write-Log -Message (Get-LocalizedString -Key 'profile.applications.total' -Parameters @{ Count = $applications.Count }) -Level 'Info'
 
 } catch {
-    Write-Log -Message (Get-LocalizedString -Key 'profile.not_found' -Params @{ Name = $ProfileName }) -Level 'Error'
+    Write-Log -Message (Get-LocalizedString -Key 'profile.not_found' -Parameters @{ Name = $ProfileName }) -Level 'Error'
     return (Stop-Deployment -ExitCode 1)
 }
 
@@ -489,7 +489,7 @@ if ($ValidateSources -or $RepairSources) {
 
         $criticalApps = @($healthResults | Where-Object { $_.HealthySourceCount -eq 0 -and $_.TotalSourceCount -gt 0 })
         if ($criticalApps.Count -gt 0) {
-            Write-Log -Message (Get-LocalizedString -Key 'deploy.critical_no_sources' -Params @{ Count = $criticalApps.Count }) -Level 'Warning'
+            Write-Log -Message (Get-LocalizedString -Key 'deploy.critical_no_sources' -Parameters @{ Count = $criticalApps.Count }) -Level 'Warning'
         }
 
         Write-Log -Message (Get-LocalizedString -Key 'deploy.validation_complete') -Level 'Info'
@@ -513,7 +513,7 @@ if (-not $TestMode) {
     # Parallel or sequential mode
     if ($Parallel) {
         Write-Log -Message (Get-LocalizedString -Key 'parallel.title') -Level 'Info'
-        Write-Log -Message (Get-LocalizedString -Key 'parallel.max_threads' -Params @{ Count = $MaxParallelJobs }) -Level 'Success'
+        Write-Log -Message (Get-LocalizedString -Key 'parallel.max_threads' -Parameters @{ Count = $MaxParallelJobs }) -Level 'Success'
         Write-Host ""
 
         # Installation parallèle
@@ -553,7 +553,7 @@ if (-not $TestMode) {
             if ($app.EnvironmentRestrictions -and $app.EnvironmentRestrictions.Count -gt 0) {
                 $currentEnv = Get-SystemEnvironmentType
                 if ($app.EnvironmentRestrictions -contains $currentEnv) {
-                    Write-Log -Message "  [SKIP] $(Get-LocalizedString -Key 'install.skipping_environment' -Params @{ AppName = $appName; Environment = $currentEnv })" -Level 'Warning'
+                    Write-Log -Message "  [SKIP] $(Get-LocalizedString -Key 'install.skipping_environment' -Parameters @{ AppName = $appName; Environment = $currentEnv })" -Level 'Warning'
                     $script:DeploymentStats.Skipped++
                     Write-Host ""
                     continue
@@ -564,19 +564,19 @@ if (-not $TestMode) {
             $installResult = Install-Application -Application $app -Force:$Force
 
             if ($installResult.AlreadyInstalled) {
-                Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.already_installed' -Params @{ AppName = $appName })" -Level 'Success'
+                Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.already_installed' -Parameters @{ AppName = $appName })" -Level 'Success'
                 $script:DeploymentStats.AlreadyInstalled++
             }
             elseif ($installResult.Success) {
-                Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.completed' -Params @{ AppName = $appName })" -Level 'Success'
+                Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.completed' -Parameters @{ AppName = $appName })" -Level 'Success'
                 $script:DeploymentStats.InstalledSuccessfully++
             }
             else {
-                Write-Log -Message "  [FAIL] $(Get-LocalizedString -Key 'install.failed' -Params @{ AppName = $appName; Message = $installResult.Message })" -Level 'Error'
+                Write-Log -Message "  [FAIL] $(Get-LocalizedString -Key 'install.failed' -Parameters @{ AppName = $appName; Message = $installResult.Message })" -Level 'Error'
                 $script:DeploymentStats.Failed++
 
                 if ($appRequired) {
-                    Write-Log -Message "  [WARN] $(Get-LocalizedString -Key 'profile.applications.required' -Params @{ Count = 1 })" -Level 'Warning'
+                    Write-Log -Message "  [WARN] $(Get-LocalizedString -Key 'profile.applications.required' -Parameters @{ Count = 1 })" -Level 'Warning'
                 }
             }
 
@@ -691,25 +691,25 @@ $duration = $script:EndTime - $script:StartTime
 
 Write-Log -Message "=== $(Get-LocalizedString -Key 'parallel.summary.title') ===" -Level 'Success'
 Write-Log -Message "Profile: $ProfileName" -Level 'Info'
-Write-Log -Message (Get-LocalizedString -Key 'system.info.environment' -Params @{ Type = $environmentReport.EnvironmentType }) -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'system.info.environment' -Parameters @{ Type = $environmentReport.EnvironmentType }) -Level 'Info'
 $summaryMode = if ($Parallel) { Get-LocalizedString -Key 'gui.deploy.mode_name_parallel' } else { Get-LocalizedString -Key 'gui.deploy.mode_name_sequential' }
-Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.mode_label' -Params @{ Mode = $summaryMode }) -Level 'Info'
-Write-Log -Message (Get-LocalizedString -Key 'parallel.summary.total_time' -Params @{ Time = $duration.ToString('hh\:mm\:ss') }) -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.mode_label' -Parameters @{ Mode = $summaryMode }) -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'parallel.summary.total_time' -Parameters @{ Time = $duration.ToString('hh\:mm\:ss') }) -Level 'Info'
 Write-Host ""
 
 if (-not $TestMode) {
-    Write-Log -Message (Get-LocalizedString -Key 'parallel.summary.apps_processed' -Params @{ Count = $script:DeploymentStats.TotalApplications }) -Level 'Info'
+    Write-Log -Message (Get-LocalizedString -Key 'parallel.summary.apps_processed' -Parameters @{ Count = $script:DeploymentStats.TotalApplications }) -Level 'Info'
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.success'): $($script:DeploymentStats.InstalledSuccessfully)" -Level 'Success'
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.skipped'): $($script:DeploymentStats.AlreadyInstalled + $script:DeploymentStats.Skipped)" -Level 'Info'
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.failed'): $($script:DeploymentStats.Failed)" -Level 'Error'
 }
 
 Write-Host ""
-Write-Log -Message (Get-LocalizedString -Key 'launcher.log_file_path' -Params @{ Path = $LogFile }) -Level 'Info'
+Write-Log -Message (Get-LocalizedString -Key 'launcher.log_file_path' -Parameters @{ Path = $LogFile }) -Level 'Info'
 
 # Determine overall deployment status and set exit code
 if ($script:DeploymentStats.Failed -gt 0) {
-    Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.completed_with_failures' -Params @{ Code = $script:DeploymentStats.Failed }) -Level 'Error'
+    Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.completed_with_failures' -Parameters @{ Code = $script:DeploymentStats.Failed }) -Level 'Error'
     $exitCode = 1
 } elseif ($script:DeploymentStats.Skipped -gt 0) {
     Write-Log -Message (Get-LocalizedString -Key 'gui.deploy.completed') -Level 'Warning'

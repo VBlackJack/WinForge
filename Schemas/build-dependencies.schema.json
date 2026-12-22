@@ -2,9 +2,18 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "Build dependencies",
   "type": "object",
-  "required": ["ThemeForge"],
+  "required": ["ThemeForge", "Tools"],
   "additionalProperties": false,
   "properties": {
+    "Tools": {
+      "type": "object",
+      "required": ["PSScriptAnalyzer", "ReportGenerator"],
+      "additionalProperties": false,
+      "properties": {
+        "PSScriptAnalyzer": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "ReportGenerator": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+      }
+    },
     "ThemeForge": {
       "type": "object",
       "required": ["repository", "revision"],

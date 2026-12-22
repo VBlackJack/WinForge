@@ -6,9 +6,10 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
-  schedule:
-    # Run security scan weekly on Sundays at 2am UTC
-    - cron: '0 2 * * 0'
+  # The weekly run lives in weekly-security.yml and calls this workflow. Do not add a
+  # schedule here: GitHub disables a scheduled workflow after 60 days without
+  # repository activity, which would switch off the required pull request checks.
+  workflow_call:
 
 jobs:
   # ===========================================
@@ -89,7 +90,8 @@ jobs:
       - name: Install PSScriptAnalyzer
         shell: pwsh
         run: |
-          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+          $version = (Get-Content Config/build-dependencies.json -Raw | ConvertFrom-Json).Tools.PSScriptAnalyzer
+          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser -RequiredVersion $version
 
       - name: Validate PowerShell syntax
         shell: pwsh
@@ -126,7 +128,9 @@ jobs:
 
       - name: Run PSScriptAnalyzer
         shell: pwsh
-        run: .\Tools\Invoke-PSScriptAnalyzer.ps1
+        run: |
+          $version = (Get-Content Config/build-dependencies.json -Raw | ConvertFrom-Json).Tools.PSScriptAnalyzer
+          .\Tools\Invoke-PSScriptAnalyzer.ps1 -RequiredVersion $version
 
       - name: Lint French diacritics
         shell: pwsh
@@ -181,37 +185,44 @@ jobs:
       - name: Generate Pester Coverage Report
         shell: pwsh
         if: always()
-        continue-on-error: true  # Coverage may be below threshold in CI environment
         run: |
-          if (Test-Path 'Coverage-Pester.xml') {
-            [xml]$coverage = Get-Content 'Coverage-Pester.xml'
-            $counters = $coverage.report.counter | Where-Object { $_.type -eq 'LINE' }
-            if ($counters) {
-              $covered = [int]$counters.covered
-              $missed = [int]$counters.missed
-              $total = $covered + $missed
-              $percentage = if ($total -gt 0) { [math]::Round(($covered / $total) * 100, 2) } else { 0 }
-              # Ratchet: the floor tracks just below the measured coverage (51.76%).
-              # Raise it when real coverage moves up; never lower it to make a build pass.
-              $minCoverage = 48
-              Write-Host "=== PowerShell Code Coverage ===" -ForegroundColor Cyan
-              Write-Host "Lines Covered: $covered / $total ($percentage%) (minimum: $minCoverage%)" -ForegroundColor $(if ($percentage -ge $minCoverage) { 'Green' } elseif ($percentage -ge 70) { 'Yellow' } else { 'Red' })
+          # Ratchet: the floor tracks below the measured coverage.
+          # Raise it when real coverage moves up; never lower it to make a build pass.
+          $minCoverage = 48
 
-              # Create coverage summary JSON
-              @{
-                Type = 'PowerShell'
-                LineCoverage = $percentage
-                LinesCovered = $covered
-                LinesTotal = $total
-                MinimumCoverage = $minCoverage
-              } | ConvertTo-Json | Set-Content 'coverage-summary-pester.json'
+          if (-not (Test-Path 'Coverage-Pester.xml')) {
+            Write-Host "::error::Coverage file Coverage-Pester.xml was not produced"
+            exit 1
+          }
+          [xml]$coverage = Get-Content 'Coverage-Pester.xml' -Raw
+          $counter = @($coverage.report.counter | Where-Object { $_.type -eq 'LINE' })
+          if ($counter.Count -ne 1) {
+            Write-Host "::error::Coverage-Pester.xml has no report-level LINE counter"
+            exit 1
+          }
+          $covered = [int]$counter[0].covered
+          $total = $covered + [int]$counter[0].missed
+          if ($total -le 0) {
+            Write-Host "::error::Coverage-Pester.xml reports no analyzed lines"
+            exit 1
+          }
+          $percentage = [math]::Round(($covered / $total) * 100, 2)
+          Write-Host "=== PowerShell Code Coverage ===" -ForegroundColor Cyan
+          Write-Host "Lines Covered: $covered / $total ($percentage%) (minimum: $minCoverage%)"
 
-              # Enforce minimum coverage threshold
-              if ($percentage -lt $minCoverage) {
-                Write-Host "::error::PowerShell line coverage ($percentage%) is below minimum threshold ($minCoverage%)" -ForegroundColor Red
-                exit 1
-              }
-            }
+          # Create coverage summary JSON
+          @{
+            Type = 'PowerShell'
+            LineCoverage = $percentage
+            LinesCovered = $covered
+            LinesTotal = $total
+            MinimumCoverage = $minCoverage
+          } | ConvertTo-Json | Set-Content 'coverage-summary-pester.json'
+
+          # Enforce minimum coverage threshold
+          if ($percentage -lt $minCoverage) {
+            Write-Host "::error::PowerShell line coverage ($percentage%) is below minimum threshold ($minCoverage%)"
+            exit 1
           }
 
       - name: Upload Pester Test Results
@@ -276,50 +287,59 @@ jobs:
           dotnet test GUI/WinForge.GUI.Tests/WinForge.GUI.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=TestResults-GUI.trx" --collect:"XPlat Code Coverage" --results-directory GUI/WinForge.GUI.Tests/TestResults --blame-hang --blame-hang-timeout 120s --blame-hang-dump-type mini
 
       - name: Install ReportGenerator
-        run: dotnet tool install --global dotnet-reportgenerator-globaltool
+        shell: pwsh
+        run: |
+          $version = (Get-Content Config/build-dependencies.json -Raw | ConvertFrom-Json).Tools.ReportGenerator
+          dotnet tool install --global dotnet-reportgenerator-globaltool --version $version
 
       - name: Generate Coverage Report
         shell: pwsh
         run: |
-          $coverageFile = Get-ChildItem -Path 'GUI/WinForge.GUI.Tests/TestResults' -Filter 'coverage.cobertura.xml' -Recurse | Select-Object -First 1
-          if ($coverageFile) {
-            reportgenerator -reports:$($coverageFile.FullName) -targetdir:coverage-report-gui -reporttypes:"Html;JsonSummary;Cobertura"
-
-            # Parse and display coverage summary
-            if (Test-Path 'coverage-report-gui/Summary.json') {
-              $summary = Get-Content 'coverage-report-gui/Summary.json' | ConvertFrom-Json
-              $lineCoverage = $summary.summary.linecoverage
-              $branchCoverage = $summary.summary.branchcoverage
-              # Ratchet: the floor tracks just below the measured coverage (40.46%) so a
-              # regression fails the build while normal fluctuation does not. Raise it
-              # whenever real coverage moves up; never lower it to make a build pass.
-              $minCoverage = 38
-              $targetCoverage = 38
-
-              Write-Host "=== .NET GUI Code Coverage ===" -ForegroundColor Cyan
-              Write-Host "Line Coverage: $lineCoverage% (minimum: $minCoverage%, target: $targetCoverage%)" -ForegroundColor $(if ($lineCoverage -ge $targetCoverage) { 'Green' } elseif ($lineCoverage -ge $minCoverage) { 'Yellow' } else { 'Red' })
-              Write-Host "Branch Coverage: $branchCoverage%" -ForegroundColor $(if ($branchCoverage -ge 70) { 'Green' } elseif ($branchCoverage -ge 60) { 'Yellow' } else { 'Red' })
-
-              # Enforce minimum coverage threshold
-              if ($lineCoverage -lt $minCoverage) {
-                Write-Host "::error::Line coverage ($lineCoverage%) is below minimum threshold ($minCoverage%)" -ForegroundColor Red
-                exit 1
-              }
-
-              # Create coverage summary JSON
-              @{
-                Type = '.NET'
-                LineCoverage = $summary.summary.linecoverage
-                BranchCoverage = $summary.summary.branchcoverage
-                CoveredLines = $summary.summary.coveredlines
-                TotalLines = $summary.summary.coverablelines
-                MinimumCoverage = $minCoverage
-                TargetCoverage = $targetCoverage
-              } | ConvertTo-Json | Set-Content 'coverage-summary-gui.json'
-            }
-          } else {
-            Write-Host "No coverage file found" -ForegroundColor Yellow
+          $coverageFile = Get-ChildItem -Path 'GUI/WinForge.GUI.Tests/TestResults' -Filter 'coverage.cobertura.xml' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $coverageFile) {
+            Write-Host "::error::No coverage file found"
+            exit 1
           }
+          reportgenerator -reports:$($coverageFile.FullName) -targetdir:coverage-report-gui -reporttypes:"Html;JsonSummary;Cobertura"
+
+          # Parse and display coverage summary
+          if (-not (Test-Path 'coverage-report-gui/Summary.json')) {
+            Write-Host "::error::ReportGenerator produced no coverage summary"
+            exit 1
+          }
+          $summary = Get-Content 'coverage-report-gui/Summary.json' -Raw | ConvertFrom-Json
+          $lineCoverage = $summary.summary.linecoverage
+          $branchCoverage = $summary.summary.branchcoverage
+          if ($null -eq $lineCoverage) {
+            Write-Host "::error::Coverage summary has no line coverage"
+            exit 1
+          }
+          # Ratchet: the floor tracks just below the measured coverage (40.46%) so a
+          # regression fails the build while normal fluctuation does not. Raise it
+          # whenever real coverage moves up; never lower it to make a build pass.
+          $minCoverage = 38
+          $targetCoverage = 38
+
+          Write-Host "=== .NET GUI Code Coverage ===" -ForegroundColor Cyan
+          Write-Host "Line Coverage: $lineCoverage% (minimum: $minCoverage%, target: $targetCoverage%)" -ForegroundColor $(if ($lineCoverage -ge $targetCoverage) { 'Green' } elseif ($lineCoverage -ge $minCoverage) { 'Yellow' } else { 'Red' })
+          Write-Host "Branch Coverage: $branchCoverage%" -ForegroundColor $(if ($branchCoverage -ge 70) { 'Green' } elseif ($branchCoverage -ge 60) { 'Yellow' } else { 'Red' })
+
+          # Enforce minimum coverage threshold
+          if ($lineCoverage -lt $minCoverage) {
+            Write-Host "::error::Line coverage ($lineCoverage%) is below minimum threshold ($minCoverage%)"
+            exit 1
+          }
+
+          # Create coverage summary JSON
+          @{
+            Type = '.NET'
+            LineCoverage = $summary.summary.linecoverage
+            BranchCoverage = $summary.summary.branchcoverage
+            CoveredLines = $summary.summary.coveredlines
+            TotalLines = $summary.summary.coverablelines
+            MinimumCoverage = $minCoverage
+            TargetCoverage = $targetCoverage
+          } | ConvertTo-Json | Set-Content 'coverage-summary-gui.json'
 
       - name: Upload GUI Test Results
         uses: actions/upload-artifact@v7
@@ -469,7 +489,9 @@ jobs:
     name: Build Release Package
     runs-on: windows-latest
     needs: [test-powershell, test-gui, validate, security]
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # Push events only: the weekly run reaches this workflow through workflow_call with
+    # the caller's event (schedule or workflow_dispatch) and must not build a release.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     steps:
       - name: Checkout code
         uses: actions/checkout@v7

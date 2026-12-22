@@ -202,7 +202,6 @@ public class ApplicationManagementServiceImpl : IApplicationManagementService
             string escapedAppId = PowerShellValidation.EscapeForPowerShell(appId);
 
             string script = $@"
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
 $ErrorActionPreference = 'SilentlyContinue'
 
 try {{
@@ -224,6 +223,7 @@ try {{
         Write-Output 'NOT_INSTALLED'
     }}
 }} catch {{
+    if ({PowerShellExecutionPolicy.BlockedCondition}) {{ Write-Output '{PowerShellExecutionPolicy.BlockedMarker}' }}
     Write-Output 'ERROR'
 }}
 ";
@@ -315,7 +315,6 @@ try {{
             string appIdsJson = PowerShellValidation.EscapeForPowerShell(JsonSerializer.Serialize(appIds));
 
             string script = $@"
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
 $ErrorActionPreference = 'SilentlyContinue'
 
 try {{
@@ -336,6 +335,7 @@ try {{
     $results = Get-ApplicationsInstallationStatus -Applications $apps
     $results | ConvertTo-Json -Compress
 }} catch {{
+    if ({PowerShellExecutionPolicy.BlockedCondition}) {{ Write-Output '{PowerShellExecutionPolicy.BlockedMarker}' }}
     Write-Output ""___BATCH_ERROR___: $($_.Exception.Message)""
 }}
 ";
@@ -437,7 +437,6 @@ try {{
                 string escapedAppId = PowerShellValidation.EscapeForPowerShell(validatedAppId);
 
                 string script = $@"
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
 $ErrorActionPreference = 'Continue'
 
 $script:OriginalHost = $host.UI.RawUI
@@ -472,8 +471,10 @@ try {{
     }}
     $result | ConvertTo-Json -Compress
 }} catch {{
-    Write-Output ""[ERROR] $($_.Exception.Message)""
-    @{{ Success = $false; Message = $_.Exception.Message; Method = ''; AlreadyInstalled = $false }} | ConvertTo-Json -Compress
+    $failureText = $_.Exception.Message
+    if ({PowerShellExecutionPolicy.BlockedCondition}) {{ $failureText = '{PowerShellExecutionPolicy.BlockedMarker}' }}
+    Write-Output ""[ERROR] $failureText""
+    @{{ Success = $false; Message = $failureText; Method = ''; AlreadyInstalled = $false }} | ConvertTo-Json -Compress
 }}
 ";
 
@@ -486,7 +487,7 @@ try {{
                 ProcessStartInfo startInfo = new ProcessStartInfo
                 {
                     FileName = psPath,
-                    Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -EncodedCommand {encodedScript}",
+                    Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy {PowerShellExecutionPolicy.ProcessScopePolicy} -EncodedCommand {encodedScript}",
                     WorkingDirectory = repoRoot,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
@@ -515,6 +516,14 @@ try {{
                                 line.StartsWith("[WARNING]", StringComparison.Ordinal);
                             bool isJsonResult = line.StartsWith("{", StringComparison.Ordinal) &&
                                 line.EndsWith("}", StringComparison.Ordinal);
+
+                            if (isWinForgeLine && PowerShellExecutionPolicy.IsBlocked(line))
+                            {
+                                line = line.Replace(
+                                    PowerShellExecutionPolicy.BlockedMarker,
+                                    Resources.Resources.PowerShell_ExecutionPolicyBlocked,
+                                    StringComparison.Ordinal);
+                            }
 
                             if (isWinForgeLine || isJsonResult)
                             {
@@ -597,6 +606,12 @@ try {{
                             : string.Empty;
                         bool alreadyInstalled = root.TryGetProperty("AlreadyInstalled", out JsonElement aiProp) &&
                                                aiProp.ValueKind == JsonValueKind.True;
+
+                        if (!success && PowerShellExecutionPolicy.IsBlocked(message))
+                        {
+                            _logger.LogWarning("PowerShell execution policy refused to run the product scripts.");
+                            message = Resources.Resources.PowerShell_ExecutionPolicyBlocked;
+                        }
 
                         logBuilder.AppendLine($"Result: Success={success}, Method={method}, Message={message}");
 
@@ -836,14 +851,14 @@ try {{
         {
             string updateManagerPath = _pathService.GetPathForPowerShell("Modules", "UpdateManager.psm1");
             string escapedUpdateManagerPath = PowerShellValidation.EscapeForPowerShell(updateManagerPath);
-            string script = $@"
-Import-Module '{escapedUpdateManagerPath}' -Force
+            string script = PowerShellExecutionPolicy.ReportIfBlocked($@"
+Import-Module '{escapedUpdateManagerPath}' -Force -ErrorAction Stop
 if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) {{
     Clear-WingetUpdatesCache
 }} elseif (Get-Command -Name 'Clear-BatchUpdateCache' -ErrorAction SilentlyContinue) {{
     Clear-BatchUpdateCache
 }}
-";
+");
 
             await _executionService.ExecutePowerShellScriptAsync(script).ConfigureAwait(false);
         }

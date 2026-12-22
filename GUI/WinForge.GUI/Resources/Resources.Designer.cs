@@ -692,6 +692,7 @@ public class Resources
     public static string Apps_Error_UninstallSingleFailed => ResourceManager.GetString("Apps_Error_UninstallSingleFailed", resourceCulture);
     public static string Apps_Error_UpdateSingleFailed => ResourceManager.GetString("Apps_Error_UpdateSingleFailed", resourceCulture);
     public static string AppManagement_InvalidPackageId => ResourceManager.GetString("AppManagement_InvalidPackageId", resourceCulture);
+    public static string PowerShell_ExecutionPolicyBlocked => ResourceManager.GetString("PowerShell_ExecutionPolicyBlocked", resourceCulture);
     public static string AppManagement_CannotDetermineVersion => ResourceManager.GetString("AppManagement_CannotDetermineVersion", resourceCulture);
     public static string Apps_Toast_OpenWebsiteFailed => ResourceManager.GetString("Apps_Toast_OpenWebsiteFailed", resourceCulture);
     public static string Apps_Toast_CopyAppIdFailed => ResourceManager.GetString("Apps_Toast_CopyAppIdFailed", resourceCulture);
