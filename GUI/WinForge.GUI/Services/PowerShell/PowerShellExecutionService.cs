@@ -288,7 +288,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
             FileName = psPath,
-            Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -EncodedCommand {encodedScript}",
+            Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy {PowerShellExecutionPolicy.ProcessScopePolicy} -EncodedCommand {encodedScript}",
             WorkingDirectory = repoRoot,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -326,6 +326,15 @@ public class PowerShellExecutionService : IPowerShellExecutionService
 
             string output = await outputTask;
             string error = await errorTask;
+
+            if (PowerShellExecutionPolicy.IsBlocked(output) || PowerShellExecutionPolicy.IsBlocked(error))
+            {
+                string blockedMessage = ReportExecutionPolicyBlock();
+                if (process.ExitCode != 0)
+                {
+                    throw new InvalidOperationException(blockedMessage);
+                }
+            }
 
             if (process.ExitCode != 0 && !string.IsNullOrEmpty(error))
             {
@@ -367,7 +376,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
             FileName = psPath,
-            Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -EncodedCommand {encodedScript}",
+            Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy {PowerShellExecutionPolicy.ProcessScopePolicy} -EncodedCommand {encodedScript}",
             WorkingDirectory = repoRoot,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -379,6 +388,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
 
         Process process = new Process { StartInfo = startInfo };
         bool success = false;
+        bool blockedByPolicy = false;
         string errorMessage = string.Empty;
 
         try
@@ -416,6 +426,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
                 if (!string.IsNullOrWhiteSpace(e.Data))
                 {
                     string data = e.Data.Trim();
+                    blockedByPolicy |= PowerShellExecutionPolicy.IsBlocked(data);
 
                     // Skip CLIXML header and serialized data
                     if (data.StartsWith("#< CLIXML") ||
@@ -489,6 +500,11 @@ public class PowerShellExecutionService : IPowerShellExecutionService
                 return (true, string.Empty);
             }
 
+            if (blockedByPolicy || PowerShellExecutionPolicy.IsBlocked(errorMessage))
+            {
+                return (false, ReportExecutionPolicyBlock());
+            }
+
             // If we have an error message, return it
             if (!string.IsNullOrEmpty(errorMessage))
             {
@@ -518,6 +534,16 @@ public class PowerShellExecutionService : IPowerShellExecutionService
             }
             process.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Logs an execution policy refusal and returns the message to show to the user.
+    /// </summary>
+    private string ReportExecutionPolicyBlock()
+    {
+        _logger.LogWarning(
+            "[PowerShellExecutionService] PowerShell execution policy refused to run the product scripts.");
+        return Resources.Resources.PowerShell_ExecutionPolicyBlocked;
     }
 
     /// <summary>

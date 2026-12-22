@@ -2749,6 +2749,10 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Package manager source rejected because its package id contains unsafe characters.</value>
     <comment>Application management failure message for an unsafe Winget/Chocolatey package id.</comment>
   </data>
+  <data name="PowerShell_ExecutionPolicyBlocked" xml:space="preserve">
+    <value>Windows group policy blocks the WinForge scripts (PowerShell execution policy). Ask your administrator to allow them.</value>
+    <comment>Shown when Windows refuses to run the product scripts because of the execution policy.</comment>
+  </data>
   <data name="AppManagement_CannotDetermineVersion" xml:space="preserve">
     <value>Cannot determine application version.</value>
     <comment>Application update-check failure message when version lookup is unsafe or unavailable.</comment>

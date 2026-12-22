@@ -1821,6 +1821,10 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>Source de gestionnaire de paquets rejetée car son identifiant contient des caractères non sûrs.</value>
     <comment>Message d'échec de gestion d'application pour un identifiant de paquet Winget/Chocolatey non sûr.</comment>
   </data>
+  <data name="PowerShell_ExecutionPolicyBlocked" xml:space="preserve">
+    <value>La stratégie de groupe Windows bloque les scripts de WinForge (stratégie d'exécution PowerShell). Demandez à votre administrateur de les autoriser.</value>
+    <comment>Affiché quand Windows refuse d'exécuter les scripts du produit à cause de la stratégie d'exécution.</comment>
+  </data>
   <data name="AppManagement_CannotDetermineVersion" xml:space="preserve">
     <value>Impossible de déterminer la version de l'application.</value>
     <comment>Message d'échec du contrôle de mise à jour lorsque la recherche de version est non sûre ou indisponible.</comment>

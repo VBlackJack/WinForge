@@ -242,7 +242,6 @@ $result | ConvertTo-Json -Compress
             progressCallback?.Invoke(Loc.Prerequisites_LoadingModules);
 
             string script = $@"
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
 $ErrorActionPreference = 'Continue'
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $utf8NoBom
@@ -263,7 +262,9 @@ try {{
     # Output success marker
     Write-Output '___SUCCESS___'
 }} catch {{
-    Write-Output ""___ERROR___: $($_.Exception.Message)""
+    $failureText = $_.Exception.Message
+    if ({PowerShellExecutionPolicy.BlockedCondition}) {{ $failureText = '{PowerShellExecutionPolicy.BlockedMarker}' }}
+    Write-Output ""___ERROR___: $failureText""
 }}
 ";
 

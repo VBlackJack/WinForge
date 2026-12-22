@@ -160,10 +160,7 @@ public class PowerShellBridgeFacade : IPowerShellBridge, IDisposable
             throw new System.IO.FileNotFoundException($"Script not found: {scriptPath}");
         }
 
-        string script = $@"
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
-& '{scriptPath.Replace("\\", "/")}'
-";
+        string script = PowerShellExecutionPolicy.ReportIfBlocked($"& '{scriptPath.Replace("\\", "/")}'");
 
         return await _executionService.ExecutePowerShellScriptAsync(script, cancellationToken);
     }
@@ -175,10 +172,10 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
 
         string repoRoot = _pathService.GetSafeRepositoryRoot();
 
-        string script = $@"
+        string script = PowerShellExecutionPolicy.ReportIfBlocked($@"
 Set-Location '{repoRoot.Replace("\\", "/")}'
 {command}
-";
+");
 
         return await _executionService.ExecutePowerShellScriptAsync(script, cancellationToken);
     }
