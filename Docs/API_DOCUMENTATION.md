@@ -54,6 +54,8 @@ POST a JSON body such as `{"profile":"Base","testMode":true}` with API-key and s
 
 Poll `GET /api/status` for `Running`, `Completed`, or `Failed`. A second deployment is rejected while one is starting or running. Completion requires an explicit successful result from the deployment script. Progress is currently reported as 0 while running and 100 on completion; per-application progress is not streamed by this worker.
 
+An API deployment installs applications only: it changes no Windows setting, Start menu layout or startup entry.
+
 ## Notes
 - Configure API behavior in `Config/api-settings.json`.
 - Manage secure API keys through `Core/RestApiServer.psm1` cmdlets (DPAPI-backed storage).

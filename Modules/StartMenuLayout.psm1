@@ -277,7 +277,7 @@ function Copy-ShortcutToStartMenu {
         # Create category folder in Start Menu
         $categoryFolder = Join-Path $script:ProgramsFolder $Category
         if (-not (Test-Path $categoryFolder)) {
-            New-Item -Path $categoryFolder -ItemType Directory -Force | Out-Null
+            New-Item -Path $categoryFolder -ItemType Directory -Force -ErrorAction Stop | Out-Null
         }
 
         # Copy shortcut
@@ -360,6 +360,28 @@ function New-LayoutModificationJson {
 
 <#
 .SYNOPSIS
+    Copies a layout file aside before it is replaced. Throws when it cannot.
+#>
+function Backup-StartMenuLayout {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return
+    }
+
+    $directory = Join-Path $env:LOCALAPPDATA 'WinForge\Backups\StartMenu'
+    New-Item -ItemType Directory -Path $directory -Force -ErrorAction Stop | Out-Null
+    $backup = Join-Path $directory ("LayoutModification_{0}.json" -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+    Copy-Item -LiteralPath $Path -Destination $backup -ErrorAction Stop
+    Write-Status -Message (Get-LogString 'startmenu.layout.deploy.backup' @{ Path = $Path; Backup = $backup }) -Level 'Info'
+}
+
+<#
+.SYNOPSIS
     Deploys the LayoutModification.json file
 .DESCRIPTION
     Copies the layout file to the appropriate location and restarts Start Menu
@@ -387,10 +409,11 @@ function Set-StartMenuLayout {
             $targetDir = Split-Path $targetPath -Parent
 
             if (-not (Test-Path $targetDir)) {
-                New-Item -Path $targetDir -ItemType Directory -Force | Out-Null
+                New-Item -Path $targetDir -ItemType Directory -Force -ErrorAction Stop | Out-Null
             }
 
-            $JsonContent | Out-File -FilePath $targetPath -Encoding UTF8 -Force
+            Backup-StartMenuLayout -Path $targetPath
+            $JsonContent | Out-File -FilePath $targetPath -Encoding UTF8 -Force -ErrorAction Stop
             Write-Status -Message (Get-LogString 'startmenu.layout.deploy.defaultprofile.success' @{ TargetPath = $targetPath }) -Level 'Success'
         }
         else {
@@ -399,10 +422,11 @@ function Set-StartMenuLayout {
             $targetDir = Split-Path $targetPath -Parent
 
             if (-not (Test-Path $targetDir)) {
-                New-Item -Path $targetDir -ItemType Directory -Force | Out-Null
+                New-Item -Path $targetDir -ItemType Directory -Force -ErrorAction Stop | Out-Null
             }
 
-            $JsonContent | Out-File -FilePath $targetPath -Encoding UTF8 -Force
+            Backup-StartMenuLayout -Path $targetPath
+            $JsonContent | Out-File -FilePath $targetPath -Encoding UTF8 -Force -ErrorAction Stop
             Write-Status -Message (Get-LogString 'startmenu.layout.deploy.currentuser.success' @{ TargetPath = $targetPath }) -Level 'Success'
 
             # Restart Start Menu
@@ -560,6 +584,10 @@ function Invoke-StartMenuOrganization {
         else {
             Write-Status -Message (Get-LogString 'startmenu.layout.deploy.currentuser.info') -Level 'Info'
         }
+    }
+
+    if (-not $deployed -or $stats.Failed -gt 0) {
+        throw (Get-LogString 'startmenu.layout.organization.failed' @{ Failed = $stats.Failed; Deployed = $deployed })
     }
 }
 

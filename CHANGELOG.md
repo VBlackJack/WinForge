@@ -6,6 +6,11 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Security
+
+- Scheduled deployments run as SYSTEM from a protected copy of the engine and of the profiles, that a standard user cannot modify. **Recreate the schedules made with an earlier version**: they still run from the installation folder. The old folder `%ProgramData%\WinForge\ScheduledProfiles` is not used any more and can be deleted by an administrator.
+- Removing a schedule deletes files only from a folder that standard users cannot change.
+
 ### Fixed
 
 - A release downloaded with a browser can install applications without unblocking the ZIP first. A clear message appears when a Windows group policy still refuses the scripts.
@@ -16,9 +21,17 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The restart notice stays in the summary until it is closed, and a cancelled batch keeps its summary.
 - A failed prerequisite no longer stops the following ones, and the ones that failed are named.
 - An application that was already present is no longer removed when a deployment is rolled back.
+- A Windows setting that could not be applied is reported and the deployment ends with an error, instead of a success.
+- A setting that a profile inherits is merged key by key: a child profile no longer drops the other settings of its parent.
+- A schedule keeps its local hour when daylight saving time changes.
+- One unreadable scheduled task no longer hides the others.
 
 ### Changed
 
+- A command-line deployment installs applications only. Windows settings and the Start menu are changed only with `-ApplySystemConfig`, which first lists every change; `-TestMode` lists them and makes none.
+- The profiles list only settings that WinForge really applies. The Enterprise profile no longer announces hardening, password, audit or compliance policies that were never applied.
+- DNS servers are changed only on the network adapters in use, never on a VPN or on a domain-joined PC. The previous values are written to the deployment log.
+- The startup blacklist is applied only with `-ApplyStartupBlacklist`, and the removed entries can be restored.
 - The weekly checks run in their own workflow, so a quiet period no longer switches off the required pull request checks.
 - Missing or insufficient coverage and files that could not be analyzed now fail the build.
 - The catalog freshness report skips sources already declared unavailable and flags Store identifiers declared as winget packages.

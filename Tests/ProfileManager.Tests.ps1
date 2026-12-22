@@ -828,3 +828,98 @@ Describe 'ProfileManager Integration Tests' {
         }
     }
 }
+
+Describe 'ProfileManager SystemConfig merge' {
+    BeforeAll {
+        $script:MergeDirectory = Join-Path $TestDrive 'Merge'
+        New-Item -Path $script:MergeDirectory -ItemType Directory -Force | Out-Null
+        '{"Name":"Parent","Version":"1.0.0","Applications":[],"SystemConfig":{"Explorer":{"ShowHiddenFiles":true,"ShowFileExtensions":true,"NavigationPaneOptimized":true,"DeveloperMode":false},"Network":{"DnsServers":["9.9.9.9","1.1.1.1"]}}}' |
+            Set-Content -Path (Join-Path $script:MergeDirectory 'Parent.json') -Encoding UTF8
+        '{"Name":"Child","Version":"1.0.0","Inherits":["Parent"],"Applications":[],"SystemConfig":{"Explorer":{"ShowHiddenFiles":false},"Network":{"DnsServers":["8.8.8.8"]}}}' |
+            Set-Content -Path (Join-Path $script:MergeDirectory 'Child.json') -Encoding UTF8
+
+        function ConvertTo-CanonicalText {
+            param($Value)
+            if ($Value -is [hashtable]) {
+                $pairs = foreach ($key in @($Value.Keys | Sort-Object)) { "$key=$(ConvertTo-CanonicalText $Value[$key])" }
+                return '{' + ($pairs -join ';') + '}'
+            }
+            if ($Value -is [array]) {
+                return '[' + (@(foreach ($item in $Value) { ConvertTo-CanonicalText $item }) -join ',') + ']'
+            }
+            return [string]$Value
+        }
+    }
+
+    It 'Merges nested keys, the child winning key by key and arrays being replaced' {
+        $config = (Get-DeploymentProfile -ProfileName 'Child' -ProfilesDirectory $script:MergeDirectory).SystemConfig
+
+        $config.Explorer.Count | Should -Be 4
+        $config.Explorer.ShowHiddenFiles | Should -BeFalse
+        $config.Explorer.ShowFileExtensions | Should -BeTrue
+        $config.Explorer.NavigationPaneOptimized | Should -BeTrue
+        ($config.Network.DnsServers -is [array]) | Should -BeTrue
+        @($config.Network.DnsServers) | Should -Be @('8.8.8.8')
+    }
+
+    It 'Does not mutate the cached parent profile' {
+        Get-DeploymentProfile -ProfileName 'Child' -ProfilesDirectory $script:MergeDirectory | Out-Null
+        $parent = (Get-DeploymentProfile -ProfileName 'Parent' -ProfilesDirectory $script:MergeDirectory).SystemConfig
+
+        $parent.Explorer.ShowHiddenFiles | Should -BeTrue
+        @($parent.Network.DnsServers) | Should -Be @('9.9.9.9', '1.1.1.1')
+    }
+
+    It 'Keeps the exact effective configuration of the shipped <Name> profile' -ForEach @(
+        @{ Name = 'Base'; Expected = '{Explorer={NavigationPaneOptimized=True;ShowFileExtensions=True;ShowHiddenFiles=True};Network={DnsServers=[9.9.9.9,1.1.1.1]};Performance={DisableVisualEffects=False;OptimizeServices=True};Privacy={DisableTelemetry=True;MinimalDataCollection=True};Security={Firewall=True;WindowsDefender=True};Taskbar={DisableWidgets=True;SearchMode=icon_only;StartAlignment=left}}' }
+        @{ Name = 'Office'; Expected = '{Explorer={NavigationPaneOptimized=True;ShowFileExtensions=True;ShowHiddenFiles=True};Network={DnsServers=[9.9.9.9,1.1.1.1]};Performance={DisableVisualEffects=False;OptimizeServices=False;PowerPlan=Balanced};Privacy={DisableTelemetry=True;MinimalDataCollection=True};Security={Firewall=True;WindowsDefender=True};Taskbar={DisableWidgets=True;SearchMode=icon_only;StartAlignment=left}}' }
+        @{ Name = 'Gaming'; Expected = '{Explorer={NavigationPaneOptimized=True;ShowFileExtensions=True;ShowHiddenFiles=True};Network={DnsServers=[];GamingOptimizations=True};Performance={DisableVisualEffects=True;GameMode=True;OptimizeServices=False;PowerPlan=High Performance};Privacy={DisableTelemetry=True;MinimalDataCollection=True};Security={Firewall=True;WindowsDefender=True};Taskbar={DisableWidgets=True;SearchMode=icon_only;StartAlignment=left}}' }
+        @{ Name = 'Personnel'; Expected = '{Explorer={DeveloperMode=False;NavigationPaneOptimized=False;ShowFileExtensions=True;ShowHiddenFiles=True};Network={DnsServers=[];GamingOptimizations=True};Performance={DisableVisualEffects=True;GameMode=True;OptimizeServices=False;PowerPlan=High Performance};Privacy={DisableTelemetry=True;MinimalDataCollection=True};Security={Firewall=True;WindowsDefender=True};Taskbar={DisableWidgets=True;SearchMode=icon_only;StartAlignment=left}}' }
+        @{ Name = 'Enterprise'; Expected = '{Explorer={NavigationPaneOptimized=True;ShowFileExtensions=True;ShowHiddenFiles=True};Network={DnsServers=[9.9.9.9,149.112.112.112]};Performance={DisableVisualEffects=False;OptimizeServices=True;PowerPlan=Balanced};Privacy={DisableActivityHistory=True;DisableTelemetry=True;MinimalDataCollection=True};Security={Firewall=True;WindowsDefender=True};Taskbar={DisableWidgets=True;SearchMode=icon_only;StartAlignment=left}}' }
+    ) {
+        $config = (Get-DeploymentProfile -ProfileName $Name -ProfilesDirectory $script:ProfilesDirectory).SystemConfig
+
+        ConvertTo-CanonicalText $config | Should -BeExactly $Expected
+    }
+
+    It 'Says in the shipped <Name> description that settings apply on request' -ForEach @(
+        @{ Name = 'Base' }, @{ Name = 'Office' }, @{ Name = 'Gaming' }, @{ Name = 'Personnel' }, @{ Name = 'Enterprise' }
+    ) {
+        $description = (Get-DeploymentProfile -ProfileName $Name -ProfilesDirectory $script:ProfilesDirectory).Description
+
+        $description | Should -Match '^Installs '
+        $description | Should -Match 'only on request \(-ApplySystemConfig\)'
+    }
+
+    It 'Resolves a parent whose name has spaces and accents' {
+        $name = 'Poste d' + [char]0x00E9 + 'veloppeur 2'
+        "{`"Name`":`"$name`",`"Version`":`"1.0.0`",`"Applications`":[],`"SystemConfig`":{`"Privacy`":{`"DisableTelemetry`":true}}}" |
+            Set-Content -Path (Join-Path $script:MergeDirectory "$name.json") -Encoding UTF8
+        "{`"Name`":`"Heir`",`"Version`":`"1.0.0`",`"Inherits`":[`"$name`"],`"Applications`":[]}" |
+            Set-Content -Path (Join-Path $script:MergeDirectory 'Heir.json') -Encoding UTF8
+
+        $result = Get-DeploymentProfile -ProfileName 'Heir' -ProfilesDirectory $script:MergeDirectory
+
+        $result.SystemConfig.Privacy.DisableTelemetry | Should -BeTrue
+        Get-ProfilePath -ProfileName " $name " -ProfilesDirectory $script:MergeDirectory | Should -Match '2\.json$'
+    }
+
+    It 'Refuses the unsafe profile name <Value>' -ForEach @(
+        @{ Value = '..\Base' }, @{ Value = 'sub/Base' }, @{ Value = 'Base.backup' }, @{ Value = '   ' }, @{ Value = ('a' * 65) }
+    ) {
+        { Get-ProfilePath -ProfileName $Value -ProfilesDirectory $script:ProfilesDirectory } | Should -Throw
+    }
+
+    It 'Loads an AppId object without Priority, Required or Overrides' {
+        $app = Resolve-ApplicationReference -AppReference ([PSCustomObject]@{ AppId = 'GoogleChrome' })
+
+        $app.Name | Should -Be 'Google Chrome'
+        $app.Priority | Should -Not -BeNullOrEmpty
+    }
+
+    It 'Loads a profile without Description, Inherits or SystemConfig' {
+        '{"Name":"Bare","Version":"1.0.0","Applications":[]}' | Set-Content -Path (Join-Path $script:MergeDirectory 'Bare.json')
+
+        { Get-DeploymentProfile -ProfileName 'Bare' -ProfilesDirectory $script:MergeDirectory } | Should -Not -Throw
+    }
+}

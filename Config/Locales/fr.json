@@ -65,7 +65,8 @@
     },
     "localization": {
       "load_failed": "Echec du chargement du module de localisation : {Error}"
-    }
+    },
+    "internet_check_failed": "Échec du test de connexion Internet : {Error}"
   },
   "install": {
     "starting": "Démarrage de l'installation de {AppName}...",
@@ -392,14 +393,22 @@
     "applications": {
       "total": "Applications totales : {Count}",
       "required": "Requises : {Count}",
-      "optional": "Optionnelles : {Count}"
+      "optional": "Optionnelles : {Count}",
+      "db_not_available": "Base d'applications indisponible : '{AppId}' ne peut pas être résolu.",
+      "not_found_in_db": "Application '{AppId}' absente de la base.",
+      "unknown_format": "Une entrée d'application a un format inconnu et est ignorée."
     },
     "validation": {
       "invalid_appids": "Le profil contient {Count} AppId(s) invalide(s) : {AppIds}",
       "all_appids_valid": "Les {Count} AppIds ont été validés avec succès",
       "validating_profile": "Validation du profil : {Name}",
       "complete": "Validation des profils terminée : {Valid}/{Total} valides",
-      "failed": "Échec de la validation du profil : {Error}"
+      "failed": "Échec de la validation du profil : {Error}",
+      "invalid_name": "Nom de profil invalide '{Name}' : utiliser lettres, chiffres, espaces, traits d'union et soulignés.",
+      "name_too_long": "Le nom du profil est trop long (64 caractères au plus).",
+      "path_traversal": "Le profil '{Name}' désigne un emplacement hors du dossier des profils.",
+      "schema_failed": "Le profil {Path} ne respecte pas le schéma : {Errors}",
+      "schema_skipped": "Validation du schéma de profil ignorée : {Error}"
     }
   },
   "system": {
@@ -739,7 +748,8 @@
     "group_header": "[{GroupName}]",
     "app_name": "  - {Name}",
     "app_command": "    Commande : {Command}",
-    "app_path": "    Chemin : {Path}"
+    "app_path": "    Chemin : {Path}",
+    "failed_count": "Désactivation impossible : {Count}"
   },
   "startmenu": {
     "title": "=== Configuration du menu Démarrer ===",
@@ -821,7 +831,8 @@
         },
         "starting": "Deploiement de la disposition du menu Demarrer...",
         "success": "\nDisposition deployee avec succes !",
-        "error": "Erreur lors du deploiement de la disposition : {ErrorMessage}"
+        "error": "Erreur lors du deploiement de la disposition : {ErrorMessage}",
+        "backup": "Ancien {Path} sauvegardé dans {Backup}"
       },
       "restart": {
         "starting": "Redemarrage de l'experience du menu Demarrer...",
@@ -829,7 +840,8 @@
         "failed": "Impossible de redemarrer le menu Demarrer automatiquement. Veuillez vous deconnecter puis vous reconnecter."
       },
       "organization": {
-        "starting": "Demarrage de l'organisation du menu Demarrer (methode LayoutModification.json)..."
+        "starting": "Demarrage de l'organisation du menu Demarrer (methode LayoutModification.json)...",
+        "failed": "Échec de l'organisation du menu Démarrer : {Failed} raccourci(s) non copié(s), disposition déployée : {Deployed}"
       },
       "shortcuts": {
         "scanning": "Analyse des raccourcis du bureau...",
@@ -850,7 +862,9 @@
           "item": "  - {Category} ({Count} applications)"
         }
       }
-    }
+    },
+    "backup_reparse_point": "Le dossier de sauvegarde ne doit pas traverser de point d'analyse : {Path}",
+    "backup_unsafe_folder": "Le dossier {Path} n'est pas fiable : il doit appartenir aux administrateurs ou à SYSTEM et personne d'autre ne doit pouvoir le modifier. Un administrateur doit le supprimer."
   },
   "validation": {
     "config": {
@@ -909,9 +923,7 @@
     },
     "taskbar": {
       "configuring": "Configuration de la barre des tâches...",
-      "applied": "Configuration de la barre des tâches appliquée",
-      "permissions_warning": "Certains paramètres de la barre des tâches nécessitent des permissions supplémentaires",
-      "partial_applied": "Configuration de la barre des tâches partiellement appliquée"
+      "applied": "Configuration de la barre des tâches appliquée"
     },
     "network": {
       "configuring": "Configuration des paramètres réseau...",
@@ -922,14 +934,17 @@
       "dns_completed": "Configuration DNS terminée ({Count} adaptateur(s))",
       "no_valid_dns": "Aucun serveur DNS valide trouvé dans la configuration",
       "dns_error": "Erreur de configuration DNS : {Error}",
-      "gaming_optimizations": "Application des optimisations réseau gaming...",
+      "gaming_optimizations": "Envoi des petits paquets réseau sans attendre...",
       "qos_optimization": "Activation de l'optimisation QoS...",
-      "developer_optimizations": "Application des optimisations réseau développeur...",
-      "applied": "Configuration réseau appliquée"
+      "applied": "Configuration réseau appliquée",
+      "domain_joined": "ordinateur membre d'un domaine",
+      "dns_skipped": "Serveurs DNS inchangés : {Reason}",
+      "no_adapter": "aucune carte physique ou Hyper-V externe active avec une passerelle IPv4 par défaut",
+      "dns_rejected": "L'entrée DNS '{Entry}' n'est pas une adresse IPv4 : elle n'est pas appliquée."
     },
     "privacy": {
       "configuring": "Configuration des paramètres de confidentialité...",
-      "disabling_telemetry": "Désactivation de la télémétrie...",
+      "disabling_telemetry": "Réduction de la télémétrie au minimum que cette édition de Windows autorise...",
       "telemetry_service_error": "Impossible de désactiver le service {Service}",
       "minimal_data": "Configuration de la collecte de données minimale...",
       "disabling_cortana": "Désactivation de Cortana...",
@@ -939,7 +954,7 @@
     },
     "performance": {
       "configuring": "Configuration des paramètres de performance...",
-      "disabling_visual_effects": "Désactivation des effets visuels pour meilleures performances...",
+      "disabling_visual_effects": "Enregistrement du choix \"meilleures performances\" pour les effets visuels...",
       "optimizing_services": "Optimisation des services Windows (mode sécurisé)...",
       "service_disabled": "Désactivé : {Service}",
       "service_disable_failed": "Impossible de désactiver : {Service}",
@@ -963,7 +978,75 @@
     },
     "completed": "Configuration système terminée avec succès",
     "restart_note": "Note : Certaines modifications peuvent nécessiter un redémarrage du système pour prendre effet",
-    "failed": "Échec de la configuration système : {Error}"
+    "failed": "Échec de la configuration système : {Error}",
+    "unknown_section": "Section de configuration système inconnue '{Section}' : elle n'est pas appliquée.",
+    "unknown_key": "Clé de configuration système inconnue '{Section}.{Key}' : elle n'est pas appliquée.",
+    "section_failed": "Échec de la section de configuration système '{Section}' : {Error}",
+    "plan": {
+      "services_disabled": "Services désactivés : {Services}",
+      "services_manual": "Services passés en démarrage manuel : {Services}",
+      "explorer_restart": "L'Explorateur Windows est redémarré",
+      "Network": {
+        "DnsServers": "remplacer les serveurs DNS des cartes listées ci-dessous (cartes physiques et cartes Hyper-V externes, actives et avec une passerelle IPv4 par défaut)",
+        "QoSOptimization": "supprimer la bande passante réservée par la QoS",
+        "GamingOptimizations": "envoyer les petits paquets réseau sans attendre sur ces cartes, nécessite un redémarrage"
+      },
+      "Performance": {
+        "OptimizeServices": "désactiver ou passer en manuel les services ci-dessous",
+        "DisableVisualEffects": "enregistrer le choix \"meilleures performances\" pour les effets visuels (les effets ne sont pas désactivés pour autant)",
+        "PowerPlan": "changer le mode de gestion de l'alimentation",
+        "GameMode": "activer le mode Jeu"
+      },
+      "Privacy": {
+        "DisableTelemetry": "réduire la télémétrie au minimum que cette édition de Windows autorise",
+        "MinimalDataCollection": "désactiver l'identifiant de publicité, le suivi des lancements et les suggestions",
+        "DisableActivityHistory": "désactiver l'historique d'activité",
+        "DisableCortana": "désactiver Cortana",
+        "DisableConsumerFeatures": "désactiver les applications promues",
+        "DisableWindowsTips": "désactiver les conseils Windows"
+      },
+      "Security": {
+        "DeveloperMode": "activer le mode développeur",
+        "Firewall": "activer le pare-feu Windows pour tous les profils"
+      },
+      "Explorer": {
+        "ShowHiddenFiles": "afficher les fichiers cachés",
+        "ShowFileExtensions": "afficher les extensions de fichiers",
+        "NavigationPaneOptimized": "afficher tous les dossiers dans le volet de navigation",
+        "ShowLibraries": "afficher les bibliothèques dans le volet de navigation",
+        "ExpandToOpenFolder": "déplier le volet de navigation jusqu'au dossier ouvert",
+        "ShowSyncProviderNotifications": "afficher les notifications et l'état de synchronisation",
+        "ShowFullPathInTitleBar": "afficher le chemin complet dans la barre de titre",
+        "LaunchFolderWindowsInSeparateProcess": "ouvrir les dossiers dans un processus séparé",
+        "DeveloperMode": "activer le mode développeur"
+      },
+      "Taskbar": {
+        "DisableWidgets": "masquer les widgets pour tous les comptes (stratégie machine)",
+        "StartAlignment": "aligner les icônes de la barre des tâches",
+        "SearchMode": "définir l'apparence de la recherche",
+        "HideTaskView": "masquer le bouton Vue des tâches",
+        "HideChat": "masquer l'icône Conversation"
+      },
+      "dns_adapters": "Cartes : {Adapters}",
+      "dns_domain_joined": "Ignoré : ordinateur membre d'un domaine",
+      "dns_no_adapter": "Aucune carte éligible",
+      "dns_unreadable": "Cartes illisibles : {Error}",
+      "account": "Les réglages par utilisateur sont écrits pour le compte {Account}",
+      "account_mismatch": "Les réglages propres à un utilisateur vont à {Account}, et non à {Desktop}, qui utilise ce bureau.",
+      "invalid_value": "valeur invalide, non appliquée",
+      "invalid_entries": "Entrées invalides, non appliquées : {Entries}"
+    },
+    "previous": {
+      "dns": "Avant modification, DNS de la carte '{Adapter}' (index {Index}), {Mode} : {Servers}",
+      "service": "Avant modification, service {Service} : démarrage {StartType}, {Status}",
+      "firewall": "Avant modification, profil de pare-feu {Profile} : activé {Enabled}",
+      "power_plan": "Avant modification, mode d'alimentation : {Plan}",
+      "unreadable": "État {Item} précédent illisible : {Error}",
+      "registry": "Avant modification, registre {Path}\\{Name} : {Previous}",
+      "absent": "n'existait pas",
+      "delayed_start": "(démarrage différé)"
+    },
+    "unknown_value": "Valeur inconnue '{Value}' pour {Name} : rien n'est modifié."
   },
   "rollback": {
     "initialized": "Session de restauration initialisée : {SessionId}",
@@ -1612,7 +1695,17 @@
     "stats_title": "Statistiques des profils utilisateur",
     "total_profiles": "Total des profils : {Count}",
     "unique_apps": "Applications uniques : {Count}",
-    "directory": "Répertoire des profils : {Path}"
+    "directory": "Répertoire des profils : {Path}",
+    "error": {
+      "createDirFailed": "Impossible de créer le dossier des profils utilisateur : {Error}",
+      "removeFailed": "Impossible de supprimer le profil utilisateur : {Error}",
+      "exportFailed": "Impossible d'exporter le profil utilisateur : {Error}",
+      "confirmRequired": "La suppression demande une confirmation : utiliser -Confirm ou -Force.",
+      "invalidFormat": "Le fichier n'est pas un profil utilisateur WinForge.",
+      "loadFailed": "Impossible de charger le profil utilisateur : {Error}",
+      "saveFailed": "Impossible d'enregistrer le profil utilisateur : {Error}",
+      "alreadyExistsOverwrite": "Un profil nommé '{Name}' existe déjà : utiliser -Force pour le remplacer."
+    }
   },
   "plugins": {
     "initialized": "Gestionnaire de plugins initialisé",
@@ -1930,7 +2023,24 @@
       "startFailed": "Échec du démarrage du déploiement planifié : {Error}",
       "listFailed": "Échec de la liste des déploiements planifiés : {Error}",
       "profileNotFound": "Profil non trouvé : {Name}",
-      "invalidTime": "Heure planifiée invalide - doit être dans le futur"
+      "invalidTime": "Heure planifiée invalide - doit être dans le futur",
+      "reparsePoint": "Le stockage des déploiements planifiés ne doit pas traverser de point d'analyse : {Path}",
+      "engineVerification": "La copie du moteur ne correspond pas à sa source : {Path}",
+      "invalidDirectory": "Suppression refusée : identifiant de déploiement non valide : {Id}",
+      "powerShell7Required": "Les déploiements planifiés exécutés par SYSTEM exigent une installation de PowerShell 7 pour toute la machine.",
+      "unsafeDirectory": "Le dossier {Path} n'est pas fiable : il doit appartenir aux administrateurs ou à SYSTEM et personne d'autre ne doit pouvoir le modifier. Un administrateur doit le supprimer.",
+      "directoryExists": "Le dossier du déploiement existe déjà : {Path}. Un administrateur doit le supprimer.",
+      "sourceLink": "Le dossier de WinForge ne doit contenir ni lien symbolique ni jonction : {Path}",
+      "taskRunning": "Le déploiement planifié {Id} est en cours d'exécution : le supprimer une fois l'exécution terminée.",
+      "readFailed": "Impossible de lire la tâche de déploiement planifié {Name} : {Error}"
+    },
+    "description": {
+      "summary": "Déploiement planifié WinForge : profil '{Profile}', créé par {User} le {Date}",
+      "pinnedVersion": "Cette planification conserve la version {Version} de WinForge, celle avec laquelle elle a été créée."
+    },
+    "warning": {
+      "needsRecreation": "Le déploiement planifié {Id} s'exécute depuis un dossier non protégé. Supprimez-le puis créez-le à nouveau.",
+      "cleanupFailed": "Impossible de supprimer les fichiers du déploiement {Id} : {Error}"
     }
   },
   "security": {
@@ -2110,6 +2220,21 @@
     "validating_sources": "Validation des sources d'installation pour les applications du profil...",
     "validation_complete": "Validation des sources terminee.",
     "critical_no_sources": "ATTENTION : {Count} application(s) n'ont aucune source d'installation saine.",
-    "repairing_sources": "Tentative de reparation automatique des sources..."
+    "repairing_sources": "Tentative de reparation automatique des sources...",
+    "restarting_ps7": "Redémarrage du déploiement dans PowerShell 7 : {Path}",
+    "system_changes_skipped": "Modifications Windows demandées et ignorées : {Names}",
+    "startup_blacklist_result": "Liste noire de démarrage : {Disabled} entrées désactivées, {Failed} en échec.",
+    "startup_blacklist_not_applied": "La liste noire de démarrage n'a pas pu être appliquée.",
+    "startup_blacklist_not_requested": "Programmes de démarrage inchangés (utiliser -ApplyStartupBlacklist pour appliquer la liste noire).",
+    "restart_required": "Redémarrez Windows pour terminer {Count} installation(s).",
+    "prerequisites_incomplete": "Des étapes de prérequis ont échoué : {Steps}. Le déploiement continue.",
+    "update_unavailable_count": "Installées, mais impossibles à mettre à jour : {Count}",
+    "system_changes_not_requested": "Réglages Windows et menu Démarrer inchangés. Ajoutez -ApplySystemConfig pour les appliquer.",
+    "system_plan_title": "Modifications de Windows :",
+    "system_plan_preview_title": "Modifications de Windows que -ApplySystemConfig effectuerait :",
+    "system_plan_start_menu_organization": "Menu Démarrer : copier les raccourcis du bureau, groupés par catégorie, dans le menu Démarrer de tous les utilisateurs, et remplacer LayoutModification.json (sauvegardé avant)",
+    "system_plan_start_menu_pinning": "Menu Démarrer : appliquer la disposition épinglée à l'utilisateur courant et réécrire celle de l'utilisateur par défaut (nouveaux comptes)",
+    "system_changes_failed": "Modifications Windows demandées et en échec : {Names}",
+    "system_changes_skip_switch": "Réglages Windows, menu Démarrer et programmes de démarrage inchangés : -SkipSystemConfig a été demandé."
   }
 }

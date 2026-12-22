@@ -65,7 +65,8 @@
     },
     "localization": {
       "load_failed": "Failed to load Localization module: {Error}"
-    }
+    },
+    "internet_check_failed": "Internet connectivity check failed: {Error}"
   },
   "install": {
     "starting": "Starting installation of {AppName}...",
@@ -392,14 +393,22 @@
     "applications": {
       "total": "Total applications: {Count}",
       "required": "Required: {Count}",
-      "optional": "Optional: {Count}"
+      "optional": "Optional: {Count}",
+      "db_not_available": "Application database not available: '{AppId}' cannot be resolved.",
+      "not_found_in_db": "Application '{AppId}' was not found in the database.",
+      "unknown_format": "An application entry has an unknown format and is ignored."
     },
     "validation": {
       "invalid_appids": "Profile contains {Count} invalid AppId(s): {AppIds}",
       "all_appids_valid": "All {Count} AppIds validated successfully",
       "validating_profile": "Validating profile: {Name}",
       "complete": "Profile validation complete: {Valid}/{Total} valid",
-      "failed": "Failed to validate profile: {Error}"
+      "failed": "Failed to validate profile: {Error}",
+      "invalid_name": "Invalid profile name '{Name}': use letters, digits, spaces, hyphens and underscores.",
+      "name_too_long": "The profile name is too long (64 characters at most).",
+      "path_traversal": "Profile '{Name}' points outside the profiles folder.",
+      "schema_failed": "Profile {Path} does not match the schema: {Errors}",
+      "schema_skipped": "Profile schema validation skipped: {Error}"
     }
   },
   "system": {
@@ -739,7 +748,8 @@
     "group_header": "[{GroupName}]",
     "app_name": "  - {Name}",
     "app_command": "    Command: {Command}",
-    "app_path": "    Path: {Path}"
+    "app_path": "    Path: {Path}",
+    "failed_count": "Could not disable: {Count}"
   },
   "startmenu": {
     "title": "=== Start Menu Configuration ===",
@@ -821,7 +831,8 @@
         },
         "starting": "Deploying Start Menu layout...",
         "success": "\nLayout deployed successfully!",
-        "error": "Error deploying layout: {ErrorMessage}"
+        "error": "Error deploying layout: {ErrorMessage}",
+        "backup": "Previous {Path} backed up to {Backup}"
       },
       "restart": {
         "starting": "Restarting Start Menu experience...",
@@ -829,7 +840,8 @@
         "failed": "Could not restart Start Menu automatically. Please log off and log back in."
       },
       "organization": {
-        "starting": "Starting Start Menu organization (LayoutModification.json method)..."
+        "starting": "Starting Start Menu organization (LayoutModification.json method)...",
+        "failed": "Start menu organization failed: {Failed} shortcut(s) not copied, layout deployed: {Deployed}"
       },
       "shortcuts": {
         "scanning": "Scanning desktop shortcuts...",
@@ -850,7 +862,9 @@
           "item": "  - {Category} ({Count} apps)"
         }
       }
-    }
+    },
+    "backup_reparse_point": "The backup folder must not traverse reparse points: {Path}",
+    "backup_unsafe_folder": "The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it."
   },
   "validation": {
     "config": {
@@ -909,9 +923,7 @@
     },
     "taskbar": {
       "configuring": "Configuring Taskbar...",
-      "applied": "Taskbar configuration applied",
-      "permissions_warning": "Some taskbar settings require additional permissions",
-      "partial_applied": "Taskbar configuration partially applied"
+      "applied": "Taskbar configuration applied"
     },
     "network": {
       "configuring": "Configuring Network settings...",
@@ -922,14 +934,17 @@
       "dns_completed": "DNS configuration completed ({Count} adapter(s))",
       "no_valid_dns": "No valid DNS servers found in configuration",
       "dns_error": "DNS configuration error: {Error}",
-      "gaming_optimizations": "Applying gaming network optimizations...",
+      "gaming_optimizations": "Sending small network packets without waiting...",
       "qos_optimization": "Enabling QoS optimization...",
-      "developer_optimizations": "Applying developer network optimizations...",
-      "applied": "Network configuration applied"
+      "applied": "Network configuration applied",
+      "domain_joined": "domain-joined computer",
+      "dns_skipped": "DNS servers left unchanged: {Reason}",
+      "no_adapter": "no physical or Hyper-V external adapter that is up and has an IPv4 default gateway",
+      "dns_rejected": "DNS server entry '{Entry}' is not an IPv4 address: it is not applied."
     },
     "privacy": {
       "configuring": "Configuring Privacy settings...",
-      "disabling_telemetry": "Disabling telemetry...",
+      "disabling_telemetry": "Reducing telemetry to the minimum that this Windows edition allows...",
       "telemetry_service_error": "Could not disable {Service} service",
       "minimal_data": "Configuring minimal data collection...",
       "disabling_cortana": "Disabling Cortana...",
@@ -939,7 +954,7 @@
     },
     "performance": {
       "configuring": "Configuring Performance settings...",
-      "disabling_visual_effects": "Disabling visual effects for best performance...",
+      "disabling_visual_effects": "Recording the best performance choice for visual effects...",
       "optimizing_services": "Optimizing Windows services (safe mode)...",
       "service_disabled": "Disabled: {Service}",
       "service_disable_failed": "Could not disable: {Service}",
@@ -963,7 +978,75 @@
     },
     "completed": "System configuration completed successfully",
     "restart_note": "Note: Some changes may require a system restart to take full effect",
-    "failed": "System configuration failed: {Error}"
+    "failed": "System configuration failed: {Error}",
+    "unknown_section": "Unknown system configuration section '{Section}': it is not applied.",
+    "unknown_key": "Unknown system configuration key '{Section}.{Key}': it is not applied.",
+    "section_failed": "System configuration section '{Section}' failed: {Error}",
+    "plan": {
+      "services_disabled": "Services disabled: {Services}",
+      "services_manual": "Services set to manual start: {Services}",
+      "explorer_restart": "Windows Explorer is restarted",
+      "Network": {
+        "DnsServers": "replace the DNS servers of the adapters listed below (physical and Hyper-V external adapters that are up and have an IPv4 default gateway)",
+        "QoSOptimization": "remove the reserved QoS bandwidth",
+        "GamingOptimizations": "send small network packets without waiting on these adapters, needs a restart"
+      },
+      "Performance": {
+        "OptimizeServices": "disable or set to manual the services below",
+        "DisableVisualEffects": "record \"best performance\" as the visual effects choice (the effects are not switched off by this)",
+        "PowerPlan": "change the power plan",
+        "GameMode": "turn on Game Mode"
+      },
+      "Privacy": {
+        "DisableTelemetry": "reduce telemetry to the minimum that this Windows edition allows",
+        "MinimalDataCollection": "turn off the advertising ID, app launch tracking and suggestions",
+        "DisableActivityHistory": "turn off the activity history",
+        "DisableCortana": "turn off Cortana",
+        "DisableConsumerFeatures": "turn off promoted applications",
+        "DisableWindowsTips": "turn off Windows tips"
+      },
+      "Security": {
+        "DeveloperMode": "turn on Developer Mode",
+        "Firewall": "turn on the Windows Firewall for all profiles"
+      },
+      "Explorer": {
+        "ShowHiddenFiles": "show hidden files",
+        "ShowFileExtensions": "show file name extensions",
+        "NavigationPaneOptimized": "show all folders in the navigation pane",
+        "ShowLibraries": "show Libraries in the navigation pane",
+        "ExpandToOpenFolder": "expand the navigation pane to the open folder",
+        "ShowSyncProviderNotifications": "show sync provider notifications and status",
+        "ShowFullPathInTitleBar": "show the full path in the title bar",
+        "LaunchFolderWindowsInSeparateProcess": "open folder windows in a separate process",
+        "DeveloperMode": "turn on Developer Mode"
+      },
+      "Taskbar": {
+        "DisableWidgets": "hide widgets for all accounts (machine policy)",
+        "StartAlignment": "align the taskbar icons",
+        "SearchMode": "set the look of the taskbar search",
+        "HideTaskView": "hide the Task View button",
+        "HideChat": "hide the Chat icon"
+      },
+      "dns_adapters": "Adapters: {Adapters}",
+      "dns_domain_joined": "Skipped: domain-joined computer",
+      "dns_no_adapter": "No eligible adapter",
+      "dns_unreadable": "Adapters could not be read: {Error}",
+      "account": "Per-user settings are written to the account {Account}",
+      "account_mismatch": "The settings of one user go to {Account}, not to {Desktop}, who is using this desktop.",
+      "invalid_value": "invalid value, not applied",
+      "invalid_entries": "Invalid entries, not applied: {Entries}"
+    },
+    "previous": {
+      "dns": "Before the change, DNS of adapter '{Adapter}' (index {Index}), {Mode}: {Servers}",
+      "service": "Before the change, service {Service}: start type {StartType}, {Status}",
+      "firewall": "Before the change, firewall profile {Profile}: enabled {Enabled}",
+      "power_plan": "Before the change, power plan: {Plan}",
+      "unreadable": "Previous {Item} state could not be read: {Error}",
+      "registry": "Before the change, registry {Path}\\{Name} : {Previous}",
+      "absent": "did not exist",
+      "delayed_start": "(delayed start)"
+    },
+    "unknown_value": "Unknown value '{Value}' for {Name}: nothing is changed for it."
   },
   "rollback": {
     "initialized": "Rollback session initialized: {SessionId}",
@@ -1612,7 +1695,17 @@
     "stats_title": "User Profile Statistics",
     "total_profiles": "Total profiles: {Count}",
     "unique_apps": "Unique applications: {Count}",
-    "directory": "Profiles directory: {Path}"
+    "directory": "Profiles directory: {Path}",
+    "error": {
+      "createDirFailed": "The user profiles folder could not be created: {Error}",
+      "removeFailed": "The user profile could not be removed: {Error}",
+      "exportFailed": "The user profile could not be exported: {Error}",
+      "confirmRequired": "Removal needs confirmation: use -Confirm or -Force.",
+      "invalidFormat": "The file is not a WinForge user profile.",
+      "loadFailed": "The user profile could not be loaded: {Error}",
+      "saveFailed": "The user profile could not be saved: {Error}",
+      "alreadyExistsOverwrite": "A profile named '{Name}' already exists: use -Force to replace it."
+    }
   },
   "plugins": {
     "initialized": "Plugin manager initialized",
@@ -1930,7 +2023,24 @@
       "startFailed": "Failed to start scheduled deployment: {Error}",
       "listFailed": "Failed to list scheduled deployments: {Error}",
       "profileNotFound": "Profile not found: {Name}",
-      "invalidTime": "Invalid scheduled time - must be in the future"
+      "invalidTime": "Invalid scheduled time - must be in the future",
+      "reparsePoint": "Scheduled deployment storage must not traverse reparse points: {Path}",
+      "engineVerification": "The engine copy does not match its source: {Path}",
+      "invalidDirectory": "Refusing to delete a folder for an invalid deployment ID: {Id}",
+      "powerShell7Required": "Scheduled SYSTEM deployments require a machine-wide PowerShell 7 installation.",
+      "unsafeDirectory": "The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.",
+      "directoryExists": "The deployment folder already exists: {Path}. An administrator must delete it.",
+      "sourceLink": "The WinForge folder must not contain symbolic links or junctions: {Path}",
+      "taskRunning": "The scheduled deployment {Id} is running: remove it once the run is over.",
+      "readFailed": "Failed to read the scheduled deployment task {Name}: {Error}"
+    },
+    "description": {
+      "summary": "WinForge scheduled deployment: Profile '{Profile}', Created by {User} on {Date}",
+      "pinnedVersion": "This schedule keeps WinForge version {Version}, the one it was created with."
+    },
+    "warning": {
+      "needsRecreation": "Scheduled deployment {Id} runs from a folder that is not protected. Remove it and create it again.",
+      "cleanupFailed": "Could not delete the files of deployment {Id}: {Error}"
     }
   },
   "security": {
@@ -2110,6 +2220,21 @@
     "validating_sources": "Validating installation sources for profile applications...",
     "validation_complete": "Source validation complete.",
     "critical_no_sources": "WARNING: {Count} application(s) have no healthy installation sources.",
-    "repairing_sources": "Attempting automatic source repair..."
+    "repairing_sources": "Attempting automatic source repair...",
+    "restarting_ps7": "Restarting the deployment in PowerShell 7: {Path}",
+    "system_changes_skipped": "Requested Windows changes skipped: {Names}",
+    "startup_blacklist_result": "Startup blacklist: {Disabled} entries disabled, {Failed} failed.",
+    "startup_blacklist_not_applied": "The startup blacklist could not be applied.",
+    "startup_blacklist_not_requested": "Startup programs left unchanged (use -ApplyStartupBlacklist to apply the blacklist).",
+    "restart_required": "Restart Windows to finish {Count} installation(s).",
+    "prerequisites_incomplete": "Some prerequisite steps failed: {Steps}. The deployment continues.",
+    "update_unavailable_count": "Installed, but cannot be updated: {Count}",
+    "system_changes_not_requested": "Windows settings and Start menu left unchanged. Add -ApplySystemConfig to apply them.",
+    "system_plan_title": "Changes to Windows:",
+    "system_plan_preview_title": "Changes to Windows that -ApplySystemConfig would make:",
+    "system_plan_start_menu_organization": "Start menu: copy the desktop shortcuts, grouped by category, into the Start menu of all users, and replace LayoutModification.json (backed up first)",
+    "system_plan_start_menu_pinning": "Start menu: apply the pinned layout to the current user and rewrite the layout of the Default user (new accounts)",
+    "system_changes_failed": "Requested Windows changes that failed: {Names}",
+    "system_changes_skip_switch": "Windows settings, Start menu and startup programs left unchanged: -SkipSystemConfig was given."
   }
 }

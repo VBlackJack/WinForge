@@ -1,6 +1,6 @@
 {
   "Name": "Base",
-  "Description": "Universal foundation profile with essential tools and professional diagnostic suite (v3.7.2 - Database Mode)",
+  "Description": "Installs browsers, media, file, diagnostic and security utilities. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": [],
   "Applications": [

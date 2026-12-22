@@ -71,7 +71,190 @@ $script:StartupLocations = @{
     CommonStartup = [Environment]::GetFolderPath('CommonStartup')
 }
 
+# === BACKUP SETTINGS ===
+
+# Removed entries are saved below this folder of the local application data
+$script:BackupRelativePath = 'WinForge\Backups\Startup'
+$script:BackupTimestampFormat = 'yyyyMMdd_HHmmss'
+
 # === HELPER FUNCTIONS ===
+
+function Get-StartupBackupDirectory {
+    <#
+    .SYNOPSIS
+        Returns the backup folder of the current run.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $script:BackupRelativePath
+    return Join-Path $root (Get-Date -Format $script:BackupTimestampFormat)
+}
+
+function Save-StartupBackupRecord {
+    <#
+    .SYNOPSIS
+        Writes one backup record as a JSON file. Throws when it cannot be written.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Directory,
+
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$Record
+    )
+
+    New-Item -ItemType Directory -Path $Directory -Force -ErrorAction Stop | Out-Null
+    $file = Join-Path $Directory ('{0}.json' -f [guid]::NewGuid().ToString('N'))
+    ConvertTo-Json -InputObject $Record -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8 -ErrorAction Stop
+}
+
+function Disable-StartupRegistryValue {
+    <#
+    .SYNOPSIS
+        Backs up a startup registry value, then removes it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$App,
+
+        [Parameter(Mandatory)]
+        [string]$BackupDirectory
+    )
+
+    $key = Get-Item -LiteralPath $App.Path -ErrorAction Stop
+    try {
+        $record = [ordered]@{
+            ValueName = $App.Name
+            Type      = $key.GetValueKind($App.Name).ToString()
+            Data      = $key.GetValue($App.Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            Key       = $App.Path
+            Date      = (Get-Date -Format 'o')
+        }
+    }
+    finally {
+        $key.Close()
+    }
+
+    Save-StartupBackupRecord -Directory $BackupDirectory -Record $record
+
+    # DeleteValue takes the name literally, unlike Remove-ItemProperty -Name (wildcards)
+    $readOnlyKey = Get-Item -LiteralPath $App.Path -ErrorAction Stop
+    try {
+        $writableKey = $readOnlyKey.OpenSubKey('', $true)
+        try {
+            $writableKey.DeleteValue($App.Name, $true)
+        }
+        finally {
+            $writableKey.Close()
+        }
+    }
+    finally {
+        $readOnlyKey.Close()
+    }
+}
+
+function Move-StartupShortcut {
+    <#
+    .SYNOPSIS
+        Moves a startup shortcut to the backup folder.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$App,
+
+        [Parameter(Mandatory)]
+        [string]$BackupDirectory
+    )
+
+    $targetDirectory = Join-Path $BackupDirectory $App.Location
+    $target = Join-Path $targetDirectory (Split-Path -Leaf $App.Path)
+
+    New-Item -ItemType Directory -Path $targetDirectory -Force -ErrorAction Stop | Out-Null
+    Save-StartupBackupRecord -Directory $BackupDirectory -Record ([ordered]@{
+            Shortcut   = $App.Path
+            BackupPath = $target
+            Date       = (Get-Date -Format 'o')
+        })
+    Move-Item -LiteralPath $App.Path -Destination $target -ErrorAction Stop
+}
+
+function Invoke-StartupEntryRemoval {
+    <#
+    .SYNOPSIS
+        Disables every startup entry matching a name and counts the outcomes.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [Parameter()]
+        [string]$Location
+    )
+
+    $startupApps = Get-StartupApplications
+
+    # Filter by name (supports wildcards)
+    $matchingApps = @($startupApps | Where-Object { $_.Name -like $Name })
+
+    if ($Location) {
+        $matchingApps = @($matchingApps | Where-Object { $_.Location -eq $Location })
+    }
+
+    $outcome = [PSCustomObject]@{ Matched = $matchingApps.Count; Disabled = 0; Failed = 0 }
+
+    if ($matchingApps.Count -eq 0) {
+        Write-Status -Message (Get-LogString -Key 'startup.not_found' -Parameters @{ Name = $Name }) -Level 'Warning'
+        return $outcome
+    }
+
+    $backupDirectory = Get-StartupBackupDirectory
+
+    foreach ($app in $matchingApps) {
+        try {
+            switch ($app.Type) {
+                'Registry' {
+                    if ($PSCmdlet.ShouldProcess($app.Name, "Remove from registry: $($app.Path)")) {
+                        Disable-StartupRegistryValue -App $app -BackupDirectory $backupDirectory
+                        Write-Status -Message (Get-LogString -Key 'startup.disabled_registry' -Parameters @{ Name = $app.Name; Location = $app.Location }) -Level 'Success'
+                        $outcome.Disabled++
+                    }
+                }
+                'Shortcut' {
+                    if ($PSCmdlet.ShouldProcess($app.Name, "Move shortcut to backup: $($app.Path)")) {
+                        Move-StartupShortcut -App $app -BackupDirectory $backupDirectory
+                        Write-Status -Message (Get-LogString -Key 'startup.disabled_shortcut' -Parameters @{ Name = $app.Name }) -Level 'Success'
+                        $outcome.Disabled++
+                    }
+                }
+                'ScheduledTask' {
+                    if ($PSCmdlet.ShouldProcess($app.Name, "Disable scheduled task")) {
+                        Save-StartupBackupRecord -Directory $backupDirectory -Record ([ordered]@{
+                                TaskName = $app.Name
+                                TaskPath = $app.Path
+                                Date     = (Get-Date -Format 'o')
+                            })
+                        Disable-ScheduledTask -TaskName $app.Name -TaskPath $app.Path -ErrorAction Stop | Out-Null
+                        Write-Status -Message (Get-LogString -Key 'startup.disabled_task' -Parameters @{ Name = $app.Name }) -Level 'Success'
+                        $outcome.Disabled++
+                    }
+                }
+            }
+        }
+        catch {
+            $outcome.Failed++
+            Write-Status -Message (Get-LogString -Key 'startup.failed_disable' -Parameters @{ Name = $app.Name; Error = $_.Exception.Message }) -Level 'Error'
+        }
+    }
+
+    return $outcome
+}
 
 <#
 .SYNOPSIS
@@ -138,7 +321,8 @@ function Get-StartupApplications {
                 Location = 'TaskScheduler'
                 Path = $task.TaskPath
                 Type = 'ScheduledTask'
-                Command = $task.Actions[0].Execute
+                # COM handler actions have no Execute property
+                Command = if ($task.Actions[0].PSObject.Properties['Execute']) { $task.Actions[0].Execute } else { $null }
             }
         }
     }
@@ -155,9 +339,15 @@ function Get-StartupApplications {
 .DESCRIPTION
     Removes or disables a startup entry
 .PARAMETER Name
-    Name of the application to disable (supports wildcards)
+    Name of the application to disable (supports wildcards). Entries under
+    HKLM Run and in the common Startup folder affect every account of the PC.
 .PARAMETER Location
-    Specific location to target (optional)
+    Specific location to target (optional). LocalMachineRun, LocalMachineRunOnce,
+    LocalMachineRun64 and CommonStartup affect every account.
+.NOTES
+    A record is written below %LOCALAPPDATA%\WinForge\Backups\Startup before
+    anything is changed. To restore: recreate the registry value from its record,
+    move the shortcut back, or run Enable-ScheduledTask with the recorded name and path.
 .EXAMPLE
     Disable-StartupApplication -Name "Discord"
 .EXAMPLE
@@ -174,53 +364,8 @@ function Disable-StartupApplication {
         [string]$Location
     )
 
-    $startupApps = Get-StartupApplications
-
-    # Filter by name (supports wildcards)
-    $matchingApps = @($startupApps | Where-Object { $_.Name -like $Name })
-
-    if ($Location) {
-        $matchingApps = @($matchingApps | Where-Object { $_.Location -eq $Location })
-    }
-
-    if ($matchingApps.Count -eq 0) {
-        Write-Status -Message (Get-LogString -Key 'startup.not_found' -Parameters @{ Name = $Name }) -Level 'Warning'
-        return $false
-    }
-
-    $disabled = 0
-    foreach ($app in $matchingApps) {
-        try {
-            switch ($app.Type) {
-                'Registry' {
-                    if ($PSCmdlet.ShouldProcess($app.Name, "Remove from registry: $($app.Path)")) {
-                        Remove-ItemProperty -Path $app.Path -Name $app.Name -ErrorAction Stop
-                        Write-Status -Message (Get-LogString -Key 'startup.disabled_registry' -Parameters @{ Name = $app.Name; Location = $app.Location }) -Level 'Success'
-                        $disabled++
-                    }
-                }
-                'Shortcut' {
-                    if ($PSCmdlet.ShouldProcess($app.Name, "Remove shortcut: $($app.Path)")) {
-                        Remove-Item -Path $app.Path -Force -ErrorAction Stop
-                        Write-Status -Message (Get-LogString -Key 'startup.disabled_shortcut' -Parameters @{ Name = $app.Name }) -Level 'Success'
-                        $disabled++
-                    }
-                }
-                'ScheduledTask' {
-                    if ($PSCmdlet.ShouldProcess($app.Name, "Disable scheduled task")) {
-                        Disable-ScheduledTask -TaskName $app.Name -ErrorAction Stop | Out-Null
-                        Write-Status -Message (Get-LogString -Key 'startup.disabled_task' -Parameters @{ Name = $app.Name }) -Level 'Success'
-                        $disabled++
-                    }
-                }
-            }
-        }
-        catch {
-            Write-Status -Message (Get-LogString -Key 'startup.failed_disable' -Parameters @{ Name = $app.Name; Error = $_.Exception.Message }) -Level 'Error'
-        }
-    }
-
-    return $disabled -gt 0
+    $outcome = Invoke-StartupEntryRemoval -Name $Name -Location $Location -WhatIf:$WhatIfPreference
+    return $outcome.Disabled -gt 0
 }
 
 <#
@@ -242,21 +387,21 @@ function Disable-StartupApplications {
 
     Write-Status -Message (Get-LogString -Key 'startup.disabling') -Level 'Info'
 
-    $stats = @{
-        Total = $ApplicationNames.Count
+    $stats = [PSCustomObject]@{
+        Total    = $ApplicationNames.Count
         Disabled = 0
         NotFound = 0
+        Failed   = 0
     }
 
     foreach ($appName in $ApplicationNames) {
         Write-Status -Message (Get-LogString -Key 'startup.processing' -Parameters @{ Name = $appName }) -Level 'Verbose'
 
-        $result = Disable-StartupApplication -Name $appName -WhatIf:$WhatIfPreference
+        $outcome = Invoke-StartupEntryRemoval -Name $appName -WhatIf:$WhatIfPreference
 
-        if ($result) {
-            $stats.Disabled++
-        }
-        else {
+        $stats.Disabled += $outcome.Disabled
+        $stats.Failed += $outcome.Failed
+        if ($outcome.Matched -eq 0) {
             $stats.NotFound++
         }
     }
@@ -270,6 +415,11 @@ function Disable-StartupApplications {
     if ($stats.NotFound -gt 0) {
         Write-Status -Message (Get-LogString -Key 'startup.not_found_count' -Parameters @{ Count = $stats.NotFound }) -Level 'Warning'
     }
+    if ($stats.Failed -gt 0) {
+        Write-Status -Message (Get-LogString -Key 'startup.failed_count' -Parameters @{ Count = $stats.Failed } -DefaultValue 'Could not disable: {Count}') -Level 'Error'
+    }
+
+    return $stats
 }
 
 <#
@@ -286,7 +436,7 @@ function Show-StartupApplications {
 
     Write-Status -Message (Get-LogString -Key 'startup.apps_title') -Level 'Info'
 
-    $startupApps = Get-StartupApplications
+    $startupApps = @(Get-StartupApplications)
 
     if ($startupApps.Count -eq 0) {
         Write-Status -Message (Get-LogString -Key 'startup.no_apps_found') -Level 'Info'
@@ -328,6 +478,7 @@ function Show-StartupApplications {
 #>
 function Invoke-StartupBlacklist {
     [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([PSCustomObject])]
     param(
         [Parameter()]
         [string]$ConfigPath
@@ -341,25 +492,37 @@ function Invoke-StartupBlacklist {
 
     Write-Status -Message (Get-LogString -Key 'startup.blacklist_title') -Level 'Info'
 
+    # Applied: the list was read and processed. Disabled and Failed count startup entries.
+    $result = [PSCustomObject]@{ Applied = $false; Disabled = 0; Failed = 0 }
+
     # Check if config file exists
     if (-not (Test-Path $ConfigPath)) {
         Write-Status -Message (Get-LogString -Key 'startup.blacklist_not_found' -Parameters @{ Path = $ConfigPath }) -Level 'Warning'
-        return
+        return $result
     }
 
     try {
         # Load configuration
         $config = Get-Content -Path $ConfigPath -Raw | ConvertFrom-Json
 
-        Write-Status -Message (Get-LogString -Key 'startup.blacklist_loaded' -Parameters @{ Description = $config.Description }) -Level 'Info'
-        Write-Status -Message (Get-LogString -Key 'startup.blacklist_version' -Parameters @{ Version = $config.Version }) -Level 'Verbose'
+        # Metadata lives under _meta; both values are optional
+        $metadata = if ($config.PSObject.Properties['_meta']) { $config._meta } else { $config }
+        $description = if ($metadata.PSObject.Properties['description']) { $metadata.description } else { '' }
+        $version = if ($metadata.PSObject.Properties['version']) { $metadata.version } else { '' }
+
+        Write-Status -Message (Get-LogString -Key 'startup.blacklist_loaded' -Parameters @{ Description = $description }) -Level 'Info'
+        Write-Status -Message (Get-LogString -Key 'startup.blacklist_version' -Parameters @{ Version = $version }) -Level 'Verbose'
 
         # Filter applications marked for disabling (supports both old "Enabled" and new "ShouldDisable" property names)
-        $appsToDisable = $config.DisabledApplications | Where-Object { $_.ShouldDisable -eq $true -or $_.Enabled -eq $true }
+        $appsToDisable = @($config.DisabledApplications | Where-Object {
+                ($_.PSObject.Properties['ShouldDisable'] -and $_.ShouldDisable -eq $true) -or
+                ($_.PSObject.Properties['Enabled'] -and $_.Enabled -eq $true)
+            })
 
         if ($appsToDisable.Count -eq 0) {
             Write-Status -Message (Get-LogString -Key 'startup.no_apps_configured') -Level 'Info'
-            return
+            $result.Applied = $true
+            return $result
         }
 
         Write-Status -Message (Get-LogString -Key 'startup.apps_to_disable' -Parameters @{ Count = $appsToDisable.Count }) -Level 'Info'
@@ -372,20 +535,28 @@ function Invoke-StartupBlacklist {
         Write-Host (Get-LogString -Key 'startup.apps_list_header') -ForegroundColor Yellow
         foreach ($app in $appsToDisable) {
             Write-Host (Get-LogString -Key 'startup.app_name' -Parameters @{ Name = $app.Name }) -ForegroundColor White
-            if ($app.Reason) {
+            if ($app.PSObject.Properties['Reason'] -and $app.Reason) {
                 Write-Host "    $(Get-LogString -Key 'startup.app_reason' -Parameters @{ Reason = $app.Reason })" -ForegroundColor Gray
             }
         }
         Write-Host ""
 
         # Disable the applications
-        Disable-StartupApplications -ApplicationNames $appNames -WhatIf:$WhatIfPreference
+        $stats = Disable-StartupApplications -ApplicationNames $appNames -WhatIf:$WhatIfPreference
 
-        Write-Status -Message (Get-LogString -Key 'startup.blacklist_applied') -Level 'Success'
+        $result.Applied = $true
+        $result.Disabled = $stats.Disabled
+        $result.Failed = $stats.Failed
+
+        if ($result.Failed -eq 0) {
+            Write-Status -Message (Get-LogString -Key 'startup.blacklist_applied') -Level 'Success'
+        }
     }
     catch {
         Write-Status -Message (Get-LogString -Key 'startup.blacklist_error' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
     }
+
+    return $result
 }
 
 # === MODULE EXPORTS ===

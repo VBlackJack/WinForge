@@ -213,6 +213,11 @@ Describe 'ScheduledDeployment Integration Tests' -Skip:(-not $script:IsAdmin) {
             param($TempPath)
             $script:ScheduledDeploymentsPath = $TempPath
         }
+        # Keep engine copies and profile snapshots out of the real ProgramData
+        InModuleScope ScheduledDeployment -Parameters @{ SnapshotPath = (Join-Path $TestDrive 'data\ScheduledProfiles') } {
+            param($SnapshotPath)
+            $script:ProfileSnapshotRoot = $SnapshotPath
+        }
     }
 
     AfterAll {
@@ -302,11 +307,16 @@ Describe 'ScheduledDeployment Error Handling' {
     }
 
     Context 'Admin Operations Cleanup' {
+        BeforeAll {
+            # Schedules that already exist belong to the user: the cleanup must leave them
+            $script:ExistingDeploymentIds = @(Get-ScheduledDeployment | ForEach-Object { $_.Id })
+        }
+
         AfterAll {
             # Cleanup any tasks that might have been created during testing
             $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
             if ($isAdmin) {
-                Get-ScheduledDeployment | ForEach-Object {
+                Get-ScheduledDeployment | Where-Object { $script:ExistingDeploymentIds -notcontains $_.Id } | ForEach-Object {
                     Remove-ScheduledDeployment -Id $_.Id -Force -ErrorAction SilentlyContinue
                 }
             }
@@ -316,6 +326,422 @@ Describe 'ScheduledDeployment Error Handling' {
             # Just verify that admin detection works - this test always runs
             $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
             $isAdmin | Should -BeOfType [bool]
+        }
+    }
+}
+
+Describe 'ScheduledDeployment protected engine copy' {
+    BeforeAll {
+        # An earlier Describe may re-import the module; start from a fresh instance
+        Import-Module $script:ScheduledDeploymentPath -Force
+    }
+
+    BeforeEach {
+        $script:SourceRoot = Join-Path $TestDrive "source $([guid]::NewGuid().ToString('N'))"
+        $script:DataRoot = Join-Path $TestDrive "data $([guid]::NewGuid().ToString('N'))"
+        $script:SnapshotRoot = Join-Path $script:DataRoot 'ScheduledProfiles'
+        foreach ($folder in @('Core', 'Modules\Nested', 'Config', 'Profiles', 'GUI')) {
+            $null = New-Item -ItemType Directory -Force (Join-Path $script:SourceRoot $folder)
+        }
+        'param()' | Set-Content (Join-Path $script:SourceRoot 'Deploy-Win11Environment.ps1')
+        'core' | Set-Content (Join-Path $script:SourceRoot 'Core\Core.psm1')
+        'nested' | Set-Content (Join-Path $script:SourceRoot 'Modules\Nested\Tool.psm1')
+        '{"Version":"1234"}' | Set-Content (Join-Path $script:SourceRoot 'Config\version.json')
+        '{"Name":"Base","Applications":[]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Base.json')
+        'not needed' | Set-Content (Join-Path $script:SourceRoot 'GUI\app.txt')
+
+        InModuleScope ScheduledDeployment -Parameters @{ Source = $script:SourceRoot; Snapshot = $script:SnapshotRoot; Registry = (Join-Path $TestDrive 'registry.json') } {
+            param($Source, $Snapshot, $Registry)
+            $script:RepositoryRoot = $Source
+            $script:ProfileSnapshotRoot = $Snapshot
+            $script:ScheduledDeploymentsPath = $Registry
+        }
+        Mock Test-ScheduledTasksAvailable { $true } -ModuleName ScheduledDeployment
+        Mock Test-AdministratorPrivileges { $true } -ModuleName ScheduledDeployment
+        Mock Protect-ScheduledProfileDirectory {} -ModuleName ScheduledDeployment
+        Mock Get-ScheduledTask {} -ModuleName ScheduledDeployment
+        Mock Get-ScheduledTaskInfo {} -ModuleName ScheduledDeployment
+        Mock Register-ScheduledTask {} -ModuleName ScheduledDeployment
+        Mock Unregister-ScheduledTask {} -ModuleName ScheduledDeployment
+        Mock Write-Status {} -ModuleName ScheduledDeployment
+        # Test folders belong to the user: answer as for a folder only administrators can change
+        $script:TrustedSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+        Mock Get-Acl {
+            $security = [System.Security.AccessControl.DirectorySecurity]::new()
+            $security.SetSecurityDescriptorSddlForm($script:TrustedSddl)
+            $security
+        } -ModuleName ScheduledDeployment
+        # The action and trigger builders are pure, but the launcher requires a machine-wide pwsh
+        Mock Test-Path { $true } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -like '*\PowerShell\7\pwsh.exe' }
+
+        $script:NewSchedule = {
+            New-ScheduledDeployment -ProfileName Base -ProfileDirectories @(Join-Path $script:SourceRoot 'Profiles') -ScheduledTime (Get-Date).AddHours(1)
+        }
+    }
+
+    It 'points the task at a protected copy of the engine' {
+        $script:Registered = $null
+        Mock Register-ScheduledTask { $script:Registered = @{ Action = $Action; Description = $Description } } -ModuleName ScheduledDeployment
+
+        $deployment = & $script:NewSchedule
+
+        $engine = Join-Path (Join-Path $script:SnapshotRoot $deployment.Id) 'Engine'
+        $registered = $script:Registered
+        $registered.Action.WorkingDirectory | Should -Be $engine
+        $registered.Action.Arguments | Should -BeLike "*-File `"$(Split-Path $engine -Parent)\Start-ScheduledRun.ps1`"*"
+        $registered.Action.Arguments | Should -Not -BeLike "*$($script:SourceRoot)*"
+        $registered.Description | Should -BeLike '*1234*created with*'
+        Join-Path $engine 'Modules\Nested\Tool.psm1' | Should -Exist
+        Join-Path $engine 'GUI' | Should -Not -Exist
+        $deployment.EngineVersion | Should -Be '1234'
+        $deployment.EnginePath | Should -Be $engine
+    }
+
+    It 'protects the data folder, the snapshot root and the deployment folder in that order' {
+        $script:Protected = [System.Collections.Generic.List[string]]::new()
+        Mock Protect-ScheduledProfileDirectory { $script:Protected.Add($Path) } -ModuleName ScheduledDeployment
+
+        $deployment = & $script:NewSchedule
+
+        $protected = @($script:Protected)
+        $protected | Should -Be @($script:DataRoot, $script:SnapshotRoot, (Join-Path $script:SnapshotRoot $deployment.Id))
+    }
+
+    It 'refuses a copy that differs from its source and deletes it' {
+        Mock Copy-Item {
+            [System.IO.File]::Copy($LiteralPath, $Destination)
+            if ($Destination -like '*Core.psm1') { [System.IO.File]::AppendAllText($Destination, 'tampered') }
+        } -ModuleName ScheduledDeployment
+
+        { & $script:NewSchedule } | Should -Throw '*does not match its source*'
+
+        Should -Invoke Register-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+        @(Get-ChildItem $script:SnapshotRoot).Count | Should -Be 0
+    }
+
+    It 'deletes what it created when registration fails' {
+        Mock Register-ScheduledTask { throw 'registration refused' } -ModuleName ScheduledDeployment
+
+        { & $script:NewSchedule } | Should -Throw '*registration refused*'
+
+        @(Get-ChildItem $script:SnapshotRoot).Count | Should -Be 0
+    }
+
+    It 'deletes the deployment folder on removal' {
+        $deployment = & $script:NewSchedule
+        $directory = Join-Path $script:SnapshotRoot $deployment.Id
+
+        Remove-ScheduledDeployment -Id $deployment.Id -Force
+
+        $directory | Should -Not -Exist
+        $script:SnapshotRoot | Should -Exist
+    }
+
+    It 'never deletes outside the snapshot root for the ID <_>' -ForEach @('..', '..\victim', 'abcd1234\..\..\victim', '*') {
+        $victim = Join-Path $script:DataRoot 'victim'
+        $null = New-Item -ItemType Directory -Force $victim, $script:SnapshotRoot
+        $id = $_
+
+        { InModuleScope ScheduledDeployment -Parameters @{ Id = $id } { param($Id) Remove-ScheduledDeploymentDirectory -Id $Id } } |
+            Should -Throw '*invalid deployment ID*'
+
+        $victim | Should -Exist
+        $script:SnapshotRoot | Should -Exist
+    }
+
+    It 'refuses to delete a junction or a folder containing one' -ForEach @('deployment', 'child') {
+        $victim = Join-Path $script:DataRoot 'victim'
+        $null = New-Item -ItemType Directory -Force $victim, $script:SnapshotRoot
+        'keep' | Set-Content (Join-Path $victim 'keep.txt')
+        $link = Join-Path $script:SnapshotRoot 'abcd1234'
+        if ($_ -eq 'child') {
+            $null = New-Item -ItemType Directory $link
+            $link = Join-Path $link 'link'
+        }
+        $null = New-Item -ItemType Junction -Path $link -Target $victim
+        try {
+            { InModuleScope ScheduledDeployment { Remove-ScheduledDeploymentDirectory -Id 'abcd1234' } } |
+                Should -Throw '*reparse points*'
+            Join-Path $victim 'keep.txt' | Should -Exist
+        }
+        finally {
+            [System.IO.Directory]::Delete($link)
+        }
+    }
+
+    It 'keeps the target of a junction nested below the folder when the schedule is removed' {
+        $deployment = & $script:NewSchedule
+        $directory = Join-Path $script:SnapshotRoot $deployment.Id
+        $outside = Join-Path $TestDrive "outside $($deployment.Id)"
+        $null = New-Item -ItemType Directory -Force (Join-Path $outside 'sub')
+        'keep' | Set-Content (Join-Path $outside 'sub\keep.txt')
+        $link = Join-Path $directory 'Engine\Modules\Nested\link'
+        $null = New-Item -ItemType Junction -Path $link -Target $outside
+        try {
+            Remove-ScheduledDeployment -Id $deployment.Id -Force
+
+            Get-Content (Join-Path $outside 'sub\keep.txt') | Should -Be 'keep'
+            $directory | Should -Exist
+            Should -Invoke Write-Status -ModuleName ScheduledDeployment -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -like '*reparse points*' }
+        }
+        finally {
+            [System.IO.Directory]::Delete($link)
+        }
+    }
+
+    It 'flags a task that runs from an unprotected folder and leaves it in place' {
+        Mock Get-ScheduledTask {
+            if ($TaskPath -ne '\WinForge\') { return }
+            [pscustomobject]@{
+                TaskName = 'WinForge_Deployment_abcd1234'; State = 'Ready'; Description = "Profile 'Base'"; Triggers = @()
+                Actions = @([pscustomobject]@{ WorkingDirectory = 'C:\Tools\WinForge'; Arguments = '-File "C:\Tools\WinForge\Deploy-Win11Environment.ps1"' })
+            }
+        } -ModuleName ScheduledDeployment
+
+        # The GUI parses the output of this call: nothing but the objects may be printed
+        $output = @(& { Get-ScheduledDeployment } 6>&1 3>&1)
+
+        $output.Count | Should -Be 1
+        $output[0].NeedsRecreation | Should -BeTrue
+        Should -Invoke Write-Status -ModuleName ScheduledDeployment -Times 0 -Exactly
+        Should -Invoke Unregister-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+    }
+
+    It 'does not flag a task that runs its own engine copy' {
+        InModuleScope ScheduledDeployment {
+            $engine = Join-Path $script:ProfileSnapshotRoot 'abcd1234\Engine'
+            $launcher = Join-Path $script:ProfileSnapshotRoot 'abcd1234\Start-ScheduledRun.ps1'
+            $task = [pscustomobject]@{ Actions = @([pscustomobject]@{ WorkingDirectory = $engine; Arguments = "-NoProfile -File `"$launcher`"" }) }
+            Test-ScheduledDeploymentNeedsRecreation -Task $task -Id 'abcd1234' | Should -BeFalse
+        }
+    }
+
+    It 'reads the profile name back from the description <Description>' -ForEach @(
+        @{ Description = "Deploiement planifie : profil 'Ignored'. Version 1. [profile:Base]" }
+        @{ Description = "WinForge scheduled deployment: Profile 'Base', Created by me on 2026-01-01" }
+    ) {
+        $script:Description = $Description
+        Mock Get-ScheduledTask {
+            if ($TaskPath -ne '\WinForge\') { return }
+            [pscustomobject]@{ TaskName = 'WinForge_Deployment_abcd1234'; State = 'Ready'; Description = $script:Description; Triggers = @() }
+        } -ModuleName ScheduledDeployment
+
+        @(Get-ScheduledDeployment)[0].ProfileName | Should -Be 'Base'
+    }
+
+    It 'moves TEMP inside the deployment folder before the engine runs, and keeps its exit code' {
+        '[CmdletBinding()] param([string]$ProfileName) Write-Output "$env:TEMP|$env:TMP"; exit 3' |
+            Set-Content (Join-Path $script:SourceRoot 'Deploy-Win11Environment.ps1')
+        $script:Registered = $null
+        Mock Register-ScheduledTask { $script:Registered = $Action } -ModuleName ScheduledDeployment
+
+        $deployment = & $script:NewSchedule
+
+        $start = [Diagnostics.ProcessStartInfo]::new('pwsh', $script:Registered.Arguments)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardOutput = $true
+        $process = [Diagnostics.Process]::Start($start)
+        $output = $process.StandardOutput.ReadToEnd().Trim()
+        $process.WaitForExit()
+        $process.ExitCode | Should -Be 3
+        $temporary = $output.Split('|')
+        $temporary[0] | Should -BeLike "$(Join-Path $script:SnapshotRoot $deployment.Id)\Temp-*"
+        $temporary[1] | Should -Be $temporary[0]
+        $temporary[0] | Should -Not -Exist
+    }
+
+    It 'refuses a deployment folder that already exists' {
+        Mock Test-Path { $true } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -match '\\ScheduledProfiles\\[0-9a-f]{8}$' }
+
+        { & $script:NewSchedule } | Should -Throw '*already exists*'
+
+        Should -Invoke Register-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+    }
+
+    It 'refuses a junction inside the engine source' {
+        $elsewhere = Join-Path $TestDrive "elsewhere $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Force $elsewhere
+        $link = Join-Path $script:SourceRoot 'Modules\linked'
+        $null = New-Item -ItemType Junction -Path $link -Target $elsewhere
+        try {
+            { & $script:NewSchedule } | Should -Throw '*symbolic links or junctions*'
+        }
+        finally {
+            [System.IO.Directory]::Delete($link)
+        }
+    }
+
+    It 'accepts a cloud placeholder in the source and refuses it in protected storage' {
+        InModuleScope ScheduledDeployment {
+            $placeholder = [pscustomobject]@{ FullName = 'C:\OneDrive\WinForge\Core'; LinkType = $null; Attributes = [System.IO.FileAttributes]'Directory, ReparsePoint' }
+            { Assert-ScheduledItemAllowed -Item $placeholder -Source } | Should -Not -Throw
+            { Assert-ScheduledItemAllowed -Item $placeholder } | Should -Throw '*reparse points*'
+        }
+    }
+
+    It 'limits profile names to the length ProfileManager accepts' {
+        $profileManager = Get-Content (Join-Path $PSScriptRoot '..\Modules\ProfileManager.psm1') -Raw
+        $profileManager -match '\$script:MaxProfileNameLength = (\d+)' | Should -BeTrue
+        $limit = [int]$Matches[1]
+
+        InModuleScope ScheduledDeployment { $script:ProfileNameMaxLength } | Should -Be $limit
+        { New-ScheduledDeployment -ProfileName ('a' * ($limit + 1)) -ScheduledTime (Get-Date).AddHours(1) } |
+            Should -Throw -ErrorId 'ParameterArgumentValidationError*'
+    }
+
+    It 'deletes nothing when the <_> folder is not trusted' -ForEach @('root', 'parent') {
+        $deployment = & $script:NewSchedule
+        $directory = Join-Path $script:SnapshotRoot $deployment.Id
+        $script:Untrusted = if ($_ -eq 'root') { $script:SnapshotRoot } else { $script:DataRoot }
+        Mock Get-Acl {
+            $security = [System.Security.AccessControl.DirectorySecurity]::new()
+            $security.SetSecurityDescriptorSddlForm('O:BAD:(A;OICI;FA;;;BA)(A;CI;DCLC;;;BU)')
+            $security
+        } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -eq $script:Untrusted }
+
+        Remove-ScheduledDeployment -Id $deployment.Id -Force
+
+        Join-Path $directory 'Engine\Deploy-Win11Environment.ps1' | Should -Exist
+        Should -Invoke Write-Status -ModuleName ScheduledDeployment -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -like '*cannot be trusted*' }
+    }
+
+    It 'refuses to remove a schedule while its task is running' {
+        $deployment = & $script:NewSchedule
+        $directory = Join-Path $script:SnapshotRoot $deployment.Id
+        Mock Get-ScheduledTask { [pscustomobject]@{ State = 'Running' } } -ModuleName ScheduledDeployment
+
+        { Remove-ScheduledDeployment -Id $deployment.Id -Force } | Should -Throw '*is running*'
+
+        Should -Invoke Unregister-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+        $directory | Should -Exist
+    }
+
+    It 'removes only the task of a schedule made by the published version' {
+        $old = Join-Path $script:DataRoot 'WinForge\ScheduledProfiles\abcd1234'
+        $null = New-Item -ItemType Directory -Force $old
+        'keep' | Set-Content (Join-Path $old 'Base.json')
+
+        Remove-ScheduledDeployment -Id 'abcd1234' -Force
+
+        Should -Invoke Unregister-ScheduledTask -ModuleName ScheduledDeployment -Times 1 -Exactly
+        Should -Invoke Get-Acl -ModuleName ScheduledDeployment -Times 0 -Exactly
+        Should -Invoke Write-Status -ModuleName ScheduledDeployment -Times 0 -Exactly -ParameterFilter { $Level -eq 'Warning' }
+        Get-Content (Join-Path $old 'Base.json') | Should -Be 'keep'
+    }
+
+    It 'still lists the tasks that follow one it cannot read' {
+        Mock Get-ScheduledTask {
+            if ($TaskPath -ne '\WinForge\') { return }
+            [pscustomobject]@{ TaskName = 'WinForge_Deployment_aaaa1111'; State = 'Ready'; Description = ''; Triggers = @([pscustomobject]@{ StartBoundary = 'not a date' }) }
+            [pscustomobject]@{ TaskName = 'WinForge_Deployment_bbbb2222'; State = 'Ready'; Description = ''; Triggers = @() }
+        } -ModuleName ScheduledDeployment
+
+        $listed = @(Get-ScheduledDeployment -ErrorVariable listErrors 2>$null)
+
+        $listed.Id | Should -Be 'bbbb2222'
+        @($listErrors | Where-Object { "$_" -like '*WinForge_Deployment_aaaa1111*' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'runs the engine in the process of the task, after removing older temporary folders' {
+        '[CmdletBinding()] param([string]$ProfileName) Write-Output "$PID|$env:TEMP"; exit 5' |
+            Set-Content (Join-Path $script:SourceRoot 'Deploy-Win11Environment.ps1')
+        $script:Registered = $null
+        Mock Register-ScheduledTask { $script:Registered = $Action } -ModuleName ScheduledDeployment
+        $deployment = & $script:NewSchedule
+        $directory = Join-Path $script:SnapshotRoot $deployment.Id
+        # Left behind by a run stopped at its time limit
+        $stale = Join-Path $directory 'Temp-stale'
+        $null = New-Item -ItemType Directory $stale
+        'left' | Set-Content (Join-Path $stale 'installer.tmp')
+
+        $start = [Diagnostics.ProcessStartInfo]::new('pwsh', $script:Registered.Arguments)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardOutput = $true
+        $process = [Diagnostics.Process]::Start($start)
+        $output = $process.StandardOutput.ReadToEnd().Trim()
+        $process.WaitForExit()
+
+        $process.ExitCode | Should -Be 5
+        $output.Split('|')[0] | Should -Be "$($process.Id)"
+        $stale | Should -Not -Exist
+        @(Get-ChildItem $directory -Filter 'Temp-*').Count | Should -Be 0
+    }
+
+    # Only trigger objects are built: registration is mocked
+    It 'starts a <_> schedule at the local time, without offset' -ForEach @('OneTime', 'Daily', 'Weekly') {
+        $script:Trigger = $null
+        Mock Register-ScheduledTask { $script:Trigger = @($Trigger)[0] } -ModuleName ScheduledDeployment
+        $at = (Get-Date).Date.AddDays(2).AddHours(9)
+
+        $deployment = New-ScheduledDeployment -ProfileName Base -ProfileDirectories @(Join-Path $script:SourceRoot 'Profiles') -ScheduledTime $at -TriggerType $_ -DaysOfWeek Monday
+
+        $script:Trigger.StartBoundary | Should -BeExactly $at.ToString('yyyy-MM-ddTHH:mm:ss', [cultureinfo]::InvariantCulture)
+
+        $script:TaskName = $deployment.TaskName
+        Mock Get-ScheduledTask {
+            if ($TaskPath -ne '\WinForge\') { return }
+            [pscustomobject]@{ TaskName = $script:TaskName; State = 'Ready'; Description = ''; Triggers = @($script:Trigger) }
+        } -ModuleName ScheduledDeployment
+        @(Get-ScheduledDeployment)[0].ScheduledTime | Should -Be $at
+    }
+}
+
+Describe 'ScheduledDeployment folder trust' {
+    BeforeAll {
+        Import-Module $script:ScheduledDeploymentPath -Force
+    }
+
+    It 'keeps schedules outside the folder any user can add files to' {
+        $expected = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'WinForgeProtected\ScheduledProfiles'
+
+        InModuleScope ScheduledDeployment { $script:ProfileSnapshotRoot } | Should -Be $expected
+    }
+
+    It 'trusts <Sddl> : <Trusted>' -ForEach @(
+        @{ Sddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'; Trusted = $true }
+        @{ Sddl = 'O:SYD:P(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)(A;OICIIO;FA;;;CO)'; Trusted = $true }
+        @{ Sddl = 'O:S-1-5-21-1-2-3-1001D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'; Trusted = $false }
+        @{ Sddl = 'O:BAD:(A;OICI;FA;;;BA)(A;CI;DCLC;;;BU)'; Trusted = $false }
+        @{ Sddl = 'O:BAD:(A;OICIIO;GW;;;BU)'; Trusted = $false }
+        @{ Sddl = 'O:BAD:(A;;WD;;;AU)'; Trusted = $false }
+        @{ Sddl = 'O:BAD:(A;;WO;;;WD)'; Trusted = $false }
+        @{ Sddl = 'O:BAD:(A;;SD;;;BU)'; Trusted = $false }
+        @{ Sddl = 'O:BA'; Trusted = $false }
+    ) {
+        InModuleScope ScheduledDeployment -Parameters @{ Sddl = $Sddl; Trusted = $Trusted } {
+            param($Sddl, $Trusted)
+            $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($Sddl)
+            Test-ScheduledDirectorySecurity -Descriptor $descriptor | Should -Be $Trusted
+        }
+    }
+
+    It 'refuses a folder somebody else created, without changing it' -Skip:$script:IsAdmin {
+        $folder = Join-Path $TestDrive 'planted'
+        $null = New-Item -ItemType Directory $folder
+        $before = (Get-Acl -LiteralPath $folder).Sddl
+
+        { InModuleScope ScheduledDeployment -Parameters @{ Path = $folder } { param($Path) Protect-ScheduledProfileDirectory -Path $Path } } |
+            Should -Throw '*administrator must delete it*'
+
+        (Get-Acl -LiteralPath $folder).Sddl | Should -Be $before
+    }
+
+    It 'creates a folder that it then trusts, and refuses it once others may write' -Skip:(-not $script:IsAdmin) {
+        $folder = Join-Path $TestDrive 'created'
+
+        InModuleScope ScheduledDeployment -Parameters @{ Path = $folder } {
+            param($Path)
+            Protect-ScheduledProfileDirectory -Path $Path
+            (Get-Acl -LiteralPath $Path).AreAccessRulesProtected | Should -BeTrue
+            { Protect-ScheduledProfileDirectory -Path $Path } | Should -Not -Throw
+
+            $acl = Get-Acl -LiteralPath $Path
+            $users = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+            $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($users, 'Write', 'Allow'))
+            Set-Acl -LiteralPath $Path -AclObject $acl
+            { Protect-ScheduledProfileDirectory -Path $Path } | Should -Throw '*administrator must delete it*'
         }
     }
 }

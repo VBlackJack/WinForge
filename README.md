@@ -37,7 +37,7 @@ Start with a small selection if you want to try WinForge before applying a full 
 | **Office** | Productivity, documents, PDF and collaboration |
 | **Gaming** | Game platforms and communication |
 | **Personnel** | Development tools and an advanced personal workstation |
-| **Enterprise** | IT tools, security and professional workstations |
+| **Enterprise** | IT and security tools for professional workstations (no hardening policies) |
 
 Profiles can include applications inherited from a parent. Review the complete selection before installing; a profile is a starting point, not a requirement.
 
@@ -57,6 +57,7 @@ To reuse your selection, click **Save Profile**. To change the selected profile,
 
 - The catalog contains **195 applications**. Sources and installation support vary by application; the entire catalog is not certified.
 - Installation and runtime validation are different. Virtualization applications are outside the runtime coverage of our disposable VM tests. Validate them on suitable physical hardware or a supported nested-virtualization setup.
+- A deployment installs applications only. Windows settings and the Start menu are changed only with `-ApplySystemConfig`.
 - Rollback can remove supported newly installed packages. It does not restore an older application version or Windows configuration.
 - GUI execution receipts and PowerShell deployment plans are separate formats.
 - The [validation report](Docs/Validation/20260908/README.md) records tested display combinations, screen-reader workflows, installation results and known gaps, including VLC version detection and unavailable LDPlayer sources.

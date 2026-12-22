@@ -58,7 +58,56 @@ $script:LegacyTaskNamePrefix = 'Win11Forge_Deployment_'
 $script:TaskFolder = '\WinForge\'
 $script:LegacyTaskFolder = '\Win11Forge\'
 $script:ScheduledDeploymentsPath = Join-Path $script:RepositoryRoot 'Config\scheduled-deployments.json'
-$script:ProfileSnapshotRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'WinForge\ScheduledProfiles'
+# Parent of this folder receives the same protection. ProgramData\WinForge, used by the published
+# version, is never read, repaired or deleted: any user can add files and folders to it.
+$script:ProfileSnapshotRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'WinForgeProtected\ScheduledProfiles'
+# Private copy of the engine executed by the SYSTEM task, one per deployment
+$script:EngineDirectoryName = 'Engine'
+$script:EngineLauncherName = 'Deploy-Win11Environment.ps1'
+# What the launcher loads relative to its own folder; an absent folder is skipped
+$script:EngineFolders = @('Core', 'Modules', 'Config', 'Apps', 'Profiles', 'Schemas')
+# \z, not $: $ also matches before a trailing line feed
+$script:DeploymentIdPattern = '\A[0-9a-f]{8}\z'
+# Same limit as ProfileManager: a longer profile would be scheduled, then not found at run time
+$script:ProfileNameMaxLength = 64
+# Only these may own, or change, a folder whose content SYSTEM runs or reads
+$script:TrustedSids = @('S-1-5-18', 'S-1-5-32-544')
+$script:AdministratorsSid = 'S-1-5-32-544'
+# Write data, append, write (extended) attributes, delete, delete child, change permissions,
+# take ownership, generic write, generic all and maximum allowed
+$script:UntrustedDeniedMask = 0x520D0156
+# Local time, without offset, of a trigger start
+$script:TriggerTimeFormat = 'yyyy-MM-ddTHH:mm:ss'
+# Script run by the task: it moves the temporary folder before anything of the engine loads
+$script:TaskLauncherName = 'Start-ScheduledRun.ps1'
+$script:TaskLauncherContent = @'
+param(
+    [Parameter(Mandatory)][string]$ProfileName,
+    [switch]$Parallel,
+    [switch]$TestMode
+)
+$ErrorActionPreference = 'Stop'
+# A run stopped at its time limit does not reach its own cleanup
+Get-ChildItem -LiteralPath $PSScriptRoot -Directory -Filter 'Temp-*' |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+# Users can add files to the machine temporary folder, beside an extracted installer
+$temporary = Join-Path $PSScriptRoot ('Temp-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -Path $temporary -ItemType Directory
+$env:TEMP = $temporary
+$env:TMP = $temporary
+$engineArguments = @{ ProfileName = $ProfileName }
+if ($Parallel) { $engineArguments.Parallel = $true }
+if ($TestMode) { $engineArguments.TestMode = $true }
+# Same process: stopping the task stops the engine with it
+try {
+    & (Join-Path $PSScriptRoot 'Engine\Deploy-Win11Environment.ps1') @engineArguments
+    $exitCode = $LASTEXITCODE
+}
+finally {
+    Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit $exitCode
+'@
 
 function Get-ScheduledProfileBundle {
     <# .SYNOPSIS Captures a profile and its inheritance closure using GUI directory precedence. #>
@@ -70,7 +119,7 @@ function Get-ScheduledProfileBundle {
         [Parameter()][hashtable]$Bundle = @{},
         [Parameter()][string[]]$Ancestors = @()
     )
-    if ($ProfileName.Length -gt 100 -or $ProfileName -notmatch '^[\p{L}\p{N}_ -]+$' -or $ProfileName.Trim() -ne $ProfileName -or $Ancestors -contains $ProfileName -or $Ancestors.Count -ge 32) {
+    if ($ProfileName.Length -gt $script:ProfileNameMaxLength -or $ProfileName -notmatch '^[\p{L}\p{N}_ -]+$' -or $ProfileName.Trim() -ne $ProfileName -or $Ancestors -contains $ProfileName -or $Ancestors.Count -ge 32) {
         throw [System.IO.InvalidDataException]::new("Invalid or cyclic scheduled profile: $ProfileName")
     }
     if ($Bundle.ContainsKey($ProfileName)) { return $Bundle }
@@ -92,26 +141,250 @@ function Get-ScheduledProfileBundle {
     return $Bundle
 }
 
-function Protect-ScheduledProfileDirectory {
-    <# .SYNOPSIS Prevents unprivileged edits to profiles executed by SYSTEM. #>
+function Assert-ScheduledPathHasNoReparsePoint {
+    <# .SYNOPSIS Refuses a path when it, or any of its parents, is a junction or a symbolic link. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
-    $directory = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    while ($null -ne $directory) {
-        if ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-            throw [System.IO.InvalidDataException]::new('Scheduled profile storage must not traverse reparse points.')
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    while ($null -ne $item) {
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            $msg = Get-LogString -Key 'scheduledDeployment.error.reparsePoint' -DefaultValue 'Scheduled deployment storage must not traverse reparse points: {Path}' -Parameters @{ Path = $item.FullName }
+            throw [System.IO.InvalidDataException]::new($msg)
         }
-        $directory = $directory.Parent
+        if ($item -is [System.IO.FileInfo]) { $item = $item.Directory } else { $item = $item.Parent }
     }
-    $acl = [System.Security.AccessControl.DirectorySecurity]::new()
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
-    foreach ($sidText in @('S-1-5-18', 'S-1-5-32-544')) {
-        $sid = [System.Security.Principal.SecurityIdentifier]::new($sidText)
-        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($rule)
+}
+
+function Test-ScheduledDirectorySecurity {
+    <#
+    .SYNOPSIS
+        Tells whether only Administrators and SYSTEM own and can change a folder.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][System.Security.AccessControl.RawSecurityDescriptor]$Descriptor)
+
+    if ($null -eq $Descriptor.Owner -or $script:TrustedSids -notcontains $Descriptor.Owner.Value) { return $false }
+    # A missing list grants everything to everybody
+    if ($null -eq $Descriptor.DiscretionaryAcl) { return $false }
+    foreach ($ace in $Descriptor.DiscretionaryAcl) {
+        if ($ace -isnot [System.Security.AccessControl.CommonAce]) { return $false }
+        if ($ace.AceQualifier -ne [System.Security.AccessControl.AceQualifier]::AccessAllowed) { continue }
+        $sid = $ace.SecurityIdentifier.Value
+        # OWNER RIGHTS only speaks for the owner, already known to be trusted
+        if ($script:TrustedSids -contains $sid -or $sid -eq 'S-1-3-4') { continue }
+        # CREATOR OWNER on children only: whoever can create them is trusted
+        $inheritOnly = ([int]$ace.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly) -ne 0
+        if ($sid -eq 'S-1-3-0' -and $inheritOnly) { continue }
+        if ($ace.AccessMask -band $script:UntrustedDeniedMask) { return $false }
     }
-    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+    return $true
+}
+
+function Protect-ScheduledProfileDirectory {
+    <#
+    .SYNOPSIS
+        Creates a protected folder, or refuses an existing one that others could have prepared.
+    .DESCRIPTION
+        The security descriptor is part of the creation call, so there is no moment when the
+        folder exists unprotected. An existing folder is never repaired: whoever created it
+        may still hold a handle that a later change of permissions would not close.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $parent = Split-Path $Path -Parent
+    if (Test-Path -LiteralPath $parent) { Assert-ScheduledPathHasNoReparsePoint -Path $parent }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        $security = [System.Security.AccessControl.DirectorySecurity]::new()
+        $security.SetAccessRuleProtection($true, $false)
+        $security.SetOwner([System.Security.Principal.SecurityIdentifier]::new($script:AdministratorsSid))
+        foreach ($sidText in $script:TrustedSids) {
+            $sid = [System.Security.Principal.SecurityIdentifier]::new($sidText)
+            $security.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+        }
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($Path), $security)
+        }
+        else {
+            $null = [System.IO.Directory]::CreateDirectory($Path, $security)
+        }
+    }
+
+    # Creation succeeds silently on an existing folder: always judge what is on disk
+    Assert-ScheduledDirectoryTrusted -Path $Path
+}
+
+function Assert-ScheduledDirectoryTrusted {
+    <#
+    .SYNOPSIS
+        Refuses a folder that is a link, or that others than Administrators and SYSTEM control.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    Assert-ScheduledPathHasNoReparsePoint -Path $Path
+    $bytes = (Get-Acl -LiteralPath $Path -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
+    $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+    if (-not (Test-Path -LiteralPath $Path -PathType Container) -or -not (Test-ScheduledDirectorySecurity -Descriptor $descriptor)) {
+        $msg = Get-LogString -Key 'scheduledDeployment.error.unsafeDirectory' -DefaultValue 'The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.' -Parameters @{ Path = $Path }
+        throw [System.UnauthorizedAccessException]::new($msg)
+    }
+}
+
+# === ENGINE COPY ===
+
+function Assert-ScheduledItemAllowed {
+    <#
+    .SYNOPSIS
+        Refuses links in the engine source, and any reparse point in protected storage.
+    .DESCRIPTION
+        The source may sit in a OneDrive or redirected folder, whose items are reparse points
+        that lead nowhere else: only symbolic links and junctions are refused there.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Item,
+        [Parameter()][switch]$Source
+    )
+    if ($Source) {
+        if (@('SymbolicLink', 'Junction') -notcontains $Item.LinkType) { return }
+        $msg = Get-LogString -Key 'scheduledDeployment.error.sourceLink' -DefaultValue 'The WinForge folder must not contain symbolic links or junctions: {Path}' -Parameters @{ Path = $Item.FullName }
+    }
+    else {
+        if (-not ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { return }
+        $msg = Get-LogString -Key 'scheduledDeployment.error.reparsePoint' -DefaultValue 'Scheduled deployment storage must not traverse reparse points: {Path}' -Parameters @{ Path = $Item.FullName }
+    }
+    throw [System.IO.InvalidDataException]::new($msg)
+}
+
+function Get-ScheduledTreeFile {
+    <# .SYNOPSIS Lists the files below a folder without ever following a link. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter()][switch]$Source
+    )
+    $pending = [System.Collections.Generic.Stack[string]]::new()
+    $pending.Push($Path)
+    while ($pending.Count -gt 0) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop)) {
+            Assert-ScheduledItemAllowed -Item $item -Source:$Source
+            if ($item.PSIsContainer) { $pending.Push($item.FullName) } else { Write-Output $item.FullName }
+        }
+    }
+}
+
+function Copy-ScheduledEngine {
+    <#
+    .SYNOPSIS
+        Copies the engine into the protected deployment folder and verifies every file by hash.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$SourceRoot,
+        [Parameter(Mandatory)][string]$Destination
+    )
+    $source = (Get-Item -LiteralPath $SourceRoot -Force -ErrorAction Stop).FullName.TrimEnd('\')
+    $files = @(Join-Path $source $script:EngineLauncherName)
+    Assert-ScheduledItemAllowed -Item (Get-Item -LiteralPath $files[0] -Force -ErrorAction Stop) -Source
+    foreach ($folder in $script:EngineFolders) {
+        $folderPath = Join-Path $source $folder
+        if (-not (Test-Path -LiteralPath $folderPath -PathType Container)) { continue }
+        Assert-ScheduledItemAllowed -Item (Get-Item -LiteralPath $folderPath -Force -ErrorAction Stop) -Source
+        $files += @(Get-ScheduledTreeFile -Path $folderPath -Source)
+    }
+
+    $null = New-Item -Path $Destination -ItemType Directory -ErrorAction Stop
+    $target = (Get-Item -LiteralPath $Destination -Force -ErrorAction Stop).FullName.TrimEnd('\')
+    foreach ($file in $files) {
+        $copy = Join-Path $target $file.Substring($source.Length + 1)
+        $null = [System.IO.Directory]::CreateDirectory((Split-Path $copy -Parent))
+        Copy-Item -LiteralPath $file -Destination $copy -ErrorAction Stop
+    }
+
+    # Nothing may differ from the source, and nothing may have been added
+    $mismatch = $null
+    foreach ($file in $files) {
+        $copy = Join-Path $target $file.Substring($source.Length + 1)
+        $expected = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+        if ($expected -ne (Get-FileHash -LiteralPath $copy -Algorithm SHA256 -ErrorAction Stop).Hash) {
+            $mismatch = $copy
+            break
+        }
+    }
+    if (-not $mismatch -and @(Get-ScheduledTreeFile -Path $target).Count -ne $files.Count) { $mismatch = $target }
+    if ($mismatch) {
+        $msg = Get-LogString -Key 'scheduledDeployment.error.engineVerification' -DefaultValue 'The engine copy does not match its source: {Path}' -Parameters @{ Path = $mismatch }
+        throw [System.IO.InvalidDataException]::new($msg)
+    }
+}
+
+function Get-ScheduledEngineVersion {
+    <# .SYNOPSIS Reads the engine version from Config\version.json, or returns 'unknown'. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$SourceRoot)
+    $versionPath = Join-Path $SourceRoot 'Config\version.json'
+    if (Test-Path -LiteralPath $versionPath -PathType Leaf) {
+        $data = Get-Content -LiteralPath $versionPath -Raw | ConvertFrom-Json
+        if ($data.PSObject.Properties['Version']) { return [string]$data.Version }
+    }
+    return 'unknown'
+}
+
+function Remove-ScheduledDeploymentDirectory {
+    <#
+    .SYNOPSIS
+        Deletes the folder (engine copy and profile snapshot) of one deployment.
+    .DESCRIPTION
+        Only a direct child of the snapshot root named after a valid deployment ID is deleted,
+        and only when neither it nor anything inside it is a reparse point.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Id)
+    if ($Id -notmatch $script:DeploymentIdPattern) {
+        $msg = Get-LogString -Key 'scheduledDeployment.error.invalidDirectory' -DefaultValue 'Refusing to delete a folder for an invalid deployment ID: {Id}' -Parameters @{ Id = $Id }
+        throw [System.IO.InvalidDataException]::new($msg)
+    }
+    $root = [System.IO.Path]::GetFullPath($script:ProfileSnapshotRoot).TrimEnd('\')
+    $path = [System.IO.Path]::GetFullPath((Join-Path $root $Id))
+    if ((Split-Path $path -Parent) -ne $root) {
+        $msg = Get-LogString -Key 'scheduledDeployment.error.invalidDirectory' -DefaultValue 'Refusing to delete a folder for an invalid deployment ID: {Id}' -Parameters @{ Id = $Id }
+        throw [System.IO.InvalidDataException]::new($msg)
+    }
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    # Whoever can change these folders can swap a child for a junction between check and deletion
+    Assert-ScheduledDirectoryTrusted -Path (Split-Path $root -Parent)
+    Assert-ScheduledDirectoryTrusted -Path $root
+    Assert-ScheduledPathHasNoReparsePoint -Path $path
+    # Windows PowerShell follows junctions on recursive deletion: inspect the whole tree first
+    $null = @(Get-ScheduledTreeFile -Path $path)
+    Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+}
+
+function Test-ScheduledDeploymentNeedsRecreation {
+    <# .SYNOPSIS Tells whether a task still runs code outside its protected engine copy. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][object]$Task,
+        [Parameter(Mandatory)][string]$Id
+    )
+    if (-not $Task.PSObject.Properties['Actions']) { return $false }
+    $deploymentDirectory = Join-Path $script:ProfileSnapshotRoot $Id
+    $engine = Join-Path $deploymentDirectory $script:EngineDirectoryName
+    $launcher = '-File "' + (Join-Path $deploymentDirectory $script:TaskLauncherName) + '"'
+    foreach ($action in @($Task.Actions)) {
+        if ($null -eq $action) { continue }
+        $directory = if ($action.PSObject.Properties['WorkingDirectory']) { [string]$action.WorkingDirectory } else { '' }
+        $arguments = if ($action.PSObject.Properties['Arguments']) { [string]$action.Arguments } else { '' }
+        if ($directory -ne $engine -or $arguments.IndexOf($launcher, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            return $true
+        }
+    }
+    return $false
 }
 
 # === SCHEDULED DEPLOYMENT CLASS ===
@@ -128,6 +401,9 @@ class ScheduledDeploymentInfo {
     [string]$TaskName
     [datetime]$LastRunTime
     [string]$LastRunResult
+    [string]$EngineVersion
+    [string]$EnginePath
+    [bool]$NeedsRecreation
 
     ScheduledDeploymentInfo() {
         $this.Id = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -242,7 +518,8 @@ function New-ScheduledDeployment {
 
     .DESCRIPTION
         Schedules a WinForge deployment to run at a specified time using
-        Windows Task Scheduler.
+        Windows Task Scheduler. The task runs a protected copy of the engine taken now,
+        so a schedule keeps the version it was created with.
 
     .PARAMETER ProfileName
         Name of the deployment profile to use.
@@ -279,7 +556,7 @@ function New-ScheduledDeployment {
     param(
         [Parameter(Mandatory)]
         [ValidateNotNullOrEmpty()]
-        [ValidateLength(1, 100)]
+        [ValidateScript({ $_.Length -le $script:ProfileNameMaxLength })]
         [ValidatePattern('^[\p{L}\p{N}_ -]+$')]
         [string]$ProfileName,
 
@@ -338,8 +615,9 @@ function New-ScheduledDeployment {
     }
 
     # Build the action command
-    $launcherPath = Join-Path $script:RepositoryRoot 'Deploy-Win11Environment.ps1'
     $snapshotDirectory = Join-Path $script:ProfileSnapshotRoot $deployment.Id
+    $engineDirectory = Join-Path $snapshotDirectory $script:EngineDirectoryName
+    $launcherPath = Join-Path $snapshotDirectory $script:TaskLauncherName
     $profilePath = Join-Path $snapshotDirectory "$ProfileName.json"
     $arguments = "-ProfileName `"$profilePath`""
 
@@ -352,20 +630,36 @@ function New-ScheduledDeployment {
 
     # Create the scheduled task
     if ($PSCmdlet.ShouldProcess($deployment.TaskName, 'Create scheduled deployment task')) {
+        $directoryCreated = $false
+        $registered = $false
         try {
-            # Protect the shared parent before adding child files. ACL failures stop registration.
-            $null = New-Item -Path $script:ProfileSnapshotRoot -ItemType Directory -Force -ErrorAction Stop
-            Protect-ScheduledProfileDirectory -Path $script:ProfileSnapshotRoot
-            $null = New-Item -Path $snapshotDirectory -ItemType Directory -ErrorAction Stop
+            # Each level is created protected, or checked, before anything is added below it.
+            # Protect-ScheduledProfileDirectory leaves the folder in place: CreateDirectory then
+            # changes nothing, and only keeps the flow independent of the security step.
+            foreach ($sharedDirectory in @((Split-Path $script:ProfileSnapshotRoot -Parent), $script:ProfileSnapshotRoot)) {
+                Protect-ScheduledProfileDirectory -Path $sharedDirectory
+                $null = [System.IO.Directory]::CreateDirectory($sharedDirectory)
+            }
+            if (Test-Path -LiteralPath $snapshotDirectory) {
+                throw (Get-LogString -Key 'scheduledDeployment.error.directoryExists' -DefaultValue 'The deployment folder already exists: {Path}. An administrator must delete it.' -Parameters @{ Path = $snapshotDirectory })
+            }
+            $directoryCreated = $true
+            Protect-ScheduledProfileDirectory -Path $snapshotDirectory
+            $null = [System.IO.Directory]::CreateDirectory($snapshotDirectory)
+            [System.IO.File]::WriteAllText($launcherPath, $script:TaskLauncherContent, [System.Text.UTF8Encoding]::new($false))
             foreach ($name in $bundle.Keys) {
                 [System.IO.File]::WriteAllText((Join-Path $snapshotDirectory "$name.json"), $bundle[$name], [System.Text.UTF8Encoding]::new($false))
             }
+            Copy-ScheduledEngine -SourceRoot $script:RepositoryRoot -Destination $engineDirectory
+            $deployment.EngineVersion = Get-ScheduledEngineVersion -SourceRoot $engineDirectory
+            $deployment.EnginePath = $engineDirectory
+
             # Create the action
-            $powerShellPath = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+            $powerShellPath = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell\7\pwsh.exe'
             if (-not (Test-Path -LiteralPath $powerShellPath -PathType Leaf)) {
-                throw 'Scheduled SYSTEM deployments require a machine-wide PowerShell 7 installation.'
+                throw (Get-LogString -Key 'scheduledDeployment.error.powerShell7Required' -DefaultValue 'Scheduled SYSTEM deployments require a machine-wide PowerShell 7 installation.')
             }
-            $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$launcherPath`" $arguments" -WorkingDirectory $script:RepositoryRoot
+            $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$launcherPath`" $arguments" -WorkingDirectory $engineDirectory
 
             # Create the trigger based on type
             $trigger = switch ($TriggerType) {
@@ -389,6 +683,13 @@ function New-ScheduledDeployment {
                 }
             }
 
+            # The cmdlet writes a UTC offset, which pins the task to UTC: a daily 09:00 would move
+            # with daylight saving time. Without offset, the scheduler follows the local clock.
+            if ($TriggerType -in @('OneTime', 'Daily', 'Weekly')) {
+                $start = [datetimeoffset]::Parse($trigger.StartBoundary, [cultureinfo]::InvariantCulture)
+                $trigger.StartBoundary = $start.LocalDateTime.ToString($script:TriggerTimeFormat, [cultureinfo]::InvariantCulture)
+            }
+
             # Create principal (run as SYSTEM for reliability)
             $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 
@@ -402,11 +703,18 @@ function New-ScheduledDeployment {
                 -RestartInterval (New-TimeSpan -Minutes 5)
 
             # Build description
-            $taskDescription = if ($Description) {
+            $summaryText = if ($Description) {
                 $Description
             } else {
-                "WinForge scheduled deployment: Profile '$ProfileName', Created by $($deployment.CreatedBy) on $($deployment.CreatedAt.ToString('yyyy-MM-dd HH:mm'))"
+                Get-LogString -Key 'scheduledDeployment.description.summary' -DefaultValue "WinForge scheduled deployment: Profile '{Profile}', Created by {User} on {Date}" -Parameters @{
+                    Profile = $ProfileName
+                    User = $deployment.CreatedBy
+                    Date = $deployment.CreatedAt.ToString('yyyy-MM-dd HH:mm')
+                }
             }
+            $versionNote = Get-LogString -Key 'scheduledDeployment.description.pinnedVersion' -DefaultValue 'This schedule keeps WinForge version {Version}, the one it was created with.' -Parameters @{ Version = $deployment.EngineVersion }
+            # The trailing tag is read back, whatever the language of the sentences before it
+            $taskDescription = "$summaryText. $versionNote [profile:$ProfileName]"
 
             # Register the task
             $null = Register-ScheduledTask `
@@ -418,6 +726,7 @@ function New-ScheduledDeployment {
                 -Settings $settings `
                 -Description $taskDescription `
                 -Force
+            $registered = $true
 
             # Log success
             $msg = Get-LogString -Key 'scheduledDeployment.created' -DefaultValue 'Scheduled deployment created: {Id}' -Parameters @{ Id = $deployment.Id }
@@ -429,6 +738,14 @@ function New-ScheduledDeployment {
             return $deployment
         }
         catch {
+            if ($directoryCreated -and -not $registered) {
+                try {
+                    Remove-ScheduledDeploymentDirectory -Id $deployment.Id
+                }
+                catch {
+                    Write-Status -Message (Get-LogString -Key 'scheduledDeployment.warning.cleanupFailed' -DefaultValue 'Could not delete the files of deployment {Id}: {Error}' -Parameters @{ Id = $deployment.Id; Error = $_.Exception.Message }) -Level 'Warning'
+                }
+            }
             $msg = Get-LogString -Key 'scheduledDeployment.error.createFailed' -DefaultValue 'Failed to create scheduled deployment: {Error}' -Parameters @{ Error = $_.Exception.Message }
             Write-Status -Message $msg -Level 'Error'
             throw
@@ -477,7 +794,7 @@ function Get-ScheduledDeployment {
 
     if (-not (Test-ScheduledTasksAvailable)) {
         $msg = Get-LogString -Key 'scheduledDeployment.error.taskSchedulerUnavailable' -DefaultValue 'Windows Task Scheduler module is not available'
-        Write-Status -Message $msg -Level 'Warning'
+        Write-Verbose $msg
         return @()
     }
 
@@ -492,75 +809,87 @@ function Get-ScheduledDeployment {
         }
 
         foreach ($task in $tasks) {
-            $taskInfo = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $task.ResolvedTaskPath -ErrorAction SilentlyContinue
+            try {
+                $taskInfo = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $task.ResolvedTaskPath -ErrorAction SilentlyContinue
 
-            # Parse deployment ID from task name
-            $deploymentId = Get-ScheduledDeploymentIdFromTaskName -TaskName $task.TaskName
-            if (-not $deploymentId) {
-                continue
-            }
-
-            # Load saved deployment info
-            $savedInfo = Get-SavedDeploymentInfo -Id $deploymentId
-
-            $deployment = [ScheduledDeploymentInfo]::new()
-            $deployment.Id = $deploymentId
-            $deployment.TaskName = $task.TaskName
-            $deployment.Status = switch ($task.State) {
-                'Ready' { 'Pending' }
-                'Running' { 'Running' }
-                'Disabled' { 'Cancelled' }
-                default { 'Unknown' }
-            }
-
-            # Extract info from saved data or task
-            if ($savedInfo) {
-                $deployment.ProfileName = $savedInfo.ProfileName
-                $deployment.TriggerType = $savedInfo.TriggerType
-                $deployment.CreatedAt = $savedInfo.CreatedAt
-                $deployment.CreatedBy = $savedInfo.CreatedBy
-                $deployment.Options = $savedInfo.Options
-            }
-            else {
-                # Parse from task description
-                if ($task.Description -match "Profile '([^']+)'") {
-                    $deployment.ProfileName = $Matches[1]
+                # Parse deployment ID from task name
+                $deploymentId = Get-ScheduledDeploymentIdFromTaskName -TaskName $task.TaskName
+                if (-not $deploymentId) {
+                    continue
                 }
-                $deployment.TriggerType = 'Unknown'
-            }
 
-            # Get trigger time
-            if ($task.Triggers.Count -gt 0) {
-                $trigger = $task.Triggers[0]
-                if ($trigger.StartBoundary) {
-                    $deployment.ScheduledTime = [datetime]$trigger.StartBoundary
+                # Load saved deployment info
+                $savedInfo = Get-SavedDeploymentInfo -Id $deploymentId
+
+                $deployment = [ScheduledDeploymentInfo]::new()
+                $deployment.Id = $deploymentId
+                $deployment.TaskName = $task.TaskName
+                $deployment.Status = switch ($task.State) {
+                    'Ready' { 'Pending' }
+                    'Running' { 'Running' }
+                    'Disabled' { 'Cancelled' }
+                    default { 'Unknown' }
                 }
-            }
 
-            # Get last run info
-            if ($taskInfo) {
-                if ($taskInfo.LastRunTime -and $taskInfo.LastRunTime -ne [datetime]::MinValue) {
-                    $deployment.LastRunTime = $taskInfo.LastRunTime
+                # Extract info from saved data or task
+                if ($savedInfo) {
+                    $deployment.ProfileName = $savedInfo.ProfileName
+                    $deployment.TriggerType = $savedInfo.TriggerType
+                    $deployment.CreatedAt = $savedInfo.CreatedAt
+                    $deployment.CreatedBy = $savedInfo.CreatedBy
+                    $deployment.Options = $savedInfo.Options
+                    $deployment.EngineVersion = $savedInfo.EngineVersion
+                    $deployment.EnginePath = $savedInfo.EnginePath
                 }
-                $deployment.LastRunResult = switch ($taskInfo.LastTaskResult) {
-                    0 { 'Success' }
-                    267009 { 'Running' }
-                    267011 { 'Queued' }
-                    default { "Error ($($taskInfo.LastTaskResult))" }
+                else {
+                    # Parse from task description: the tag, else the English sentence of older tasks
+                    $description = [string]$task.Description
+                    if ($description -match '\[profile:([^\]]+)\]\s*$' -or $description -match "Profile '([^']+)'") {
+                        $deployment.ProfileName = $Matches[1]
+                    }
+                    $deployment.TriggerType = 'Unknown'
                 }
+
+                # Get trigger time
+                if ($task.Triggers.Count -gt 0) {
+                    $trigger = $task.Triggers[0]
+                    if ($trigger.StartBoundary) {
+                        $deployment.ScheduledTime = [datetime]$trigger.StartBoundary
+                    }
+                }
+
+                # Get last run info
+                if ($taskInfo) {
+                    if ($taskInfo.LastRunTime -and $taskInfo.LastRunTime -ne [datetime]::MinValue) {
+                        $deployment.LastRunTime = $taskInfo.LastRunTime
+                    }
+                    $deployment.LastRunResult = switch ($taskInfo.LastTaskResult) {
+                        0 { 'Success' }
+                        267009 { 'Running' }
+                        267011 { 'Queued' }
+                        default { "Error ($($taskInfo.LastTaskResult))" }
+                    }
+                }
+
+                # Apply filters
+                if ($Id -and $deployment.Id -ne $Id) { continue }
+                if ($ProfileName -and $deployment.ProfileName -ne $ProfileName) { continue }
+                if (-not $IncludeCompleted -and $deployment.Status -eq 'Completed') { continue }
+
+                # Only returned: callers parse the output of this function, nothing may be printed
+                $deployment.NeedsRecreation = Test-ScheduledDeploymentNeedsRecreation -Task $task -Id $deploymentId
+
+                $results += $deployment
             }
-
-            # Apply filters
-            if ($Id -and $deployment.Id -ne $Id) { continue }
-            if ($ProfileName -and $deployment.ProfileName -ne $ProfileName) { continue }
-            if (-not $IncludeCompleted -and $deployment.Status -eq 'Completed') { continue }
-
-            $results += $deployment
+            catch {
+                $msg = Get-LogString -Key 'scheduledDeployment.error.readFailed' -DefaultValue 'Failed to read the scheduled deployment task {Name}: {Error}' -Parameters @{ Name = $task.TaskName; Error = $_.Exception.Message }
+                Write-Error -Message $msg -ErrorAction Continue
+            }
         }
     }
     catch {
         $msg = Get-LogString -Key 'scheduledDeployment.error.listFailed' -DefaultValue 'Failed to list scheduled deployments: {Error}' -Parameters @{ Error = $_.Exception.Message }
-        Write-Status -Message $msg -Level 'Warning'
+        Write-Verbose $msg
     }
 
     return $results
@@ -572,7 +901,8 @@ function Remove-ScheduledDeployment {
         Removes a scheduled deployment.
 
     .DESCRIPTION
-        Cancels and removes a scheduled deployment from Windows Task Scheduler.
+        Cancels and removes a scheduled deployment from Windows Task Scheduler, then deletes
+        its engine copy and profile snapshot.
 
     .PARAMETER Id
         The deployment ID to remove.
@@ -605,10 +935,24 @@ function Remove-ScheduledDeployment {
 
         if ($Force -or $PSCmdlet.ShouldProcess($task.TaskName, 'Remove scheduled deployment')) {
             try {
+                $current = Get-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction SilentlyContinue
+                if ($current -and [string]$current.State -eq 'Running') {
+                    $msg = Get-LogString -Key 'scheduledDeployment.error.taskRunning' -DefaultValue 'The scheduled deployment {Id} is running: remove it once the run is over.' -Parameters @{ Id = $Id }
+                    throw [System.InvalidOperationException]::new($msg)
+                }
+
                 Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false -ErrorAction Stop
 
                 # Remove saved info
                 Remove-SavedDeploymentInfo -Id $Id
+
+                # The task is gone: a leftover folder is reported, not treated as a failure
+                try {
+                    Remove-ScheduledDeploymentDirectory -Id $Id
+                }
+                catch {
+                    Write-Status -Message (Get-LogString -Key 'scheduledDeployment.warning.cleanupFailed' -DefaultValue 'Could not delete the files of deployment {Id}: {Error}' -Parameters @{ Id = $Id; Error = $_.Exception.Message }) -Level 'Warning'
+                }
 
                 $msg = Get-LogString -Key 'scheduledDeployment.removed' -DefaultValue 'Scheduled deployment removed: {Id}' -Parameters @{ Id = $Id }
                 Write-Status -Message $msg -Level 'Success'
@@ -787,6 +1131,8 @@ function Save-ScheduledDeploymentInfo {
             CreatedAt = $Deployment.CreatedAt.ToString('o')
             CreatedBy = $Deployment.CreatedBy
             Options = $Deployment.Options
+            EngineVersion = $Deployment.EngineVersion
+            EnginePath = $Deployment.EnginePath
         }
 
         # Ensure directory exists
@@ -838,6 +1184,8 @@ function Get-SavedDeploymentInfo {
                 TriggerType = $info.TriggerType
                 CreatedAt = [datetime]$info.CreatedAt
                 CreatedBy = $info.CreatedBy
+                EngineVersion = if ($info.PSObject.Properties['EngineVersion']) { $info.EngineVersion } else { $null }
+                EnginePath = if ($info.PSObject.Properties['EnginePath']) { $info.EnginePath } else { $null }
                 Options = if ($info.Options) {
                     $opts = @{}
                     foreach ($prop in $info.Options.PSObject.Properties) {

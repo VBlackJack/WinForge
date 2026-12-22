@@ -19,9 +19,10 @@
     "SystemPolicies": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
     "WindowsSearch": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
     "CloudContent": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
-    "TcpipParameters": "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+    "TcpipInterfaces": "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces",
     "QoSPolicies": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Psched",
     "DeveloperMode": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock",
+    "WidgetsPolicy": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh",
     "LibrariesClsid": "HKCU:\\Software\\Classes\\CLSID\\{031E4825-7B94-4dc3-B131-E946B44C8DD5}"
   },
   "RegistryValues": {
@@ -62,13 +63,6 @@
         "ValueEnabled": 1,
         "ValueDisabled": 0
       },
-      "ShowStatusColumn": {
-        "Name": "ShowStatusColumn",
-        "Path": "Explorer",
-        "Type": "DWord",
-        "ValueEnabled": 1,
-        "ValueDisabled": 0
-      },
       "FullPath": {
         "Name": "FullPath",
         "Path": "ExplorerCabinetState",
@@ -92,13 +86,13 @@
       }
     },
     "Taskbar": {
-      "TaskbarDa": {
-        "Name": "TaskbarDa",
-        "Path": "ExplorerAdvanced",
+      "AllowNewsAndInterests": {
+        "Name": "AllowNewsAndInterests",
+        "Path": "WidgetsPolicy",
         "Type": "DWord",
         "ValueEnabled": 1,
         "ValueDisabled": 0,
-        "Comment": "Widgets: 1 = show (enabled), 0 = hide (disabled)"
+        "Comment": "Widgets machine policy: 0 = hidden for all accounts. Windows 11 refuses the per-user taskbar value to scripts"
       },
       "TaskbarAl": {
         "Name": "TaskbarAl",
@@ -147,7 +141,7 @@
         "Type": "DWord",
         "ValueEnabled": 1,
         "ValueDisabled": 0,
-        "Comment": "Telemetry: 0 = disabled, 1 = enabled"
+        "Comment": "Reduces telemetry to the minimum that this Windows edition allows"
       },
       "AllowTelemetryUser": {
         "Name": "AllowTelemetry",
@@ -256,7 +250,8 @@
         "Type": "DWord",
         "ValueBestPerformance": 2,
         "ValueBestAppearance": 1,
-        "ValueCustom": 3
+        "ValueCustom": 3,
+        "Comment": "Records the choice shown in the visual effects options; it does not switch the effects off by itself"
       },
       "AutoGameModeEnabled": {
         "Name": "AutoGameModeEnabled",
@@ -269,17 +264,15 @@
     "Network": {
       "TcpAckFrequency": {
         "Name": "TcpAckFrequency",
-        "Path": "TcpipParameters",
+        "Path": "TcpipInterfaces",
         "Type": "DWord",
-        "ValueOptimized": 1,
-        "ValueDefault": 2
+        "ValueOptimized": 1
       },
       "TCPNoDelay": {
         "Name": "TCPNoDelay",
-        "Path": "TcpipParameters",
+        "Path": "TcpipInterfaces",
         "Type": "DWord",
-        "ValueOptimized": 1,
-        "ValueDefault": 0
+        "ValueOptimized": 1
       },
       "NonBestEffortLimit": {
         "Name": "NonBestEffortLimit",
@@ -298,6 +291,10 @@
         "ValueDisabled": 0
       }
     }
+  },
+  "Network": {
+    "ExcludedAdapterPattern": "VPN|TAP-|Wintun|WireGuard|OpenVPN|Tunnel|Tailscale|ZeroTier|AnyConnect|Fortinet|PANGP|Juniper|SonicWall",
+    "VirtualSwitchAdapterPattern": "^Hyper-V Virtual Ethernet Adapter"
   },
   "PowerPlans": {
     "HighPerformance": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",

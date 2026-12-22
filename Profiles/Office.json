@@ -1,6 +1,6 @@
 {
   "Name": "Office",
-  "Description": "Professional productivity profile - Base + office and collaboration tools (v3.7.2 - Database Mode)",
+  "Description": "Installs Base plus office, PDF, messaging and recording applications. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": ["Base"],
   "Applications": [
@@ -12,7 +12,8 @@
   ],
   "SystemConfig": {
     "Performance": {
-      "PowerPlan": "Balanced"
+      "PowerPlan": "Balanced",
+      "OptimizeServices": false
     }
   }
 }

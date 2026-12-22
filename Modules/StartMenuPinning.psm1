@@ -76,10 +76,157 @@ $script:DefaultProfilePaths = @{
     Start1 = "$env:SystemDrive\Users\Default\AppData\Local\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start.bin"
 }
 
-# Backup directory
-$script:BackupDirectory = Join-Path $script:RepositoryRoot 'Backups\StartMenuLayouts'
+# Backup directories. The engine folder may be read-only or a disposable copy, so new backups
+# are written outside of it; the former location is still listed.
+$script:LocalSystemSid = 'S-1-5-18'
+# Only these may own, or change, a ProgramData folder that SYSTEM writes
+$script:TrustedSids = @('S-1-5-18', 'S-1-5-32-544')
+# Write data, append, write (extended) attributes, delete, delete child, change permissions,
+# take ownership, generic write, generic all and maximum allowed
+$script:UntrustedDeniedMask = 0x520D0156
+$script:BackupRelativePath = 'WinForge\Backups\StartMenuLayouts'
+# Test seam: a global variable, settable only from inside the session, never from the environment
+$script:BackupRootOverrideName = 'WinForgeStartMenuBackupRoot'
 
 # === HELPER FUNCTIONS ===
+
+function Get-StartMenuBackupLocation {
+    <#
+    .SYNOPSIS
+        Returns both backup folders: Current (new backups) and Legacy (only listed).
+    .DESCRIPTION
+        Current is under ProgramData for SYSTEM and LocalAppData for a user. Legacy is the
+        former folder inside the engine. Tests redirect both with the global override.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter()]
+        [string]$UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
+
+        [Parameter()]
+        [string]$LocalApplicationData = [Environment]::GetFolderPath('LocalApplicationData'),
+
+        [Parameter()]
+        [string]$CommonApplicationData = [Environment]::GetFolderPath('CommonApplicationData')
+    )
+
+    $override = Get-Variable -Name $script:BackupRootOverrideName -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+    if ($override) {
+        return [pscustomobject]@{
+            Current = Join-Path $override 'Current'
+            Legacy = Join-Path $override 'Legacy'
+        }
+    }
+
+    $base = if ($UserSid -eq $script:LocalSystemSid) { $CommonApplicationData } else { $LocalApplicationData }
+    return [pscustomobject]@{
+        Current = Join-Path $base $script:BackupRelativePath
+        Legacy = Join-Path $script:RepositoryRoot 'Backups\StartMenuLayouts'
+    }
+}
+
+function Assert-StartMenuPathHasNoReparsePoint {
+    <# .SYNOPSIS Refuses a path when it, or any of its parents, is a junction or a symbolic link. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $directory = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    while ($null -ne $directory) {
+        if ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw [System.IO.InvalidDataException]::new((Get-LogString -Key 'startmenu.backup_reparse_point' -DefaultValue 'The backup folder must not traverse reparse points: {Path}' -Parameters @{ Path = $directory.FullName }))
+        }
+        $directory = $directory.Parent
+    }
+}
+
+function Test-StartMenuDirectorySecurity {
+    <# .SYNOPSIS Tells whether only Administrators and SYSTEM own and can change a folder. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][System.Security.AccessControl.RawSecurityDescriptor]$Descriptor)
+
+    if ($null -eq $Descriptor.Owner -or $script:TrustedSids -notcontains $Descriptor.Owner.Value) { return $false }
+    # A missing list grants everything to everybody
+    if ($null -eq $Descriptor.DiscretionaryAcl) { return $false }
+    foreach ($ace in $Descriptor.DiscretionaryAcl) {
+        if ($ace -isnot [System.Security.AccessControl.CommonAce]) { return $false }
+        if ($ace.AceQualifier -ne [System.Security.AccessControl.AceQualifier]::AccessAllowed) { continue }
+        $sid = $ace.SecurityIdentifier.Value
+        # OWNER RIGHTS only speaks for the owner, already known to be trusted
+        if ($script:TrustedSids -contains $sid -or $sid -eq 'S-1-3-4') { continue }
+        # CREATOR OWNER on children only: whoever can create them is trusted
+        $inheritOnly = ([int]$ace.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly) -ne 0
+        if ($sid -eq 'S-1-3-0' -and $inheritOnly) { continue }
+        if ($ace.AccessMask -band $script:UntrustedDeniedMask) { return $false }
+    }
+    return $true
+}
+
+function Protect-StartMenuBackupDirectory {
+    <#
+    .SYNOPSIS
+        Creates a ProgramData folder for SYSTEM, or refuses one that others could have prepared.
+    .DESCRIPTION
+        Any user can create folders under ProgramData. The security descriptor is part of the
+        creation call, and an existing folder is never repaired: its creator may still hold a
+        handle that a later change of permissions would not close.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $parent = Split-Path $Path -Parent
+    if (Test-Path -LiteralPath $parent) { Assert-StartMenuPathHasNoReparsePoint -Path $parent }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        $security = [System.Security.AccessControl.DirectorySecurity]::new()
+        $security.SetAccessRuleProtection($true, $false)
+        $security.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+        foreach ($sidText in $script:TrustedSids) {
+            $sid = [System.Security.Principal.SecurityIdentifier]::new($sidText)
+            $security.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+        }
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($Path), $security)
+        }
+        else {
+            $null = [System.IO.Directory]::CreateDirectory($Path, $security)
+        }
+    }
+
+    # Creation succeeds silently on an existing folder: always judge what is on disk
+    Assert-StartMenuPathHasNoReparsePoint -Path $Path
+    $bytes = (Get-Acl -LiteralPath $Path -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
+    $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+    if (-not (Test-Path -LiteralPath $Path -PathType Container) -or -not (Test-StartMenuDirectorySecurity -Descriptor $descriptor)) {
+        throw [System.UnauthorizedAccessException]::new((Get-LogString -Key 'startmenu.backup_unsafe_folder' -DefaultValue 'The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.' -Parameters @{ Path = $Path }))
+    }
+}
+
+function Initialize-StartMenuBackupDirectory {
+    <# .SYNOPSIS Creates the backup folder, protecting each level when SYSTEM writes to ProgramData. #>
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [string]$UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    )
+
+    if ($UserSid -ne $script:LocalSystemSid) {
+        if (-not (Test-Path -LiteralPath $script:BackupDirectory)) {
+            $null = New-Item -Path $script:BackupDirectory -ItemType Directory -Force -ErrorAction Stop
+        }
+        return
+    }
+
+    # WinForge, then Backups, then StartMenuLayouts
+    $backups = Split-Path $script:BackupDirectory -Parent
+    foreach ($level in @((Split-Path $backups -Parent), $backups, $script:BackupDirectory)) {
+        Protect-StartMenuBackupDirectory -Path $level
+    }
+}
+
+$script:BackupLocation = Get-StartMenuBackupLocation
+$script:BackupDirectory = $script:BackupLocation.Current
+$script:LegacyBackupDirectory = $script:BackupLocation.Legacy
 
 <#
 .SYNOPSIS
@@ -192,8 +339,12 @@ function Backup-StartMenuLayout {
     }
 
     # Create backup directory
-    if (-not (Test-Path $script:BackupDirectory)) {
-        New-Item -Path $script:BackupDirectory -ItemType Directory -Force | Out-Null
+    try {
+        Initialize-StartMenuBackupDirectory
+    }
+    catch {
+        Write-Status -Message (Get-LogString -Key 'startmenu.backup_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
+        return $false
     }
 
     # Generate backup filename
@@ -289,9 +440,7 @@ function Publish-StartMenuLayoutToDefault {
         $backupPath = Join-Path $script:BackupDirectory "$backupName.bin"
 
         try {
-            if (-not (Test-Path $script:BackupDirectory)) {
-                New-Item -Path $script:BackupDirectory -ItemType Directory -Force | Out-Null
-            }
+            Initialize-StartMenuBackupDirectory
 
             Copy-Item -Path $targetPath -Destination $backupPath -Force -ErrorAction Stop
             Write-Status -Message (Get-LogString -Key 'startmenu.existing_backed_up' -Parameters @{ Path = $backupPath }) -Level 'Info'
@@ -329,14 +478,15 @@ function Get-BackedUpLayouts {
     [CmdletBinding()]
     param()
 
-    if (-not (Test-Path $script:BackupDirectory)) {
+    $directories = @(@($script:BackupDirectory, $script:LegacyBackupDirectory) | Where-Object { Test-Path -LiteralPath $_ })
+    if ($directories.Count -eq 0) {
         Write-Status -Message (Get-LogString -Key 'startmenu.no_backups_dir') -Level 'Info'
         return ,@()
     }
 
-    $backups = @(Get-ChildItem -Path $script:BackupDirectory -Filter "*.bin" -ErrorAction SilentlyContinue)
+    $backups = @($directories | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter "*.bin" -ErrorAction SilentlyContinue })
 
-    if (-not $backups -or $backups.Count -eq 0) {
+    if ($backups.Count -eq 0) {
         Write-Status -Message (Get-LogString -Key 'startmenu.no_backups_found' -Parameters @{ Path = $script:BackupDirectory }) -Level 'Info'
         return ,@()
     }
@@ -425,6 +575,7 @@ function Invoke-StartMenuPinning {
 
         try {
             # Backup current user's layout first
+            Initialize-StartMenuBackupDirectory
             $currentBackup = Join-Path $script:BackupDirectory "CurrentUser_BeforeApply_$(Get-Date -Format 'yyyyMMdd_HHmmss').bin"
             if (Test-Path $targetPath) {
                 Copy-Item -Path $targetPath -Destination $currentBackup -Force -ErrorAction Stop

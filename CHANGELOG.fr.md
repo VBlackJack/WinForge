@@ -6,6 +6,11 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Sécurité
+
+- Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation. L'ancien dossier `%ProgramData%\WinForge\ScheduledProfiles` n'est plus utilisé et peut être supprimé par un administrateur.
+- La suppression d'une planification n'efface des fichiers que dans un dossier que les utilisateurs standard ne peuvent pas modifier.
+
 ### Corrigé
 
 - Une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP. Un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts.
@@ -16,9 +21,17 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - L'avis de redémarrage reste dans le résumé jusqu'à sa fermeture, et un lot annulé garde son résumé.
 - Un prérequis en échec n'arrête plus les suivants, et ceux qui ont échoué sont nommés.
 - Une application déjà présente n'est plus supprimée quand un déploiement est annulé.
+- Un réglage Windows qui n'a pas pu être appliqué est signalé et le déploiement se termine en erreur, au lieu d'un succès.
+- Un réglage hérité est fusionné clé par clé : un profil enfant ne fait plus disparaître les autres réglages de son parent.
+- Une planification garde son heure locale au changement d'heure.
+- Une tâche planifiée illisible ne masque plus les autres.
 
 ### Modifié
 
+- Un déploiement en ligne de commande installe seulement des applications. Les réglages Windows et le menu Démarrer ne sont modifiés qu'avec `-ApplySystemConfig`, qui liste d'abord chaque changement ; `-TestMode` les liste sans rien modifier.
+- Les profils ne contiennent plus que des réglages réellement appliqués par WinForge. Le profil Enterprise n'annonce plus de durcissement, de politique de mots de passe, d'audit ou de conformité, qui n'étaient jamais appliqués.
+- Les serveurs DNS ne sont modifiés que sur les cartes réseau utilisées, jamais sur un VPN ni sur un PC joint à un domaine. Les valeurs précédentes sont écrites dans le journal du déploiement.
+- La liste noire du démarrage n'est appliquée qu'avec `-ApplyStartupBlacklist`, et les entrées retirées peuvent être restaurées.
 - Les contrôles hebdomadaires ont leur propre workflow : une période calme ne coupe plus les contrôles obligatoires des pull requests.
 - Une couverture absente ou insuffisante et les fichiers non analysés font maintenant échouer la construction.
 - Le rapport de fraîcheur du catalogue ignore les sources déjà déclarées indisponibles et signale les identifiants du Store déclarés comme paquets winget.

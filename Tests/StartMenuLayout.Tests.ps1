@@ -262,3 +262,64 @@ Describe 'StartMenuLayout Integration Tests' {
         }
     }
 }
+
+Describe 'StartMenuLayout failures and backup' {
+    BeforeEach {
+        Mock -ModuleName StartMenuLayout -CommandName Write-Status -MockWith { }
+        Mock -ModuleName StartMenuLayout -CommandName Get-DesktopShortcuts -MockWith { [pscustomobject]@{ Name = 'App.lnk'; FullName = 'C:\none\App.lnk' } }
+        Mock -ModuleName StartMenuLayout -CommandName Get-ApplicationCategory -MockWith { 'Other' }
+        Mock -ModuleName StartMenuLayout -CommandName Copy-ShortcutToStartMenu -MockWith { 'C:\none\copied.lnk' }
+        Mock -ModuleName StartMenuLayout -CommandName New-LayoutModificationJson -MockWith { '{}' }
+        Mock -ModuleName StartMenuLayout -CommandName Set-StartMenuLayout -MockWith { $true }
+    }
+
+    It 'Succeeds when everything was deployed' {
+        { Invoke-StartMenuOrganization } | Should -Not -Throw
+    }
+
+    It 'Throws when the layout was not deployed' {
+        Mock -ModuleName StartMenuLayout -CommandName Set-StartMenuLayout -MockWith { $false }
+
+        { Invoke-StartMenuOrganization } | Should -Throw
+    }
+
+    It 'Throws when a shortcut could not be copied' {
+        Mock -ModuleName StartMenuLayout -CommandName Copy-ShortcutToStartMenu -MockWith { $null }
+
+        { Invoke-StartMenuOrganization } | Should -Throw
+    }
+}
+
+Describe 'StartMenuLayout replaced file' {
+    It 'Backs up LayoutModification.json before replacing it, and keeps it when the backup fails' {
+        $target = Join-Path $TestDrive 'LayoutModification.json'
+        Set-Content -LiteralPath $target -Value 'previous'
+        $previousData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'data'
+        try {
+            InModuleScope StartMenuLayout -Parameters @{ Target = $target } {
+                param($Target)
+                Mock Write-Status { }
+                $script:DefaultLayoutPath = $Target
+
+                Set-StartMenuLayout -JsonContent 'next' -ForDefaultProfile | Should -BeTrue
+            }
+            $backup = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'WinForge\Backups\StartMenu') -Filter '*.json' -ErrorAction SilentlyContinue)
+            $backup.Count | Should -Be 1
+            Get-Content -LiteralPath $backup[0].FullName | Should -Be 'previous'
+
+            Set-Content -LiteralPath (Join-Path $TestDrive 'blocker') -Value 'file'
+            $env:LOCALAPPDATA = Join-Path $TestDrive 'blocker'
+            InModuleScope StartMenuLayout -Parameters @{ Target = $target } {
+                param($Target)
+                Mock Write-Status { }
+                $script:DefaultLayoutPath = $Target
+
+                Set-StartMenuLayout -JsonContent 'last' -ForDefaultProfile | Should -BeFalse
+            }
+            Get-Content -LiteralPath $target | Should -Be 'next'
+        } finally {
+            $env:LOCALAPPDATA = $previousData
+        }
+    }
+}
