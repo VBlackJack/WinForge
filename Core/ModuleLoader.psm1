@@ -62,6 +62,10 @@ $script:CommandToModuleMap = @{
     # DirectoryConstants.psm1 exports
     'Get-WinForgePath'     = 'Core\DirectoryConstants.psm1'
 
+    # DirectoryTrust.psm1 exports
+    'Get-DirectoryTrustViolation' = 'Core\DirectoryTrust.psm1'
+    'Find-ReparsePointInPath'     = 'Core\DirectoryTrust.psm1'
+
     # FeatureFlags.psm1 exports
     'Test-FeatureEnabled'    = 'Core\FeatureFlags.psm1'
     'Get-FeatureFlags'       = 'Core\FeatureFlags.psm1'

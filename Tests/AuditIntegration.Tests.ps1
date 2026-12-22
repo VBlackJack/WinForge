@@ -189,6 +189,8 @@ Describe 'Scheduled profile snapshot and native arguments' {
         Mock Test-ScheduledTasksAvailable { $true } -ModuleName ScheduledDeployment
         Mock Test-AdministratorPrivileges { $true } -ModuleName ScheduledDeployment
         Mock Protect-ScheduledProfileDirectory {} -ModuleName ScheduledDeployment
+        Mock Set-ScheduledItemOwner {} -ModuleName ScheduledDeployment
+        Mock Assert-ScheduledTreeTrusted {} -ModuleName ScheduledDeployment
         Mock Save-ScheduledDeploymentInfo {} -ModuleName ScheduledDeployment
         Mock Register-ScheduledTask {} -ModuleName ScheduledDeployment
     }

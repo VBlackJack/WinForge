@@ -399,6 +399,30 @@ try {{
     }
 
     /// <summary>
+    /// Chooses between the machine and the user value of an environment variable. The user value
+    /// wins, except for ChocolateyInstall: a user must not choose what an elevated process runs.
+    /// </summary>
+    internal static string? SelectEnvironmentValue(string name, string? machineValue, string? userValue)
+        => name == "ChocolateyInstall" ? machineValue : userValue ?? machineValue;
+
+    /// <summary>
+    /// Gives a variable of this process the value read from the registry. ChocolateyInstall is
+    /// removed without a machine value: the one this process inherited may be the user's.
+    /// </summary>
+    internal static void ApplyEnvironmentValue(string name, string? machineValue, string? userValue)
+    {
+        string? value = SelectEnvironmentValue(name, machineValue, userValue);
+        if (!string.IsNullOrEmpty(value))
+        {
+            Environment.SetEnvironmentVariable(name, value, EnvironmentVariableTarget.Process);
+        }
+        else if (name == "ChocolateyInstall")
+        {
+            Environment.SetEnvironmentVariable(name, null, EnvironmentVariableTarget.Process);
+        }
+    }
+
+    /// <summary>
     /// Refreshes environment variables in the current process from the registry.
     /// This is needed after installing software that modifies PATH.
     /// </summary>
@@ -427,11 +451,7 @@ try {{
             {
                 string? machineValue = machineKey?.GetValue(varName) as string;
                 string? userValue = userKey?.GetValue(varName) as string;
-                string? value = userValue ?? machineValue;
-                if (!string.IsNullOrEmpty(value))
-                {
-                    Environment.SetEnvironmentVariable(varName, value, EnvironmentVariableTarget.Process);
-                }
+                ApplyEnvironmentValue(varName, machineValue, userValue);
             }
         }
         catch

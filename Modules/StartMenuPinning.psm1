@@ -59,6 +59,8 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     }
 }
 
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
+
 # === CONSTANTS ===
 
 # Windows system path - intentional direct env usage
@@ -81,9 +83,6 @@ $script:DefaultProfilePaths = @{
 $script:LocalSystemSid = 'S-1-5-18'
 # Only these may own, or change, a ProgramData folder that SYSTEM writes
 $script:TrustedSids = @('S-1-5-18', 'S-1-5-32-544')
-# Write data, append, write (extended) attributes, delete, delete child, change permissions,
-# take ownership, generic write, generic all and maximum allowed
-$script:UntrustedDeniedMask = 0x520D0156
 $script:BackupRelativePath = 'WinForge\Backups\StartMenuLayouts'
 # Test seam: a global variable, settable only from inside the session, never from the environment
 $script:BackupRootOverrideName = 'WinForgeStartMenuBackupRoot'
@@ -131,12 +130,9 @@ function Assert-StartMenuPathHasNoReparsePoint {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
 
-    $directory = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    while ($null -ne $directory) {
-        if ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-            throw [System.IO.InvalidDataException]::new((Get-LogString -Key 'startmenu.backup_reparse_point' -DefaultValue 'The backup folder must not traverse reparse points: {Path}' -Parameters @{ Path = $directory.FullName }))
-        }
-        $directory = $directory.Parent
+    $link = Find-ReparsePointInPath -Path $Path
+    if ($link) {
+        throw [System.IO.InvalidDataException]::new((Get-LogString -Key 'startmenu.backup_reparse_point' -DefaultValue 'The backup folder must not traverse reparse points: {Path}' -Parameters @{ Path = $link }))
     }
 }
 
@@ -146,21 +142,7 @@ function Test-StartMenuDirectorySecurity {
     [OutputType([bool])]
     param([Parameter(Mandatory)][System.Security.AccessControl.RawSecurityDescriptor]$Descriptor)
 
-    if ($null -eq $Descriptor.Owner -or $script:TrustedSids -notcontains $Descriptor.Owner.Value) { return $false }
-    # A missing list grants everything to everybody
-    if ($null -eq $Descriptor.DiscretionaryAcl) { return $false }
-    foreach ($ace in $Descriptor.DiscretionaryAcl) {
-        if ($ace -isnot [System.Security.AccessControl.CommonAce]) { return $false }
-        if ($ace.AceQualifier -ne [System.Security.AccessControl.AceQualifier]::AccessAllowed) { continue }
-        $sid = $ace.SecurityIdentifier.Value
-        # OWNER RIGHTS only speaks for the owner, already known to be trusted
-        if ($script:TrustedSids -contains $sid -or $sid -eq 'S-1-3-4') { continue }
-        # CREATOR OWNER on children only: whoever can create them is trusted
-        $inheritOnly = ([int]$ace.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly) -ne 0
-        if ($sid -eq 'S-1-3-0' -and $inheritOnly) { continue }
-        if ($ace.AccessMask -band $script:UntrustedDeniedMask) { return $false }
-    }
-    return $true
+    return @(Get-DirectoryTrustViolation -Descriptor $Descriptor -TrustedSid $script:TrustedSids).Count -eq 0
 }
 
 function Protect-StartMenuBackupDirectory {

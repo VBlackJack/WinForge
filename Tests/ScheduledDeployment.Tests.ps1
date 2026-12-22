@@ -359,6 +359,8 @@ Describe 'ScheduledDeployment protected engine copy' {
         Mock Test-ScheduledTasksAvailable { $true } -ModuleName ScheduledDeployment
         Mock Test-AdministratorPrivileges { $true } -ModuleName ScheduledDeployment
         Mock Protect-ScheduledProfileDirectory {} -ModuleName ScheduledDeployment
+        # A normal session cannot give ownership to Administrators
+        Mock Set-ScheduledItemOwner {} -ModuleName ScheduledDeployment
         Mock Get-ScheduledTask {} -ModuleName ScheduledDeployment
         Mock Get-ScheduledTaskInfo {} -ModuleName ScheduledDeployment
         Mock Register-ScheduledTask {} -ModuleName ScheduledDeployment
@@ -686,6 +688,34 @@ Describe 'ScheduledDeployment protected engine copy' {
         } -ModuleName ScheduledDeployment
         @(Get-ScheduledDeployment)[0].ScheduledTime | Should -Be $at
     }
+
+    It 'gives every copied file and folder to Administrators before registering' {
+        $script:Owned = [System.Collections.Generic.List[string]]::new()
+        Mock Set-ScheduledItemOwner { $script:Owned.Add($Path) } -ModuleName ScheduledDeployment
+        $script:Missed = $null
+        Mock Register-ScheduledTask {
+            $folder = Split-Path $Action.WorkingDirectory -Parent
+            $script:Missed = @(Get-ChildItem -LiteralPath $folder -Recurse -Force | Where-Object { $script:Owned -notcontains $_.FullName })
+        } -ModuleName ScheduledDeployment
+
+        $null = & $script:NewSchedule
+
+        Should -Invoke Register-ScheduledTask -ModuleName ScheduledDeployment -Times 1 -Exactly
+        $script:Missed | Should -BeNullOrEmpty
+    }
+
+    It 'registers nothing when a copied file is not owned by a trusted account' {
+        Mock Get-Acl {
+            $security = [System.Security.AccessControl.FileSecurity]::new()
+            $security.SetSecurityDescriptorSddlForm('O:S-1-5-21-1-2-3-1001D:(A;;FA;;;SY)(A;;FA;;;BA)')
+            $security
+        } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -like '*Core.psm1' }
+
+        { & $script:NewSchedule } | Should -Throw '*Core.psm1 cannot be trusted*'
+
+        Should -Invoke Register-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+        @(Get-ChildItem $script:SnapshotRoot).Count | Should -Be 0
+    }
 }
 
 Describe 'ScheduledDeployment folder trust' {
@@ -726,6 +756,38 @@ Describe 'ScheduledDeployment folder trust' {
             Should -Throw '*administrator must delete it*'
 
         (Get-Acl -LiteralPath $folder).Sddl | Should -Be $before
+    }
+
+    It 'sets the owner of a file and of a folder' {
+        $folder = Join-Path $TestDrive 'owner set'
+        $null = New-Item -ItemType Directory $folder
+        'x' | Set-Content (Join-Path $folder 'file.txt')
+        # A normal session can only give ownership to itself
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+
+        foreach ($path in $folder, (Join-Path $folder 'file.txt')) {
+            InModuleScope ScheduledDeployment -Parameters @{ Path = $path; Sid = $me } { param($Path, $Sid) Set-ScheduledItemOwner -Path $Path -OwnerSid $Sid }
+            (Get-Acl -LiteralPath $path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be $me
+        }
+    }
+
+    It 'refuses a file a user owns inside a tree' -Skip:$script:IsAdmin {
+        $folder = Join-Path $TestDrive 'user tree'
+        $null = New-Item -ItemType Directory $folder
+        'x' | Set-Content (Join-Path $folder 'file.txt')
+
+        { InModuleScope ScheduledDeployment -Parameters @{ Path = $folder } { param($Path) Assert-ScheduledTreeTrusted -Path $Path } } |
+            Should -Throw '*cannot be trusted*'
+    }
+
+    # Needs an administrator: only an elevated session may give ownership to Administrators
+    It 'gives ownership to Administrators' -Skip:(-not $script:IsAdmin) {
+        $file = Join-Path $TestDrive 'to administrators.txt'
+        'x' | Set-Content $file
+
+        InModuleScope ScheduledDeployment -Parameters @{ Path = $file } { param($Path) Set-ScheduledItemOwner -Path $Path }
+
+        (Get-Acl -LiteralPath $file).GetOwner([System.Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
     }
 
     It 'creates a folder that it then trusts, and refuses it once others may write' -Skip:(-not $script:IsAdmin) {

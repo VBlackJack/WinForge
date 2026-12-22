@@ -52,6 +52,8 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     }
 }
 
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
+
 # === CONSTANTS ===
 $script:TaskNamePrefix = 'WinForge_Deployment_'
 $script:LegacyTaskNamePrefix = 'Win11Forge_Deployment_'
@@ -73,9 +75,6 @@ $script:ProfileNameMaxLength = 64
 # Only these may own, or change, a folder whose content SYSTEM runs or reads
 $script:TrustedSids = @('S-1-5-18', 'S-1-5-32-544')
 $script:AdministratorsSid = 'S-1-5-32-544'
-# Write data, append, write (extended) attributes, delete, delete child, change permissions,
-# take ownership, generic write, generic all and maximum allowed
-$script:UntrustedDeniedMask = 0x520D0156
 # Local time, without offset, of a trigger start
 $script:TriggerTimeFormat = 'yyyy-MM-ddTHH:mm:ss'
 # Script run by the task: it moves the temporary folder before anything of the engine loads
@@ -145,13 +144,10 @@ function Assert-ScheduledPathHasNoReparsePoint {
     <# .SYNOPSIS Refuses a path when it, or any of its parents, is a junction or a symbolic link. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
-    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    while ($null -ne $item) {
-        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-            $msg = Get-LogString -Key 'scheduledDeployment.error.reparsePoint' -DefaultValue 'Scheduled deployment storage must not traverse reparse points: {Path}' -Parameters @{ Path = $item.FullName }
-            throw [System.IO.InvalidDataException]::new($msg)
-        }
-        if ($item -is [System.IO.FileInfo]) { $item = $item.Directory } else { $item = $item.Parent }
+    $link = Find-ReparsePointInPath -Path $Path
+    if ($link) {
+        $msg = Get-LogString -Key 'scheduledDeployment.error.reparsePoint' -DefaultValue 'Scheduled deployment storage must not traverse reparse points: {Path}' -Parameters @{ Path = $link }
+        throw [System.IO.InvalidDataException]::new($msg)
     }
 }
 
@@ -164,21 +160,7 @@ function Test-ScheduledDirectorySecurity {
     [OutputType([bool])]
     param([Parameter(Mandatory)][System.Security.AccessControl.RawSecurityDescriptor]$Descriptor)
 
-    if ($null -eq $Descriptor.Owner -or $script:TrustedSids -notcontains $Descriptor.Owner.Value) { return $false }
-    # A missing list grants everything to everybody
-    if ($null -eq $Descriptor.DiscretionaryAcl) { return $false }
-    foreach ($ace in $Descriptor.DiscretionaryAcl) {
-        if ($ace -isnot [System.Security.AccessControl.CommonAce]) { return $false }
-        if ($ace.AceQualifier -ne [System.Security.AccessControl.AceQualifier]::AccessAllowed) { continue }
-        $sid = $ace.SecurityIdentifier.Value
-        # OWNER RIGHTS only speaks for the owner, already known to be trusted
-        if ($script:TrustedSids -contains $sid -or $sid -eq 'S-1-3-4') { continue }
-        # CREATOR OWNER on children only: whoever can create them is trusted
-        $inheritOnly = ([int]$ace.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly) -ne 0
-        if ($sid -eq 'S-1-3-0' -and $inheritOnly) { continue }
-        if ($ace.AccessMask -band $script:UntrustedDeniedMask) { return $false }
-    }
-    return $true
+    return @(Get-DirectoryTrustViolation -Descriptor $Descriptor -TrustedSid $script:TrustedSids).Count -eq 0
 }
 
 function Protect-ScheduledProfileDirectory {
@@ -229,6 +211,58 @@ function Assert-ScheduledDirectoryTrusted {
     if (-not (Test-Path -LiteralPath $Path -PathType Container) -or -not (Test-ScheduledDirectorySecurity -Descriptor $descriptor)) {
         $msg = Get-LogString -Key 'scheduledDeployment.error.unsafeDirectory' -DefaultValue 'The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.' -Parameters @{ Path = $Path }
         throw [System.UnauthorizedAccessException]::new($msg)
+    }
+}
+
+function Set-ScheduledItemOwner {
+    <#
+    .SYNOPSIS
+        Gives the ownership of a file or folder to Administrators.
+    .DESCRIPTION
+        Whatever an elevated session creates on Windows client belongs to the account of the
+        administrator, whose programs without elevation could then rewrite its access list and
+        change what SYSTEM runs.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$OwnerSid = $script:AdministratorsSid
+    )
+
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    $security = if ($item -is [System.IO.DirectoryInfo]) {
+        [System.Security.AccessControl.DirectorySecurity]::new()
+    } else {
+        [System.Security.AccessControl.FileSecurity]::new()
+    }
+    # Only the owner is set on this new object, so only the owner is written
+    $security.SetOwner([System.Security.Principal.SecurityIdentifier]::new($OwnerSid))
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        [System.IO.FileSystemAclExtensions]::SetAccessControl($item, $security)
+    }
+    else {
+        $item.SetAccessControl($security)
+    }
+}
+
+function Assert-ScheduledTreeTrusted {
+    <#
+    .SYNOPSIS
+        Refuses a deployment folder when anything in it is not controlled by trusted accounts.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    # Refuses a link anywhere below, before the tree is walked
+    $null = @(Get-ScheduledTreeFile -Path $Path)
+    $items = @(Get-Item -LiteralPath $Path -Force -ErrorAction Stop) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop)
+    foreach ($item in $items) {
+        $bytes = (Get-Acl -LiteralPath $item.FullName -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
+        $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+        if (-not (Test-ScheduledDirectorySecurity -Descriptor $descriptor)) {
+            $msg = Get-LogString -Key 'scheduledDeployment.error.unsafeDirectory' -DefaultValue 'The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.' -Parameters @{ Path = $item.FullName }
+            throw [System.UnauthorizedAccessException]::new($msg)
+        }
     }
 }
 
@@ -296,12 +330,24 @@ function Copy-ScheduledEngine {
         $files += @(Get-ScheduledTreeFile -Path $folderPath -Source)
     }
 
+    # Each folder and file changes owner as soon as it exists, and before its content is verified.
+    # Nothing is re-owned later: something added by someone else keeps an owner that is refused.
     $null = New-Item -Path $Destination -ItemType Directory -ErrorAction Stop
     $target = (Get-Item -LiteralPath $Destination -Force -ErrorAction Stop).FullName.TrimEnd('\')
+    Set-ScheduledItemOwner -Path $target
     foreach ($file in $files) {
-        $copy = Join-Path $target $file.Substring($source.Length + 1)
-        $null = [System.IO.Directory]::CreateDirectory((Split-Path $copy -Parent))
+        $relative = $file.Substring($source.Length + 1)
+        $folder = $target
+        foreach ($segment in @($relative -split '\\' | Select-Object -SkipLast 1)) {
+            $folder = Join-Path $folder $segment
+            if (-not (Test-Path -LiteralPath $folder)) {
+                $null = [System.IO.Directory]::CreateDirectory($folder)
+                Set-ScheduledItemOwner -Path $folder
+            }
+        }
+        $copy = Join-Path $target $relative
         Copy-Item -LiteralPath $file -Destination $copy -ErrorAction Stop
+        Set-ScheduledItemOwner -Path $copy
     }
 
     # Nothing may differ from the source, and nothing may have been added
@@ -646,13 +692,19 @@ function New-ScheduledDeployment {
             $directoryCreated = $true
             Protect-ScheduledProfileDirectory -Path $snapshotDirectory
             $null = [System.IO.Directory]::CreateDirectory($snapshotDirectory)
-            [System.IO.File]::WriteAllText($launcherPath, $script:TaskLauncherContent, [System.Text.UTF8Encoding]::new($false))
-            foreach ($name in $bundle.Keys) {
-                [System.IO.File]::WriteAllText((Join-Path $snapshotDirectory "$name.json"), $bundle[$name], [System.Text.UTF8Encoding]::new($false))
+            $written = @{ $launcherPath = $script:TaskLauncherContent }
+            foreach ($name in $bundle.Keys) { $written[(Join-Path $snapshotDirectory "$name.json")] = $bundle[$name] }
+            foreach ($path in @($written.Keys)) {
+                [System.IO.File]::WriteAllText($path, $written[$path], [System.Text.UTF8Encoding]::new($false))
+                Set-ScheduledItemOwner -Path $path
+                if ([System.IO.File]::ReadAllText($path) -cne $written[$path]) {
+                    throw (Get-LogString -Key 'scheduledDeployment.error.engineVerification' -DefaultValue 'The engine copy does not match its source: {Path}' -Parameters @{ Path = $path })
+                }
             }
             Copy-ScheduledEngine -SourceRoot $script:RepositoryRoot -Destination $engineDirectory
             $deployment.EngineVersion = Get-ScheduledEngineVersion -SourceRoot $engineDirectory
             $deployment.EnginePath = $engineDirectory
+            Assert-ScheduledTreeTrusted -Path $snapshotDirectory
 
             # Create the action
             $powerShellPath = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell\7\pwsh.exe'
