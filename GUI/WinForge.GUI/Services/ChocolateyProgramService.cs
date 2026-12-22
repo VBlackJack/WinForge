@@ -129,13 +129,12 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
     // extension either: a .cmd would go through cmd.exe, which runs commands the user can register.
     private string? Lookup()
     {
+        // Only full paths are followed: a relative one leads elsewhere from another folder.
+        // Quoted and padded entries are skipped too. The engine does the same.
         foreach (string folder in (_host.ReadVariable(PathVariable) ?? string.Empty)
-            .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(entry => entry == entry.Trim() && IsFullPath(entry)))
         {
-            // Only full paths are followed: a relative one leads elsewhere from another folder.
-            // Quoted and padded entries are skipped too. The engine does the same.
-            if (folder != folder.Trim() || !IsFullPath(folder)) continue;
-
             try
             {
                 string candidate = System.IO.Path.Join(folder, ProgramFileName);

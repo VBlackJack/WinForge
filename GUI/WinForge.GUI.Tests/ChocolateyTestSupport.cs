@@ -99,13 +99,11 @@ internal static class ChocolateyTestFiles
 
     public static void DeleteAmbiguousFolders(string root)
     {
-        foreach (string folder in new[] { "good ", "good..", "base " })
+        foreach (string path in new[] { "good ", "good..", "base " }
+            .Select(folder => LiteralPrefix + Path.Join(root, folder))
+            .Where(Directory.Exists))
         {
-            string path = LiteralPrefix + Path.Join(root, folder);
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-            }
+            Directory.Delete(path, recursive: true);
         }
     }
 
