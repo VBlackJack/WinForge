@@ -2410,7 +2410,7 @@ public class AppsViewModelTests
 
         await viewModel.UpdateCurrentProfileCommand.ExecuteAsync(null);
 
-        string savedPath = Path.Combine(profiles.PathService.UserProfilesDirectory, "Work.json");
+        string savedPath = Path.Join(profiles.PathService.UserProfilesDirectory, "Work.json");
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(savedPath));
         Assert.Equal(
             ["Git.Git", "Gone.App"],

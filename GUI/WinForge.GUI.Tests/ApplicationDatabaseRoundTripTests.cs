@@ -192,8 +192,8 @@ public class ApplicationDatabaseRoundTripTests
         await service.SaveApplicationAsync(application, isNew: false);
 
         JsonObject written = ReadSavedEntry(captured[0]);
-        Assert.True(written.ContainsKey("PreferredUpdateSource"));
-        Assert.Null(written["PreferredUpdateSource"]);
+        Assert.True(written.TryGetPropertyValue("PreferredUpdateSource", out JsonNode? preferred));
+        Assert.Null(preferred);
     }
 
     [Theory]

@@ -858,21 +858,21 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
     {
         foreach (KeyValuePair<string, JsonNode?> field in edited)
         {
-            KeyValuePair<string, JsonNode?>? current = FindProperty(target, field.Key);
-            string name = current?.Key ?? field.Key;
+            // The name is the stored spelling, or the edited one when there is none.
+            bool exists = TryFindProperty(target, field.Key, out string name, out JsonNode? current);
 
             if (IsBlank(field.Value))
             {
-                if (current != null && !IsBlank(current.Value.Value))
+                if (exists && !IsBlank(current))
                 {
                     target.Remove(name);
                 }
             }
-            else if (field.Value is JsonObject editedChild && current?.Value is JsonObject targetChild)
+            else if (field.Value is JsonObject editedChild && current is JsonObject targetChild)
             {
                 MergeManagedFields(targetChild, editedChild);
             }
-            else if (!IsSameHash(name, current?.Value, field.Value))
+            else if (!IsSameHash(name, current, field.Value))
             {
                 target[name] = field.Value!.DeepClone();
             }
@@ -1010,8 +1010,8 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
 
     private static void DropFieldsOfReplacedDetectionMethod(JsonObject existing, JsonObject edited)
     {
-        KeyValuePair<string, JsonNode?>? stored = FindProperty(existing, "Detection");
-        if (stored?.Value is JsonObject detection &&
+        if (TryFindProperty(existing, "Detection", out string detectionKey, out JsonNode? stored) &&
+            stored is JsonObject detection &&
             edited["Detection"] is JsonObject editedDetection &&
             !string.Equals(
                 FindProperty(detection, "Method")?.Value?.ToString(),
@@ -1028,8 +1028,16 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
                 }
             }
 
-            existing[stored.Value.Key] = kept;
+            existing[detectionKey] = kept;
         }
+    }
+
+    private static bool TryFindProperty(JsonObject node, string name, out string key, out JsonNode? value)
+    {
+        KeyValuePair<string, JsonNode?>? property = FindProperty(node, name);
+        key = property?.Key ?? name;
+        value = property?.Value;
+        return property != null;
     }
 
     private static KeyValuePair<string, JsonNode?>? FindProperty(JsonObject node, string name)

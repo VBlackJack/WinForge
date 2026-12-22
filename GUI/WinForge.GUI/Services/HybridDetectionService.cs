@@ -732,7 +732,15 @@ public class HybridDetectionService : IApplicationDetectionService, IDisposable
             }
             catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
             {
-                try { process.Kill(entireProcessTree: true); } catch { }
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+                {
+                    _logger.LogDebug($"winget list could not be stopped: {ex.Message}");
+                }
+
                 _logger.LogWarning("WinGet CLI list timed out.");
                 return null;
             }
