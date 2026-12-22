@@ -501,6 +501,34 @@ public class RuntimeBaseTests
         Assert.Equal(Loc.Prerequisites_Runtime_NotInstalled, viewModel.PowerShellVersionText);
     }
 
+    [Fact]
+    public async Task ToolVersionTexts_AreEmptyBeforeACheckThenSayAbsentOrTheVersion()
+    {
+        Mock<IPowerShellBridge> bridge = Bridge(AllMissing);
+        bridge.SetupSequence(x => x.CheckPrerequisitesAsync())
+            .ReturnsAsync(new PrerequisitesStatus())
+            .ReturnsAsync(new PrerequisitesStatus
+            {
+                PowerShell7Installed = true, PowerShellVersion = "7.5.0",
+                WingetInstalled = true, WingetVersion = "v1.12.350",
+                ChocolateyInstalled = true, ChocolateyVersion = "2.4.3"
+            });
+        PrerequisitesViewModel viewModel = Create(bridge);
+        string[] Texts() =>
+            [viewModel.PowerShellVersionText, viewModel.WingetVersionText, viewModel.ChocolateyVersionText];
+
+        Assert.Equal([string.Empty, string.Empty, string.Empty], Texts());
+
+        await viewModel.InitializeAsync();
+
+        string absent = Loc.Prerequisites_Runtime_NotInstalled;
+        Assert.Equal([absent, absent, absent], Texts());
+
+        await viewModel.CheckPrerequisitesCommand.ExecuteAsync(null);
+
+        Assert.Equal(["7.5.0", "v1.12.350", "2.4.3"], Texts());
+    }
+
     [Theory]
     [InlineData("en-US")]
     [InlineData("fr-FR")]

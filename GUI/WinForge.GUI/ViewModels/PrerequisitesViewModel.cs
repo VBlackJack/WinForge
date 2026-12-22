@@ -123,12 +123,13 @@ public partial class PrerequisitesViewModel : ViewModelBase
     public string ChocolateyVersionText => VersionText(Status?.ChocolateyInstalled, Status?.ChocolateyVersion);
 
     // The status script reports an absent tool in English: the page words it itself.
-    private static string VersionText(bool? installed, string? version) => installed switch
+    private static string VersionText(bool? installed, string? version)
     {
-        true => version ?? string.Empty,
-        false => Loc.Prerequisites_Runtime_NotInstalled,
-        null => string.Empty
-    };
+        // Nothing to say before a check.
+        if (installed is null) return string.Empty;
+
+        return installed.Value ? version ?? string.Empty : Loc.Prerequisites_Runtime_NotInstalled;
+    }
 
     /// <summary>Whether the last check could not read the status.</summary>
     public bool IsStatusCheckFailed => Status is { CheckFailed: true };
