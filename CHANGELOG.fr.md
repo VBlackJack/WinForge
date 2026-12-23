@@ -6,8 +6,20 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Avant de mettre à jour
+
+- **Vos propres profils** : la ligne de commande et les planifications refusent un profil qui ne respecte pas son schéma. Depuis la version 3.6.8, elles le chargeaient avec un simple avertissement. Le [guide utilisateur](Docs/USER_GUIDE.fr.md) donne une commande qui liste les profils refusés : lancez-la depuis la nouvelle version, après y avoir copié vos profils. Dans un profil que le menu en console a créé avec une seule application, mettez l'application entre crochets : `"Applications": ["VSCode"]`. Une planification créée avant garde l'ancien comportement tant que vous ne la recréez pas.
+
+### Modifié
+
+- Dans un profil, `Version` est facultatif et peut être `1.0`, `2026122301` ou `1.0.0-beta.1`, et `Name` accepte les caractères qu'un nom de fichier accepte.
+
 ### Corrigé
 
+- Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement.
+- Quand un profil ne peut pas être chargé, la ligne de commande donne la raison au lieu de toujours dire qu'il est introuvable.
+- Le menu en console écrit un profil valide quand vous choisissez une seule application ou aucune.
+- Les messages affichent le nombre 0, et une valeur qui contient `$` n'est plus modifiée.
 - Les nombres d'applications et de profils du tableau de bord suivent une modification du catalogue et un profil enregistré, sans redémarrage.
 - Dans une fenêtre étroite, les filtres des Journaux et les boutons de profil d'Applications restent visibles, le badge de prérequis et les valeurs du tableau de bord sont entiers, et les descriptions des pages ne sont plus coupées.
 - Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.
