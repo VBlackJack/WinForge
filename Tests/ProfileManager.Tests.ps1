@@ -923,3 +923,182 @@ Describe 'ProfileManager SystemConfig merge' {
         { Get-DeploymentProfile -ProfileName 'Bare' -ProfilesDirectory $script:MergeDirectory } | Should -Not -Throw
     }
 }
+
+Describe 'Profile schema check' {
+    BeforeAll {
+        Import-Module $script:ProfileManagerPath -Force -ErrorAction Stop
+        $script:SchemaDirectory = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'schema-check')).FullName
+        $script:Refused = '{ "Name": "Bad", "Description": "x", "Version": "1.0.0", "Applications": "not-an-array", "Unknown": 5 }'
+
+        function New-ProfileFile {
+            param([string]$Content, [string]$Folder, [string]$FileName = "$([guid]::NewGuid().ToString('N')).json")
+            if (-not $Folder) { $Folder = $script:SchemaDirectory }
+            $file = Join-Path $Folder $FileName
+            [System.IO.File]::WriteAllText($file, $Content)
+            $file
+        }
+
+        function Get-Refusal {
+            param([scriptblock]$Action)
+            try { $null = & $Action } catch { return $_.Exception }
+            return $null
+        }
+
+        # The validator instance that ProfileManager calls, whose schema path the tests redirect
+        $script:Validator = & (Get-Module ProfileManager) { (Get-Command Test-DeploymentProfile).Module }
+        $script:RealSchemaPath = & $script:Validator { $script:ProfileSchemaPath }
+    }
+
+    It 'Refuses a profile that breaks the schema through <Command>' -ForEach @(
+        @{ Command = 'Import-ProfileJson' }
+        @{ Command = 'Get-DeploymentProfile' }
+    ) {
+        $file = New-ProfileFile $script:Refused
+
+        $refusal = if ($Command -eq 'Import-ProfileJson') {
+            Get-Refusal { Import-ProfileJson -Path $file }
+        } else {
+            Get-Refusal { Get-DeploymentProfile -ProfileName $file -ProfilesDirectory $script:SchemaDirectory }
+        }
+
+        $refusal | Should -BeOfType ([System.IO.InvalidDataException])
+    }
+
+    It 'Refuses it whatever the text of the message is' {
+        Mock Get-LogString -ModuleName ProfileManager { 'unrelated text' }
+        $file = New-ProfileFile $script:Refused
+
+        Get-Refusal { Import-ProfileJson -Path $file } | Should -BeOfType ([System.IO.InvalidDataException])
+    }
+
+    It 'Refuses it with the French locale too' {
+        $file = New-ProfileFile $script:Refused
+        try {
+            Initialize-Localization -Locale 'fr'
+            Get-Refusal { Import-ProfileJson -Path $file } | Should -BeOfType ([System.IO.InvalidDataException])
+        } finally {
+            Initialize-Localization -Locale 'en'
+        }
+    }
+
+    It 'Refuses <Case>' -ForEach @(
+        @{ Case = 'an unknown root property'; Content = '{ "Name": "A", "Applications": [], "Unknown": 5 }' }
+        @{ Case = 'Applications as a string'; Content = '{ "Name": "A", "Applications": "VSCode" }' }
+        @{ Case = 'Applications as one object'; Content = '{ "Name": "A", "Applications": { "AppId": "VSCode" } }' }
+        @{ Case = 'Applications null'; Content = '{ "Name": "A", "Applications": null }' }
+        @{ Case = 'Applications absent'; Content = '{ "Name": "A" }' }
+        @{ Case = 'Inherits as a string'; Content = '{ "Name": "A", "Applications": [], "Inherits": "Base" }' }
+        @{ Case = 'Version beta'; Content = '{ "Name": "A", "Applications": [], "Version": "beta" }' }
+        @{ Case = 'Version as a number'; Content = '{ "Name": "A", "Applications": [], "Version": 1 }' }
+        @{ Case = 'a Name with a path'; Content = '{ "Name": "..\\x", "Applications": [] }' }
+        @{ Case = 'an empty Name'; Content = '{ "Name": "", "Applications": [] }' }
+        @{ Case = 'an empty object'; Content = '{}' }
+    ) {
+        $file = New-ProfileFile $Content
+
+        Get-Refusal { Import-ProfileJson -Path $file } | Should -BeOfType ([System.IO.InvalidDataException])
+    }
+
+    It 'Loads a valid profile with one warning when the schema file is <Case>' -ForEach @(
+        @{ Case = 'absent'; Content = $null }
+        @{ Case = 'empty'; Content = '' }
+        @{ Case = 'an empty object'; Content = '{}' }
+        @{ Case = 'null'; Content = 'null' }
+        @{ Case = 'an empty array'; Content = '[]' }
+        @{ Case = 'truncated'; Content = '{"type":' }
+        @{ Case = '64 NUL bytes'; Content = [string]::new([char]0, 64) }
+    ) {
+        Mock Write-Status -ModuleName ProfileManager { }
+        $schema = Join-Path $script:SchemaDirectory "schema-$([guid]::NewGuid().ToString('N')).json"
+        if ($null -ne $Content) { [System.IO.File]::WriteAllText($schema, $Content) }
+        $file = New-ProfileFile '{ "Name": "Valid", "Applications": ["VSCode"] }'
+
+        try {
+            & $script:Validator { param($p) $script:ProfileSchemaPath = $p } $schema
+            $loaded = Import-ProfileJson -Path $file
+        } finally {
+            & $script:Validator { param($p) $script:ProfileSchemaPath = $p } $script:RealSchemaPath
+        }
+
+        $loaded.Name | Should -Be 'Valid'
+        Should -Invoke Write-Status -ModuleName ProfileManager -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' }
+    }
+
+    It 'Loads a valid profile with one warning when the validator throws' {
+        Mock Write-Status -ModuleName ProfileManager { }
+        Mock Test-DeploymentProfile -ModuleName ProfileManager { throw 'validator failure' }
+        $file = New-ProfileFile '{ "Name": "Valid", "Applications": ["VSCode"] }'
+
+        (Import-ProfileJson -Path $file).Name | Should -Be 'Valid'
+
+        Should -Invoke Write-Status -ModuleName ProfileManager -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' }
+    }
+
+    It 'Raises an error on a validator result without SchemaUnavailable' {
+        Mock Test-DeploymentProfile -ModuleName ProfileManager { [pscustomobject]@{ IsValid = $false; Errors = @('x') } }
+        $file = New-ProfileFile '{ "Name": "Valid", "Applications": ["VSCode"] }'
+        $script:Loaded = $null
+
+        { $script:Loaded = Import-ProfileJson -Path $file } | Should -Throw
+        $script:Loaded | Should -BeNullOrEmpty
+    }
+
+    It 'Refuses a child whose parent <Case>' -ForEach @(
+        @{ Case = 'breaks the schema'; Parent = '{ "Name": "Parent", "Applications": "not-an-array" }' }
+        @{ Case = 'is not valid JSON'; Parent = '{ invalid json' }
+    ) {
+        $folder = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))).FullName
+        $null = New-ProfileFile $Parent -Folder $folder -FileName 'Parent.json'
+        $null = New-ProfileFile '{ "Name": "Child", "Inherits": ["Parent"], "Applications": ["VSCode"] }' -Folder $folder -FileName 'Child.json'
+
+        $refusal = Get-Refusal { Get-DeploymentProfile -ProfileName 'Child' -ProfilesDirectory $folder }
+
+        $refusal | Should -BeOfType ([System.IO.InvalidDataException])
+    }
+
+    It 'Loads without a schema warning a profile with <Case>' -ForEach @(
+        @{ Case = 'no Version'; Name = 'A'; Version = $null }
+        @{ Case = 'Version 1.0'; Name = 'A'; Version = '1.0' }
+        @{ Case = 'Version 2026122301'; Name = 'A'; Version = '2026122301' }
+        @{ Case = 'Version 1.0.0-beta.1'; Name = 'A'; Version = '1.0.0-beta.1' }
+        @{ Case = 'the Name Dev.Web'; Name = 'Dev.Web'; Version = '1.0.0' }
+        @{ Case = 'the Name C++'; Name = 'C++'; Version = '1.0.0' }
+        @{ Case = 'an apostrophe in the Name'; Name = "Poste d'accueil"; Version = '1.0.0' }
+    ) {
+        Mock Write-Status -ModuleName ProfileManager { }
+        $content = @{ Name = $Name; Applications = @('VSCode') }
+        if ($Version) { $content.Version = $Version }
+        $file = New-ProfileFile ($content | ConvertTo-Json)
+
+        (Import-ProfileJson -Path $file).Name | Should -BeExactly $Name
+
+        Should -Invoke Write-Status -ModuleName ProfileManager -Times 0 -Exactly -ParameterFilter { $Level -eq 'Warning' }
+    }
+
+    It 'Loads an accented Name saved as <Encoding>' -ForEach @(
+        @{ Encoding = 'UTF-8 without BOM'; CodePage = 65001 }
+        @{ Encoding = 'ANSI'; CodePage = 1252 }
+    ) {
+        $name = 'D' + [char]0xE9 + 'veloppement'
+        $file = Join-Path $script:SchemaDirectory "accent-$CodePage.json"
+        $encoder = if ($CodePage -eq 65001) { [System.Text.UTF8Encoding]::new($false) } else { [System.Text.Encoding]::GetEncoding($CodePage) }
+        [System.IO.File]::WriteAllBytes($file, $encoder.GetBytes("{ `"Name`": `"$name`", `"Applications`": [`"VSCode`"] }"))
+
+        @((Import-ProfileJson -Path $file).Applications).Count | Should -Be 1
+    }
+
+    It 'Loads the shipped profile <Name> without a schema warning' -ForEach @(
+        @{ Name = 'Base' }, @{ Name = 'Enterprise' }, @{ Name = 'Gaming' }, @{ Name = 'Office' }, @{ Name = 'Personnel' }
+    ) {
+        Mock Write-Status -ModuleName ProfileManager { }
+
+        $loaded = Get-DeploymentProfile -ProfileName $Name -ProfilesDirectory $script:ProfilesDirectory
+
+        $loaded.Name | Should -Not -BeNullOrEmpty
+        Should -Invoke Write-Status -ModuleName ProfileManager -Times 0 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -like '*schema*' }
+        if ($Name -eq 'Office') {
+            $own = (Get-Content -LiteralPath (Join-Path $script:ProfilesDirectory 'Office.json') -Raw | ConvertFrom-Json).Applications
+            @($loaded.Applications).Count | Should -BeGreaterThan @($own).Count
+        }
+    }
+}

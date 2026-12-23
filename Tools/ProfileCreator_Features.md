@@ -6,7 +6,7 @@ Open `Tools/ProfileCreator.html` in a browser. The wizard runs locally without a
 
 ## Workflow
 
-1. Enter the profile name and description. The version field has no effect: the exported file always says `2.4.0`. Change `Version` in the JSON when you need another one.
+1. Enter the profile name and description. The version field has no effect: the exported file always says `2.4.0`. Change `Version` in the JSON when you need another one: text in quotes that starts with a number, for example `"1.0"` or `"1.0.0-beta.1"`.
 2. Choose an optional parent profile, such as Base or Office.
 3. Select bundled applications by category.
 4. Add custom applications with a name, category, at least one installation source, and optional installation arguments.
@@ -32,6 +32,8 @@ Import-Module .\Modules\JsonSchemaValidation.psm1 -Force
 Test-JsonAgainstSchema -JsonPath 'Profiles/MyProfile.json' -SchemaPath 'Schemas/deployment-profile.schema.json'
 .\Deploy-Win11Environment.ps1 -ProfileName 'MyProfile' -TestMode
 ```
+
+The deployment makes the same check as `Test-JsonAgainstSchema` and refuses the profile when it fails.
 
 Inspect the result, then run the command again without `-TestMode`. This installs the applications only. To apply the Windows settings of step 5 as well, add `-ApplySystemConfig`: every change is listed first, and there is no automatic way back. This switch also organizes the Start menu and its pins, for new accounts too. `-TestMode` lists the changes and makes none. Current security controls reject arbitrary command detection and direct downloads without the required trust metadata.
 
