@@ -59,8 +59,12 @@ public sealed class NarrowWindowTests
             Layout(view);
 
             Wpf.Ui.Controls.TextBox search = Assert.Single(Descendants(view).OfType<Wpf.Ui.Controls.TextBox>());
-            Assert.All(SelfAndAncestors(VisualTreeHelper.GetParent(search)),
-                parent => Assert.IsNotType<ScrollViewer>(parent));
+            for (DependencyObject? parent = VisualTreeHelper.GetParent(search);
+                parent is not null;
+                parent = VisualTreeHelper.GetParent(parent))
+            {
+                Assert.IsNotType<ScrollViewer>(parent);
+            }
 
             Grid bar = (Grid)VisualTreeHelper.GetParent(search);
             FrameworkElement[] controls = bar.Children.OfType<FrameworkElement>().Skip(1).ToArray();
