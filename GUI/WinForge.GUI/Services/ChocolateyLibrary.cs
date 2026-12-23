@@ -43,37 +43,70 @@ internal static class ChocolateyLibrary
     /// <summary>
     /// Ids of the registered packages. A folder without its package is a leftover.
     /// </summary>
-    public static IReadOnlyList<string> GetPackageIds()
-    {
-        string? root = Environment.GetEnvironmentVariable(RootVariable);
-        if (string.IsNullOrWhiteSpace(root))
-        {
-            return [];
-        }
+    public static IReadOnlyList<string> GetPackageIds() => GetPackageIds(new ChocolateyHost());
 
-        string library = Path.Join(root, LibraryFolder);
-        return Directory.Exists(library)
-            ? Directory.GetDirectories(library)
-                .Select(directory => Path.GetFileName(directory))
-                .Where(id => File.Exists(Path.Join(library, id, id + PackageExtension)))
-                .ToList()
-            : [];
+    internal static IReadOnlyList<string> GetPackageIds(ChocolateyHost host) => ReadPackageIds(FindLibrary(host));
+
+    public static bool IsRegistered(string id) => IsRegistered(id, new ChocolateyHost());
+
+    internal static bool IsRegistered(string id, ChocolateyHost host)
+    {
+        return !string.IsNullOrWhiteSpace(id) && GetPackageIds(host).Contains(id, StringComparer.OrdinalIgnoreCase);
     }
 
-    public static bool IsRegistered(string id)
+    // Same rule as the engine. The variable of the process alone is not enough: the judgement
+    // before a run gives it the machine value, or removes it.
+    private static string? FindLibrary(ChocolateyHost host)
     {
-        return GetPackageIds().Contains(id, StringComparer.OrdinalIgnoreCase);
+        foreach (Func<string?> findRoot in new Func<string?>[]
+        {
+            () => host.ReadVariable(RootVariable),
+            host.ReadMachineInstallFolder,
+            () => FindProgramRoot(host)
+        })
+        {
+            string? root = findRoot();
+            if (string.IsNullOrWhiteSpace(root)) continue;
+
+            string library = Path.Join(root, LibraryFolder);
+            if (Directory.Exists(library)) return library;
+        }
+
+        return null;
+    }
+
+    private static string? FindProgramRoot(ChocolateyHost host)
+    {
+        string? program = ChocolateyProgramService.FindOnPath(host);
+        if (program is null) return null;
+
+        DirectoryInfo folder = new FileInfo(program).Directory!;
+        return ChocolateyProgramService.IsShimFolder(folder.Name) ? folder.Parent?.FullName : folder.FullName;
+    }
+
+    private static List<string> ReadPackageIds(string? library)
+    {
+        return library is null
+            ? []
+            : Directory.GetDirectories(library)
+                .Select(directory => Path.GetFileName(directory))
+                .Where(id => File.Exists(Path.Join(library, id, id + PackageExtension)))
+                .ToList();
     }
 
     /// <summary>
     /// Returns why forgetting a registered package could cost something, or null when its
     /// folder holds only package files and no other package depends on it.
     /// </summary>
-    public static string? FindRemovalBlocker(string id)
+    public static string? FindRemovalBlocker(string id) => FindRemovalBlocker(id, new ChocolateyHost());
+
+    internal static string? FindRemovalBlocker(string id, ChocolateyHost host)
     {
         try
         {
-            string library = Path.Join(Environment.GetEnvironmentVariable(RootVariable), LibraryFolder);
+            string? library = FindLibrary(host);
+            if (library is null) return "the Chocolatey library was not found";
+
             EnumerationOptions everything = new EnumerationOptions
             {
                 RecurseSubdirectories = true,
@@ -96,7 +129,7 @@ internal static class ChocolateyLibrary
                 }
             }
 
-            string? dependent = GetPackageIds()
+            string? dependent = ReadPackageIds(library)
                 .Where(other => !other.Equals(id, StringComparison.OrdinalIgnoreCase))
                 .FirstOrDefault(other => ReadDependencies(library, other).Contains(id, StringComparer.OrdinalIgnoreCase));
             return dependent == null ? null : $"the package {dependent} depends on it";

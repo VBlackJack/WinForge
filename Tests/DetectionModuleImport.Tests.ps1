@@ -84,3 +84,73 @@ Describe 'Detection modules imported in a clean process' {
             Should -Match 'cannot load, missing: .*Test-DetectionArgumentAllowed'
     }
 }
+
+Describe 'Modules that run Chocolatey, each imported in a clean process' {
+    It 'reaches the trust check from <Module>' -ForEach @(
+        @{ Module = 'ApplicationDatabase'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'ApplicationDetection'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'InstallationMethods'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'InstallationOrchestrator'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'ParallelDetection'; Function = 'Resolve-DetectionProgram' }
+        @{ Module = 'Prerequisites'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'SourceHealthCheck'; Function = 'Get-RunnableChocolatey' }
+        @{ Module = 'WingetCache'; Function = 'Get-RunnableChocolatey' }
+    ) {
+        # Judged for real when the session is elevated; no program is run
+        $call = if ($Function -eq 'Resolve-DetectionProgram') { "$Function -FilePath 'choco'" } else { $Function }
+        $scenario = "Import-Module '$script:Root\Modules\$Module.psm1' -Force`n" +
+            "& (Get-Module $Module) { `$answer = $call; `$answer.PSObject.Properties.Name -join ',' }"
+
+        Invoke-InCleanProcess $scenario | Should -BeLike '*Program,Refusal'
+    }
+}
+
+Describe 'The orchestrator imported in a clean process' {
+    It 'reaches the question of who holds a Chocolatey package' {
+        $scenario = "Import-Module '$script:Root\Modules\InstallationOrchestrator.psm1' -Force`n" +
+            "& (Get-Module InstallationOrchestrator) { [bool](Get-Command Test-ChocolateyPackageInstalled -ErrorAction SilentlyContinue) }"
+
+        Invoke-InCleanProcess $scenario | Should -BeLike '*True'
+    }
+}
+
+Describe 'Removing a module that runs Chocolatey' {
+    BeforeAll {
+        # SourceHealthCheck and ParallelDetection are left out: they lose the texts without this too
+        $script:Removed = @('InstallationMethods', 'InstallationOrchestrator', 'Prerequisites', 'WingetCache',
+            'ApplicationDatabase', 'InstallationEngine')
+        # One process for all: each module starts from a session with every module removed
+        $scenario = @'
+$WarningPreference = 'SilentlyContinue'
+$root = '{0}'
+$all = 'Localization', 'Core', 'StructuredLogging', 'ApplicationDetection', 'ChocolateyTrust', {1}
+foreach ($name in {1}) {{
+    Get-Module $all -All | Remove-Module -Force -ErrorAction SilentlyContinue
+    foreach ($path in 'Core\Localization', 'Core\Core', 'Modules\ApplicationDetection') {{ Import-Module "$root\$path.psm1" }}
+    Import-Module "$root\Modules\$name.psm1"
+    Remove-Module $name -Force
+    # The logger first: a message logged earlier would have initialized it already
+    $lost = @(foreach ($check in @(
+                {{ & (Get-Module StructuredLogging -All | Select-Object -First 1) {{ Get-LogString -Key 'core.logging.initialized' }} }}
+                {{ Get-LogString -Key 'core.logging.initialized' }}
+                {{ Write-Status -Message 'check' -Level 'Verbose' }})) {{
+            try {{ $null = & $check; 'kept' }} catch {{ 'lost' }}
+        }})
+    "$name=$($lost -join ',')"
+}}
+'@ -f $script:Root, (($script:Removed | ForEach-Object { "'$_'" }) -join ', ')
+
+        $script:Kept = Invoke-InCleanProcess $scenario
+    }
+
+    It 'leaves the logger and the session their texts after <Module>' -ForEach @(
+        @{ Module = 'InstallationMethods' }
+        @{ Module = 'InstallationOrchestrator' }
+        @{ Module = 'Prerequisites' }
+        @{ Module = 'WingetCache' }
+        @{ Module = 'ApplicationDatabase' }
+        @{ Module = 'InstallationEngine' }
+    ) {
+        $script:Kept | Should -Match "\b$Module=kept,kept,kept\b"
+    }
+}

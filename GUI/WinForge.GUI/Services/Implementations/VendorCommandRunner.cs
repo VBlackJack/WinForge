@@ -32,12 +32,14 @@ namespace WinForge.GUI.Services.Implementations;
 /// ordinary error code for Chocolatey.
 /// </param>
 /// <param name="NotStarted">Whether the program could not be started, for instance because it is absent.</param>
+/// <param name="Refusal">Why a program that is there was not run: nothing was started.</param>
 internal readonly record struct VendorCommandResult(
     bool Success,
     int ExitCode,
     string Output,
     bool TimedOut = false,
-    bool NotStarted = false);
+    bool NotStarted = false,
+    string? Refusal = null);
 
 /// <summary>
 /// Runs the external programs that install, update and detect applications.
@@ -54,6 +56,9 @@ internal sealed class VendorCommandRunner
     private readonly IPowerShellExecutionService _executionService;
     private readonly IRepositoryPathService _pathService;
     private readonly ILoggingService _logger;
+    private readonly IChocolateyProgramService _chocolatey;
+
+    private const string ChocolateyAbsent = "Chocolatey was not found";
 
     private HashSet<string>? _allowedExecutables;
     private HashSet<string>? _allowedArguments;
@@ -64,11 +69,14 @@ internal sealed class VendorCommandRunner
     /// <param name="executionService">Supplies the configured operation timeouts.</param>
     /// <param name="pathService">Resolves the allowlist configuration location.</param>
     /// <param name="logger">Receives diagnostics for failures that are otherwise swallowed.</param>
+    /// <param name="chocolatey">Says which Chocolatey may be run.</param>
     public VendorCommandRunner(
         IPowerShellExecutionService executionService,
         IRepositoryPathService pathService,
-        ILoggingService logger)
+        ILoggingService logger,
+        IChocolateyProgramService? chocolatey = null)
     {
+        _chocolatey = chocolatey ?? new ChocolateyProgramService();
         _executionService = executionService;
         _pathService = pathService;
         _logger = logger;
@@ -90,6 +98,17 @@ internal sealed class VendorCommandRunner
     {
         try
         {
+            if (ChocolateyProgramService.IsChocolateyCommand(command))
+            {
+                ChocolateyProgram chocolatey = _chocolatey.Find();
+                if (chocolatey.Path is null)
+                {
+                    return NotRun(chocolatey, logBuilder);
+                }
+
+                command = chocolatey.Path;
+            }
+
             using Process process = new Process { StartInfo = CreateStartInfo(command, arguments) };
             try
             {
@@ -173,9 +192,21 @@ internal sealed class VendorCommandRunner
                 return new VendorCommandResult(false, -1, string.Empty);
             }
 
+            string program = commandParts[0];
+            if (ChocolateyProgramService.IsChocolateyCommand(program))
+            {
+                ChocolateyProgram chocolatey = _chocolatey.Find();
+                if (chocolatey.Path is null)
+                {
+                    return NotRun(chocolatey, logBuilder);
+                }
+
+                program = chocolatey.Path;
+            }
+
             using Process process = new Process
             {
-                StartInfo = CreateStartInfo(commandParts[0], detectionArguments, useUtf8: false)
+                StartInfo = CreateStartInfo(program, detectionArguments, useUtf8: false)
             };
             process.Start();
 
@@ -288,6 +319,14 @@ internal sealed class VendorCommandRunner
         }
 
         return string.Join("\n", cleanLines);
+    }
+
+    // Chocolatey is refused or absent: nothing was started.
+    private static VendorCommandResult NotRun(ChocolateyProgram chocolatey, StringBuilder logBuilder)
+    {
+        string reason = chocolatey.Refusal ?? ChocolateyAbsent;
+        logBuilder.AppendLine($"Command could not be started: {reason}");
+        return new VendorCommandResult(false, -1, reason, NotStarted: true, Refusal: chocolatey.Refusal);
     }
 
     private static ProcessStartInfo CreateStartInfo(string fileName, string arguments, bool useUtf8 = true)

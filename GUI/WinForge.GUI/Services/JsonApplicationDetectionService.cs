@@ -44,11 +44,12 @@ public class JsonApplicationDetectionService
     public JsonApplicationDetectionService(
         IRepositoryPathService pathService,
         ILoggerFactory? loggerFactory = null,
-        IDetectionProbe? detectionProbe = null)
+        IDetectionProbe? detectionProbe = null,
+        IChocolateyProgramService? chocolatey = null)
     {
         ArgumentNullException.ThrowIfNull(pathService);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<JsonApplicationDetectionService>();
-        _probe = detectionProbe ?? new DetectionProbe(loggerFactory);
+        _probe = detectionProbe ?? new DetectionProbe(loggerFactory, chocolatey: chocolatey);
 
         _databasePath = pathService.GetPath(
             WinForgePathNames.AppsDirectoryName,

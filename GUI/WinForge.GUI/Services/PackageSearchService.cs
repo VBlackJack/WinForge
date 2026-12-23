@@ -30,7 +30,7 @@ public partial class PackageSearchService : IPackageSearchService
 {
     private readonly ILoggingService _logger;
     private readonly Lazy<bool> _wingetAvailable;
-    private readonly Lazy<bool> _chocoAvailable;
+    private readonly IChocolateyProgramService _chocolatey;
 
     [GeneratedRegex(@"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")]
     private static partial Regex AnsiEscapeRegex();
@@ -44,18 +44,18 @@ public partial class PackageSearchService : IPackageSearchService
     /// <summary>
     /// Initializes a new instance of PackageSearchService.
     /// </summary>
-    public PackageSearchService(ILoggerFactory? loggerFactory = null)
+    public PackageSearchService(ILoggerFactory? loggerFactory = null, IChocolateyProgramService? chocolatey = null)
     {
+        _chocolatey = chocolatey ?? new ChocolateyProgramService(loggerFactory);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PackageSearchService>();
         _wingetAvailable = new Lazy<bool>(CheckWingetAvailable);
-        _chocoAvailable = new Lazy<bool>(CheckChocoAvailable);
     }
 
     /// <inheritdoc/>
     public bool IsWingetAvailable => _wingetAvailable.Value;
 
     /// <inheritdoc/>
-    public bool IsChocolateyAvailable => _chocoAvailable.Value;
+    public bool IsChocolateyAvailable => _chocolatey.Find() != default;
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<PackageSearchResult>> SearchWingetAsync(
@@ -94,9 +94,10 @@ public partial class PackageSearchService : IPackageSearchService
         int maxResults = 15,
         CancellationToken cancellationToken = default)
     {
-        if (!IsChocolateyAvailable)
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find, cancellationToken);
+        if (chocolatey.Path is null)
         {
-            throw new InvalidOperationException("Chocolatey is not available.");
+            throw new InvalidOperationException(chocolatey.Refusal ?? "Chocolatey is not available.");
         }
 
         string safeQuery = NormalizeQuery(query);
@@ -106,7 +107,7 @@ public partial class PackageSearchService : IPackageSearchService
         }
 
         (int exitCode, string? output, string? errorOutput) = await RunProcessAsync(
-            "choco",
+            chocolatey.Path,
             new[] { "search", safeQuery, "--limit-output" },
             cancellationToken);
 
@@ -372,19 +373,6 @@ public partial class PackageSearchService : IPackageSearchService
         try
         {
             (int exitCode, string _, string _) = RunProcessSync("winget", "--version");
-            return exitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool CheckChocoAvailable()
-    {
-        try
-        {
-            (int exitCode, string _, string _) = RunProcessSync("choco", "--version");
             return exitCode == 0;
         }
         catch

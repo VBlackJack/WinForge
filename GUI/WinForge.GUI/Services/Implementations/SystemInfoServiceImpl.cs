@@ -20,6 +20,7 @@ using System.Text;
 using Microsoft.Win32;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services.PowerShell;
+using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Services.Implementations;
 
@@ -29,13 +30,16 @@ namespace WinForge.GUI.Services.Implementations;
 public class SystemInfoServiceImpl : ISystemInfoService
 {
     private readonly IRepositoryPathService _pathService;
+    private readonly IChocolateyProgramService _chocolatey;
 
     /// <summary>
     /// Initializes a new instance of the SystemInfoServiceImpl.
     /// </summary>
     /// <param name="pathService">The repository path service.</param>
-    public SystemInfoServiceImpl(IRepositoryPathService pathService)
+    /// <param name="chocolatey">Says which Chocolatey may be run.</param>
+    public SystemInfoServiceImpl(IRepositoryPathService pathService, IChocolateyProgramService? chocolatey = null)
     {
+        _chocolatey = chocolatey ?? new ChocolateyProgramService();
         _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
     }
 
@@ -72,7 +76,15 @@ public class SystemInfoServiceImpl : ISystemInfoService
                 info.WingetVersion = wingetVer;
 
                 // Check Chocolatey availability using process
-                string chocoVer = GetCommandVersion("choco", "--version");
+                ChocolateyProgram chocolatey = _chocolatey.Find();
+                string chocoVer = chocolatey.Path is null
+                    ? string.Empty
+                    : GetCommandVersion(chocolatey.Path, "--version");
+                if (chocolatey.Refusal != null)
+                {
+                    chocoVer = Loc.Status_Refused;
+                }
+
                 info.ChocolateyAvailable = !string.IsNullOrEmpty(chocoVer);
                 info.ChocolateyVersion = chocoVer;
             }

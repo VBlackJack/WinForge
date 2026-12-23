@@ -108,3 +108,31 @@ function Install-Application { param($Application,[switch]$ForceUpdate,[switch]$
         }
     }
 }
+
+Describe 'Undo of a Chocolatey package without a choco to run' {
+    BeforeAll {
+        $root = Split-Path $PSScriptRoot -Parent
+        Import-Module (Join-Path $root 'Core\Core.psm1')
+        Import-Module (Join-Path $root 'Core\ChocolateyTrust.psm1')
+        Import-Module (Join-Path $root 'Modules\DeploymentPlanning.psm1') -Force
+    }
+
+    It 'says <Expected>' -ForEach @(
+        @{ Refusal = 'refused: fixture'; Expected = 'Rollback failed: refused: fixture' }
+        @{ Refusal = $null; Expected = 'Rollback failed: Chocolatey not available' }
+    ) {
+        $script:Refusal = $Refusal
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $script:Refusal } } -ModuleName DeploymentPlanning
+        Mock Invoke-NativeCommandUtf8 { throw 'nothing may run' } -ModuleName DeploymentPlanning
+        $app = [pscustomobject]@{ AppId = 'Fixture'; Name = 'Fixture'; Sources = [pscustomobject]@{ Chocolatey = 'fixture' } }
+        $plan = New-DeploymentPlan -Applications @($app) -InstalledState @{ Fixture = @{ IsInstalled = $false } }
+        $plan.Results = @([pscustomobject]@{ AppId = 'Fixture'; Status = 'Succeeded'; WasInstalled = $false; Method = 'Chocolatey'; Identifier = 'fixture'; Message = '' })
+        $path = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N')).json"
+        Save-DeploymentPlan $plan $path
+
+        $undone = Undo-DeploymentPlan $path -Confirm:$false
+
+        @($undone.Results)[0].Message | Should -Be $Expected
+        @($undone.Results)[0].Status | Should -Be 'Succeeded'
+    }
+}

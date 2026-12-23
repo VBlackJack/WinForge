@@ -36,3 +36,36 @@ Describe 'Repair-AppSources' {
         @($report.VerifiedUpdated).Count | Should -Be 0
     }
 }
+
+Describe 'Source health with a refused choco' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\SourceHealthCheck.psm1') -Force
+    }
+
+    BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName SourceHealthCheck
+        Mock Invoke-NativeCommandUtf8 { throw 'nothing may run' } -ModuleName SourceHealthCheck
+    }
+
+    It 'skips every Chocolatey source with the refusal, asking once' {
+        $apps = 'first', 'second' | ForEach-Object {
+            [pscustomobject]@{ Name = $_; Sources = [pscustomobject]@{ Winget = $null; Chocolatey = $_; Store = $null; DirectUrl = $null } }
+        }
+
+        $results = @(Test-SourceHealth -Applications $apps -CheckChocolatey)
+
+        foreach ($result in $results) {
+            $result.Sources['Chocolatey'].Status | Should -Be 'SKIP'
+            $result.Sources['Chocolatey'].Message | Should -Be 'refused: fixture'
+        }
+        $results.Count | Should -Be 2
+        Should -Invoke Get-RunnableChocolatey -ModuleName SourceHealthCheck -Times 1 -Exactly
+    }
+
+    It 'does the same for one package checked alone' {
+        $result = InModuleScope SourceHealthCheck { Test-ChocolateySource -PackageName 'fixture' }
+
+        $result.Status | Should -Be 'SKIP'
+        $result.Message | Should -Be 'refused: fixture'
+    }
+}

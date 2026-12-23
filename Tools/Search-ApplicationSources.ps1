@@ -60,6 +60,8 @@ $downloadSourcesPath = Join-Path $repositoryRoot 'Config\download-sources.json'
 if (Test-Path $coreModulePath) {
     Import-Module $coreModulePath -Force
 }
+# Only a judged choco is run
+Import-Module (Join-Path $repositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
 
 # Load download sources configuration
 $script:DownloadSources = $null
@@ -164,13 +166,18 @@ function Search-Chocolatey {
 
     Write-ColorOutput "`n🍫 Searching Chocolatey..." -Color Cyan
 
-    if (-not (Test-CommandExists 'choco')) {
+    $choco = Get-RunnableChocolatey
+    if ($choco.Refusal) {
+        Write-ColorOutput "  ⚠️  $($choco.Refusal)" -Color Yellow
+        return @()
+    }
+    if (-not $choco.Program) {
         Write-ColorOutput "  ⚠️  Chocolatey not installed" -Color Yellow
         return @()
     }
 
     try {
-        $output = choco search $Query --limit-output 2>&1
+        $output = & $choco.Program search $Query --limit-output 2>&1
 
         if ($LASTEXITCODE -ne 0) {
             Write-ColorOutput "  ❌ Chocolatey search failed" -Color Red

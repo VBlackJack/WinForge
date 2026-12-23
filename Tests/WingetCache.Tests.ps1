@@ -464,6 +464,7 @@ Firefox Nightly               Mozilla.Firefox.Nightly         122.0a1           
 Describe 'Get-ChocolateyListArguments' {
     BeforeEach {
         Clear-ChocoCache
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName WingetCache
     }
 
     AfterAll {
@@ -501,5 +502,28 @@ Describe 'WingetCache - a failed list is not an empty machine' {
         Get-CachedWingetList | Should -BeNullOrEmpty
 
         Should -Invoke Invoke-NativeCommandUtf8 -ModuleName WingetCache -Times 2 -Exactly
+    }
+}
+
+Describe 'Chocolatey cache without a choco to run' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\WingetCache.psm1') -Force
+    }
+
+    BeforeEach {
+        Clear-ChocoCache
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName WingetCache
+        Mock Invoke-NativeCommandUtf8 { throw 'nothing may run' } -ModuleName WingetCache
+    }
+
+    AfterAll {
+        Clear-ChocoCache
+    }
+
+    It 'lists nothing and reads no version' {
+        Get-CachedChocoList | Should -BeNullOrEmpty
+        @(Get-ChocolateyListArguments) | Should -Be @('list')
+
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName WingetCache -Times 0 -Exactly
     }
 }

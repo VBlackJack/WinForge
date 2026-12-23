@@ -279,7 +279,13 @@ function Undo-DeploymentPlan {
             $native = if ($entry.Method -eq 'Winget') {
                 Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('uninstall','--id',$entry.Identifier,'--exact','--source','winget','--silent','--accept-source-agreements')
             } else {
-                Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('uninstall',$entry.Identifier,'-y','--no-progress')
+                # Imported here: only this branch needs it
+                Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'Core/ChocolateyTrust.psm1') -ErrorAction Stop
+                Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'Core/Localization.psm1') -ErrorAction Stop
+                $choco = Get-RunnableChocolatey
+                if ($choco.Refusal) { throw $choco.Refusal }
+                if (-not $choco.Program) { throw (Get-LogString -Key 'install.method.choco_unavailable') }
+                Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @('uninstall',$entry.Identifier,'-y','--no-progress')
             }
             if ($native.ExitCode -eq 0) {
                 $item = @($plan.Items | Where-Object AppId -eq $entry.AppId)[0]

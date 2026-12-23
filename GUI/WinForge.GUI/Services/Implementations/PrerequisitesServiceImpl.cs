@@ -40,6 +40,7 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
     private readonly IVersionService _versionService;
     private readonly ISystemInfoService _systemInfoService;
     private readonly IAppSettingsService _settingsService;
+    private readonly IChocolateyProgramService _chocolatey;
 
     /// <summary>
     /// Initializes a new instance of the PrerequisitesServiceImpl.
@@ -49,8 +50,10 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
         IPowerShellExecutionService executionService,
         IVersionService versionService,
         ISystemInfoService systemInfoService,
-        IAppSettingsService settingsService)
+        IAppSettingsService settingsService,
+        IChocolateyProgramService? chocolatey = null)
     {
+        _chocolatey = chocolatey ?? new ChocolateyProgramService();
         _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
         _executionService = executionService ?? throw new ArgumentNullException(nameof(executionService));
         _versionService = versionService ?? throw new ArgumentNullException(nameof(versionService));
@@ -63,6 +66,9 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
     {
         // Refresh environment variables to pick up any changes from installations
         RefreshEnvironmentVariables();
+
+        // Asked after the refresh, so that a Chocolatey just installed is found on the new PATH.
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find);
 
         string script = @"
 $result = @{}
@@ -89,17 +95,7 @@ try {
     $result.WingetVersion = 'Not installed'
 }
 
-# Check Chocolatey
-try {
-    $ver = choco --version 2>$null
-    $result.ChocolateyInstalled = $null -ne $ver
-    $result.ChocolateyVersion = if ($ver) { $ver.Trim() } else { 'Not installed' }
-} catch {
-    Write-Warning ""Chocolatey check failed: $($_.Exception.Message)""
-    $result.ChocolateyInstalled = $false
-    $result.ChocolateyVersion = 'Not installed'
-}
-
+" + BuildChocolateyStep(chocolatey.Path) + @"
 # Check .NET Core
 try {
     $runtimes = dotnet --list-runtimes 2>$null
@@ -203,8 +199,12 @@ $result | ConvertTo-Json -Compress
                         PowerShellVersion = JsonHelper.GetJsonString(root, "PowerShellVersion") ?? string.Empty,
                         WingetInstalled = JsonHelper.GetJsonBool(root, "WingetInstalled"),
                         WingetVersion = JsonHelper.GetJsonString(root, "WingetVersion") ?? string.Empty,
-                        ChocolateyInstalled = JsonHelper.GetJsonBool(root, "ChocolateyInstalled"),
-                        ChocolateyVersion = JsonHelper.GetJsonString(root, "ChocolateyVersion") ?? string.Empty,
+                        // A refused program is there: it is installed, and not usable.
+                        ChocolateyInstalled = chocolatey.Refusal != null || JsonHelper.GetJsonBool(root, "ChocolateyInstalled"),
+                        ChocolateyVersion = chocolatey.Refusal != null
+                            ? string.Empty
+                            : JsonHelper.GetJsonString(root, "ChocolateyVersion") ?? string.Empty,
+                        ChocolateyRefusal = chocolatey.Refusal,
                         DotNetInstalled = JsonHelper.GetJsonBool(root, "DotNetInstalled"),
                         DotNetVersion = JsonHelper.GetJsonString(root, "DotNetVersion") ?? string.Empty,
                         DotNetFrameworkInstalled = JsonHelper.GetJsonBool(root, "DotNetFrameworkInstalled"),
@@ -223,6 +223,32 @@ $result | ConvertTo-Json -Compress
         }
 
         return new PrerequisitesStatus { CheckFailed = true };
+    }
+
+    // The script never looks for Chocolatey itself: it runs the judged program, or nothing.
+    private static string BuildChocolateyStep(string? program)
+    {
+        if (program is null)
+        {
+            return @"
+# Chocolatey is absent or refused: nothing is run
+$result.ChocolateyInstalled = $false
+$result.ChocolateyVersion = 'Not installed'
+";
+        }
+
+        return $@"
+# Check Chocolatey
+try {{
+    $ver = & '{PowerShellValidation.EscapeSingleQuoted(program)}' --version 2>$null
+    $result.ChocolateyInstalled = $null -ne $ver
+    $result.ChocolateyVersion = if ($ver) {{ $ver.Trim() }} else {{ 'Not installed' }}
+}} catch {{
+    Write-Warning ""Chocolatey check failed: $($_.Exception.Message)""
+    $result.ChocolateyInstalled = $false
+    $result.ChocolateyVersion = 'Not installed'
+}}
+";
     }
 
     /// <inheritdoc/>

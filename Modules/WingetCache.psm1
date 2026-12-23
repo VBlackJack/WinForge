@@ -63,6 +63,9 @@ if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)
     }
 }
 
+# Only a judged choco is run
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+
 # Chocolatey 2 removed --local-only: `choco list` only lists local packages there.
 $script:ChocoLocalOnlyRemovedMajorVersion = 2
 $script:ChocoMajorVersion = $null
@@ -539,9 +542,11 @@ function Get-ChocolateyListArguments {
         [switch]$Exact
     )
 
-    if ($null -eq $script:ChocoMajorVersion) {
+    # Without a program that may be run, the version stays unknown
+    $choco = if ($null -eq $script:ChocoMajorVersion) { Get-RunnableChocolatey }
+    if ($choco -and $choco.Program) {
         try {
-            $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('--version')
+            $result = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @('--version')
             if ($result.ExitCode -eq 0 -and $result.Output -match '(?m)^\s*(\d+)\.\d+') {
                 $script:ChocoMajorVersion = [int]$Matches[1]
             }
@@ -590,8 +595,9 @@ function Get-CachedChocoList {
     )
 
     # Check if choco is available
-    if (-not (Get-Command -Name 'choco' -ErrorAction SilentlyContinue)) {
-        Write-Verbose "Chocolatey is not installed or not in PATH"
+    $choco = Get-RunnableChocolatey
+    if (-not $choco.Program) {
+        Write-Verbose "No Chocolatey that may be run"
         return ""
     }
 
@@ -610,7 +616,7 @@ function Get-CachedChocoList {
     Write-Verbose "Chocolatey cache miss - refreshing..."
 
     try {
-        $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @(Get-ChocolateyListArguments)
+        $result = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @(Get-ChocolateyListArguments)
         $output = $result.Output
         $script:ChocoCache.ListCache = $output
         $script:ChocoCache.ListCacheTime = Get-Date

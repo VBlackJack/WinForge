@@ -59,6 +59,8 @@ if (-not (Test-Path $ModulePath)) {
 }
 
 Import-Module $ModulePath -Force
+# Only a judged choco is run
+Import-Module (Join-Path $PSScriptRoot '..\Core\ChocolateyTrust.psm1') -ErrorAction Stop
 
 function Get-OptionalTextValue {
     param(
@@ -186,14 +188,16 @@ if ($ValidateWinget -or $ValidateChocolatey) {
 
     # Check prerequisites
     $canValidateWinget = $ValidateWinget -and (Get-Command winget -ErrorAction SilentlyContinue)
-    $canValidateChoco = $ValidateChocolatey -and (Get-Command choco -ErrorAction SilentlyContinue)
+    $choco = if ($ValidateChocolatey) { Get-RunnableChocolatey }
+    $canValidateChoco = $choco -and $choco.Program
 
     if ($ValidateWinget -and -not $canValidateWinget) {
         Write-Host "⚠️  Winget not found - skipping Winget validation" -ForegroundColor Yellow
     }
 
     if ($ValidateChocolatey -and -not $canValidateChoco) {
-        Write-Host "⚠️  Chocolatey not found - skipping Chocolatey validation" -ForegroundColor Yellow
+        $reason = if ($choco.Refusal) { $choco.Refusal } else { 'Chocolatey not found' }
+        Write-Host "⚠️  $reason - skipping Chocolatey validation" -ForegroundColor Yellow
     }
 
     if ($canValidateWinget -or $canValidateChoco) {
@@ -233,7 +237,7 @@ if ($ValidateWinget -or $ValidateChocolatey) {
             if ($canValidateChoco -and $app.Sources.Chocolatey) {
                 Write-Host "  Testing $($app.Name) [Choco: $($app.Sources.Chocolatey)]..." -NoNewline
                 try {
-                    $result = choco search $app.Sources.Chocolatey --exact --limit-output 2>&1
+                    $result = & $choco.Program search $app.Sources.Chocolatey --exact --limit-output 2>&1
                     if ($LASTEXITCODE -eq 0 -and $result) {
                         Write-Host " ✅" -ForegroundColor Green
                         $hasValidSource = $true

@@ -14,14 +14,18 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Markup;
+using System.Windows.Threading;
 using System.Xml.Linq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Tests.TestInfrastructure;
 using Xunit;
+using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Tests;
 
@@ -35,31 +39,122 @@ public sealed class ApplicationEditorDialogXamlTests
     private const string PresentationNamespace = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
     private const string XamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
 
+    // What the window frame takes from the size of the window.
+    private const double FrameWidth = 16;
+    private const double FrameHeight = 39;
+
+    // Enough for the tab headers and a few fields.
+    private const double UsefulTabHeight = 100;
+
+    [Theory]
+    [InlineData(680, 560)]
+    [InlineData(500, 440)]
+    public void ALongVerificationResult_WrapsAndLeavesTheButtons(double windowWidth, double windowHeight)
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            CultureInfo previous = CultureInfo.CurrentUICulture;
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("fr-FR");
+            try
+            {
+                Window window = LoadDialog(scope);
+                string result = LongestResult();
+                FrameworkElement root = (FrameworkElement)window.Content;
+                window.Content = null;
+                // Every bar that a binding without value would leave shown is set as in the dialog.
+                root.DataContext = new
+                {
+                    VerificationResult = result,
+                    VerificationSuccess = true,
+                    ValidationMessage = string.Empty,
+                    IsDirty = true,
+                    IsSaving = false
+                };
+
+                Size size = new(windowWidth - FrameWidth, windowHeight - FrameHeight);
+                Layout(root, size);
+
+                TextBlock text = Assert.Single(Find<TextBlock>(root), block => block.Text == result);
+                TextBlock line = new() { Text = "x", FontSize = text.FontSize, FontFamily = text.FontFamily };
+                line.Measure(size);
+                Assert.True(text.ActualHeight > 1.5 * line.DesiredSize.Height, $"One line: {text.ActualHeight}");
+                Assert.True(Right(text, root) <= size.Width + 0.5, $"Text ends at {Right(text, root)}");
+
+                foreach (string name in new[] { Loc.AppEditor_Save, Loc.AppEditor_Cancel })
+                {
+                    Button button = Assert.Single(
+                        Find<Button>(root), candidate => AutomationProperties.GetName(candidate) == name);
+                    Point end = button.TranslatePoint(new Point(button.ActualWidth, button.ActualHeight), root);
+                    Assert.True(end.X <= size.Width + 0.5 && end.Y <= size.Height + 0.5, $"{name} ends at {end}");
+                }
+
+                TabControl tabs = Find<TabControl>(root).First();
+                Assert.True(tabs.ActualHeight >= UsefulTabHeight, $"Tabs: {tabs.ActualHeight}");
+            }
+            finally
+            {
+                CultureInfo.CurrentUICulture = previous;
+            }
+        });
+    }
+
     [Fact]
     public void EditorDialogXaml_Loads_WithThePriorityRangeOfTheModel()
     {
         WpfApplicationScope.RunOnStaThread(() =>
         {
             using WpfApplicationScope scope = WpfApplicationScope.Create();
-            // The XAML reader only resolves the namespaces of assemblies already loaded.
-            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
-            scope.Application.Resources = LoadApplicationResources();
+            Window window = LoadDialog(scope);
 
-            XElement dialog = LoadMarkup("Views", "Dialogs", "ApplicationEditorDialog.xaml");
-            // A loose load has no code behind: drop the class and the event handlers.
-            dialog.Attribute(XName.Get("Class", XamlNamespace))?.Remove();
-            foreach (XElement element in dialog.DescendantsAndSelf())
-            {
-                element.Attribute("Click")?.Remove();
-            }
-
-            Window window = (Window)XamlReader.Parse(dialog.ToString(SaveOptions.DisableFormatting));
-
-            Slider slider = Assert.Single(FindSliders(window));
+            Slider slider = Assert.Single(Find<Slider>(window));
             Assert.Equal(EditableApplicationModel.MinimumPriority, slider.Minimum);
             Assert.Equal(EditableApplicationModel.MaximumPriority, slider.Maximum);
         });
     }
+
+    private static Window LoadDialog(WpfApplicationScope scope)
+    {
+        // The XAML reader only resolves the namespaces of assemblies already loaded.
+        Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+        scope.Application.Resources = LoadApplicationResources();
+
+        XElement dialog = LoadMarkup("Views", "Dialogs", "ApplicationEditorDialog.xaml");
+        // A loose load has no code behind: drop the class and the event handlers.
+        dialog.Attribute(XName.Get("Class", XamlNamespace))?.Remove();
+        foreach (XElement element in dialog.DescendantsAndSelf())
+        {
+            element.Attribute("Click")?.Remove();
+        }
+
+        return (Window)XamlReader.Parse(dialog.ToString(SaveOptions.DisableFormatting));
+    }
+
+    // The longest refusal inside the longest "not checked" text, with a usual folder and accounts.
+    private static string LongestResult()
+    {
+        string refusal = string.Format(Loc.Chocolatey_Refused, string.Format(
+            Loc.Chocolatey_Refused_Parent,
+            @"C:\Users\Administrateur\AppData\Local",
+            "BUILTIN\\Utilisateurs, AUTORITE NT\\Utilisateurs authentifi\u00e9s",
+            @"C:\Users\Administrateur\AppData\Local\chocolatey\bin"));
+        return string.Format(Loc.Verify_NotCheckedSource, Loc.Verify_NoValidSources, refusal);
+    }
+
+    private static void Layout(FrameworkElement root, Size size)
+    {
+        // Twice: bindings and templates are applied by the dispatcher.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+        }
+    }
+
+    private static double Right(FrameworkElement element, UIElement root)
+        => element.TranslatePoint(new Point(element.ActualWidth, 0), root).X;
 
     private static ResourceDictionary LoadApplicationResources()
     {
@@ -103,17 +198,18 @@ public sealed class ApplicationEditorDialogXamlTests
             "\"clr-namespace:$1;assembly=WinForge.GUI\"");
     }
 
-    private static IEnumerable<Slider> FindSliders(DependencyObject parent)
+    private static IEnumerable<T> Find<T>(DependencyObject parent) where T : DependencyObject
     {
         foreach (object child in LogicalTreeHelper.GetChildren(parent))
         {
-            if (child is Slider slider)
+            if (child is T found)
             {
-                yield return slider;
+                yield return found;
             }
-            else if (child is DependencyObject node)
+
+            if (child is DependencyObject node)
             {
-                foreach (Slider nested in FindSliders(node))
+                foreach (T nested in Find<T>(node))
                 {
                     yield return nested;
                 }

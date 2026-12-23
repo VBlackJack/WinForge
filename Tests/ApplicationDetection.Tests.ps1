@@ -214,6 +214,10 @@ Describe 'ApplicationDetection Module' {
     }
 
     Context 'Test-ApplicationByName' {
+        BeforeAll {
+            Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName ApplicationDetection
+        }
+
         It 'Should return boolean' {
             $result = Test-ApplicationByName -Name 'NonExistent999XYZ123'
             $result | Should -BeOfType [bool]
@@ -639,6 +643,7 @@ Describe 'ApplicationDetection - package manager queries' {
         Mock Get-Command -ModuleName ApplicationDetection -ParameterFilter { $Name -in @('winget', 'choco') } {
             [PSCustomObject]@{ Name = 'fixture' }
         }
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName ApplicationDetection
     }
 
     It 'queries the winget fallback with an exact id' {
@@ -966,5 +971,94 @@ Describe 'ApplicationDetection - installed applications stay visible' {
         & (Get-Module ApplicationDetection) {
             param($list) Test-WingetListAppxPackage -WingetList $list -Pattern 'Vendor.LongPackage'
         } "Tool  MSIX\Vendor.Long$($script:Ellipsis)  1.0" | Should -BeTrue
+    }
+}
+
+Describe 'ApplicationDetection without a choco to run' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1') -Force
+        $script:ChocoRule = [PSCustomObject]@{ Name = 'Chocolatey'; Detection = [PSCustomObject]@{ Method = 'Command'; Command = 'choco --version' } }
+        $script:EmptyCache = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = ''; AppxPackages = @{}; CommandOutputs = @{}; CommandExitCodes = @{} }
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName ApplicationDetection
+        Mock Get-RegistryInstalledApp { $null } -ModuleName ApplicationDetection
+        Mock Invoke-NativeCommandUtf8 { throw 'nothing may run' } -ModuleName ApplicationDetection
+    }
+
+    It 'knows no version and searches no package when choco is <Name>' -ForEach @(
+        @{ Name = 'refused'; Refusal = 'refused: fixture' }
+        @{ Name = 'absent'; Refusal = $null }
+    ) {
+        $script:Refusal = $Refusal
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $script:Refusal } } -ModuleName ApplicationDetection
+        Mock Test-CommandExists { $false } -ModuleName ApplicationDetection
+
+        Get-InstalledAppVersion -ChocolateyId 'fixture' | Should -BeNullOrEmpty
+        Test-ApplicationByName -Name 'WinForgeAbsentFixture7f3a' | Should -BeFalse
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 0 -Exactly
+    }
+
+    It 'reports the Chocolatey rule as present, version unknown, when choco is refused' {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName ChocolateyTrust
+
+        Test-ApplicationInstalled -Application $script:ChocoRule | Should -BeTrue
+        $fast = Test-ApplicationInstalledFast -Application $script:ChocoRule -Cache $script:EmptyCache
+
+        $fast.IsInstalled | Should -BeTrue
+        $fast.Version | Should -BeNullOrEmpty
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 0 -Exactly
+    }
+
+    It 'reports the Chocolatey rule as not present when there is no choco' {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName ChocolateyTrust
+
+        Test-ApplicationInstalled -Application $script:ChocoRule | Should -BeFalse
+        (Test-ApplicationInstalledFast -Application $script:ChocoRule -Cache $script:EmptyCache).IsInstalled | Should -BeFalse
+    }
+
+    It 'runs the judged program for the Chocolatey rule' {
+        $script:Judged = (Get-Process -Id $PID).Path
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $script:Judged; Refusal = $null } } -ModuleName ChocolateyTrust
+        Mock Invoke-NativeCommandUtf8 { [pscustomobject]@{ Output = '9.8.7'; ExitCode = 0 } } -ModuleName ApplicationDetection
+
+        Test-ApplicationInstalled -Application $script:ChocoRule | Should -BeTrue
+        (Test-ApplicationInstalledFast -Application $script:ChocoRule -Cache $script:EmptyCache).Version | Should -Be '9.8.7'
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 2 -Exactly -ParameterFilter { $FilePath -eq $script:Judged }
+    }
+}
+
+Describe 'The Chocolatey library after a refusal' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1') -Force
+    }
+
+    It 'still finds a package when the judgement removed ChocolateyInstall' {
+        $root = Join-Path $TestDrive "d $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'lib\fixture'), (Join-Path $root 'bin') -Force
+        'package' | Set-Content -LiteralPath (Join-Path $root 'lib\fixture\fixture.nupkg')
+        'program' | Set-Content -LiteralPath (Join-Path $root 'bin\choco.exe')
+        Mock Write-Status { } -ModuleName ChocolateyTrust
+        Mock Test-ElevatedProcess { $true } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyDriveType { [System.IO.DriveType]::Network } -ModuleName ChocolateyTrust
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:PATH = Join-Path $root 'bin'
+            $env:ChocolateyInstall = $root
+
+            $answer = & (Get-Module ApplicationDetection) { Get-RunnableChocolatey }
+
+            $answer.Refusal | Should -Not -BeNullOrEmpty
+            $env:ChocolateyInstall | Should -BeNullOrEmpty
+            Test-ChocolateyPackageInstalled -Id 'fixture' | Should -BeTrue
+            Test-ChocolateyPackageInstalled -Id 'absent' | Should -BeFalse
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
     }
 }

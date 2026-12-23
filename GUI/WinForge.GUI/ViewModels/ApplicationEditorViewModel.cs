@@ -466,11 +466,19 @@ public partial class ApplicationEditorViewModel : ObservableObject
 
             ApplicationSourcesVerificationResult result = await _verificationService.VerifyAllSourcesAsync(sources);
 
+            if (result.NoSourceChecked)
+            {
+                VerificationSuccess = false;
+                VerificationResult = string.Format(Loc.Verify_NotChecked, result.NotCheckedReason);
+                return;
+            }
+
             if (result.HasValidSource)
             {
                 VerificationSuccess = true;
+                // A source that was not checked keeps "all verified" from being true.
                 VerificationResult = string.Format(
-                    Loc.Verify_AllSourcesValid,
+                    result.NotCheckedReason is null ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
                     result.ValidSourceCount,
                     result.CheckedCount);
             }
@@ -478,6 +486,12 @@ public partial class ApplicationEditorViewModel : ObservableObject
             {
                 VerificationSuccess = false;
                 VerificationResult = Loc.Verify_NoValidSources;
+            }
+
+            if (result.NotCheckedReason != null)
+            {
+                VerificationResult = string.Format(
+                    Loc.Verify_NotCheckedSource, VerificationResult, result.NotCheckedReason);
             }
         }
         catch (Exception ex)
@@ -570,19 +584,20 @@ public partial class ApplicationEditorViewModel : ObservableObject
             return;
         }
 
-        if (!_packageSearchService.IsChocolateyAvailable)
-        {
-            ChocolateySearchStatus = Loc.Verify_ChocoUnavailable;
-            ChocolateySearchResults.Clear();
-            SelectedChocolateySearchResult = null;
-            return;
-        }
-
         IsChocolateySearching = true;
         ChocolateySearchStatus = Loc.AppEditor_Searching;
 
         try
         {
+            // Finding Chocolatey reads folders and their access lists: not on the UI thread.
+            if (!await Task.Run(() => _packageSearchService.IsChocolateyAvailable))
+            {
+                ChocolateySearchStatus = Loc.Verify_ChocoUnavailable;
+                ChocolateySearchResults.Clear();
+                SelectedChocolateySearchResult = null;
+                return;
+            }
+
             IReadOnlyList<PackageSearchResult> results = await _packageSearchService.SearchChocolateyAsync(query, PackageSearchLimit);
             SetSearchResults(ChocolateySearchResults, results);
 

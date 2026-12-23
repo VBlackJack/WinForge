@@ -82,6 +82,12 @@ if (-not (Get-Command -Name Test-ApplicationInstalled -ErrorAction SilentlyConti
     }
 }
 
+# An upgrade also asks who holds a Chocolatey package: a manifest may export the first only
+if (-not (Get-Command -Name Test-ChocolateyPackageInstalled -ErrorAction SilentlyContinue) -and
+    (Test-Path -Path $script:ApplicationDetectionPath)) {
+    Import-Module -Name $script:ApplicationDetectionPath -ErrorAction Stop
+}
+
 $script:InstallationMethodsPath = Join-Path $script:ModuleRoot 'InstallationMethods.psm1'
 if (-not (Get-Command -Name Install-ViaWinget -ErrorAction SilentlyContinue) -or
     -not (Get-Command -Name Test-ValidDownloadUrl -ErrorAction SilentlyContinue) -or
@@ -107,6 +113,9 @@ if (-not (Get-Command -Name Get-CachedWingetList -ErrorAction SilentlyContinue))
         Import-Module -Name $script:WingetCachePath -Force
     }
 }
+
+# Only a judged choco is run
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
 
 # === TIMEOUT CONFIGURATION ===
 # Import TimeoutSettings and StateManager modules for centralized configuration
@@ -227,10 +236,15 @@ function Invoke-Rollback {
                     }
                 }
                 'Chocolatey' {
-                    if ($app.Identifier -and (Get-Command choco -ErrorAction SilentlyContinue)) {
-                        $chocoArgs = @('uninstall', $app.Identifier, '-y')
-                        $process = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $chocoArgs -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
-                        $uninstalled = ($null -ne $process -and $process.ExitCode -eq 0)
+                    if ($app.Identifier) {
+                        $choco = Get-RunnableChocolatey
+                        # Caught below: the application counts as failed, with the reason
+                        if ($choco.Refusal) { throw [System.UnauthorizedAccessException]::new($choco.Refusal) }
+                        if ($choco.Program) {
+                            $chocoArgs = @('uninstall', $app.Identifier, '-y')
+                            $process = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList $chocoArgs -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
+                            $uninstalled = ($null -ne $process -and $process.ExitCode -eq 0)
+                        }
                     }
                 }
                 default {
@@ -808,7 +822,25 @@ function Invoke-ApplicationUpgrade {
         }
     }
 
+    $choco = $null
+    $held = $false
     if ($sources.Chocolatey -and (Test-CommandExists -Name 'choco')) {
+        # The library folder says who holds the package, without starting anything. The judgement
+        # rewrites or removes ChocolateyInstall: asked before it, and again when it refuses
+        $held = Test-ChocolateyPackageInstalled -Id $sources.Chocolatey
+        $choco = Get-RunnableChocolatey
+    }
+    if ($choco -and $choco.Refusal) {
+        if ($held -or (Test-ChocolateyPackageInstalled -Id $sources.Chocolatey)) {
+            return (& $failUpgrade 'Chocolatey' $choco.Refusal)
+        }
+        $result.ExitCode = $null
+        $result.UpdateUnavailable = $true
+        $result.Message = (Get-LogString -Key 'orchestrator.result.update_unavailable_reason' -Parameters @{ Reason = $choco.Refusal })
+        Write-Status -Message "$($Application.Name): $($result.Message)" -Level 'Warning'
+        return $result
+    }
+    if ($choco -and $choco.Program) {
         try {
             Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.attempting_choco' -Parameters @{ PackageId = $sources.Chocolatey }) -Level 'Info'
 
@@ -821,7 +853,7 @@ function Invoke-ApplicationUpgrade {
             )
 
             $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:ChocolateyUpgradeBusyCodes -RetryDeadline $deadline -Command {
-                Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             }
             $result.ExitCode = $process.ExitCode
 
@@ -836,7 +868,7 @@ function Invoke-ApplicationUpgrade {
 
             # A failure only means "not managed" when the local list proves the package is absent.
             $listArguments = @(Get-ChocolateyListArguments -PackageName $sources.Chocolatey -Exact)
-            $list = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+            $list = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             $packageLine = '(?im)^\s*' + [regex]::Escape($sources.Chocolatey) + '[\s|]+\d'
             $isManaged = -not ($list.Output -match '(?im)^\s*\d+ packages? installed' -and $list.Output -notmatch $packageLine)
             if ($isManaged) {

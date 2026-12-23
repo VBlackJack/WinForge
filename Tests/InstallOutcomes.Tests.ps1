@@ -41,6 +41,7 @@ Describe 'Install outcomes of the installation methods' {
     }
 
     BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationMethods
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Write-Host { } -ModuleName InstallationMethods
         Mock Start-Sleep { } -ModuleName InstallationMethods
@@ -272,6 +273,8 @@ Describe 'Upgrade and install results of the orchestrator' {
     }
 
     BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationOrchestrator
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationMethods
         Mock Write-Status { } -ModuleName InstallationOrchestrator
         Mock Test-CommandExists { $true } -ModuleName InstallationOrchestrator
         Mock Test-ApplicationInstalled { $true } -ModuleName InstallationOrchestrator
@@ -414,6 +417,8 @@ Describe 'Timeouts and the shared time budget' {
     }
 
     BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationOrchestrator
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationMethods
         Mock Write-Status { } -ModuleName InstallationOrchestrator
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
@@ -480,6 +485,7 @@ Describe 'Forced reinstalls, source locks and packages already present' {
     }
 
     BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationMethods
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Start-Process { } -ModuleName InstallationMethods
         Mock Test-IsWindowsSandbox { $false } -ModuleName InstallationMethods
@@ -538,6 +544,7 @@ Describe 'Upgrade busy retries and unavailable updates' {
     }
 
     BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationOrchestrator
         Mock Write-Status { } -ModuleName InstallationOrchestrator
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Start-Sleep { } -ModuleName InstallationMethods
@@ -621,6 +628,8 @@ Describe 'Failed reinstalls, direct installer timeouts and present packages' {
     }
 
     BeforeEach {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationOrchestrator
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName InstallationMethods
         Mock Write-Status { } -ModuleName InstallationOrchestrator
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Start-Sleep { } -ModuleName InstallationMethods

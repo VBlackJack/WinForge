@@ -45,6 +45,11 @@ if (Test-Path $appDatabasePath) {
     Import-Module $appDatabasePath -Force -ErrorAction SilentlyContinue
 }
 
+# Without -Force: imported alone, this module still needs the native command helper
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Core.psm1')
+# Only a judged choco is run
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+
 # === CONSTANTS ===
 $script:DIRECTURL_TIMEOUT_SECONDS = 10
 
@@ -100,7 +105,8 @@ function Test-SourceHealth {
     }
 
     $hasWinget = $CheckWinget -and (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)
-    $hasChoco = $CheckChocolatey -and (Get-Command -Name 'choco' -ErrorAction SilentlyContinue)
+    # Asked once for the whole run
+    $choco = if ($CheckChocolatey) { Get-RunnableChocolatey }
 
     $results = @()
 
@@ -137,9 +143,9 @@ function Test-SourceHealth {
         # Check Chocolatey source
         if ($sources.Chocolatey) {
             $healthResult.TotalSourceCount++
-            if ($hasChoco) {
+            if ($choco) {
                 Write-Verbose (Get-LogString -Key 'sourcehealth.checking_choco' -Parameters @{ PackageName = $sources.Chocolatey })
-                $chocoResult = Test-ChocolateySource -PackageName $sources.Chocolatey
+                $chocoResult = Test-ChocolateySource -PackageName $sources.Chocolatey -Chocolatey $choco
                 $healthResult.Sources['Chocolatey'] = $chocoResult
                 if ($chocoResult.Status -eq 'OK') {
                     $healthResult.HealthySourceCount++
@@ -365,11 +371,20 @@ function Test-ChocolateySource {
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)]
-        [string]$PackageName
+        [string]$PackageName,
+
+        # Answer of Get-RunnableChocolatey, when the caller already asked
+        [pscustomobject]$Chocolatey
     )
 
+    if (-not $Chocolatey) { $Chocolatey = Get-RunnableChocolatey }
+    if (-not $Chocolatey.Program) {
+        $reason = if ($Chocolatey.Refusal) { $Chocolatey.Refusal } else { 'Chocolatey not available' }
+        return @{ Status = 'SKIP'; Message = $reason }
+    }
+
     try {
-        $result = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('search', $PackageName, '--exact', '--limit-output')
+        $result = Invoke-NativeCommandUtf8 -FilePath $Chocolatey.Program -ArgumentList @('search', $PackageName, '--exact', '--limit-output')
         $output = $result.Output
         if ($output -match [regex]::Escape($PackageName)) {
             return @{

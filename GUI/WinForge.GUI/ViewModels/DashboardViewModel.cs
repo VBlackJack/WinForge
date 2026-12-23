@@ -186,6 +186,18 @@ public partial class DashboardViewModel : ViewModelBase
     private string _chocolateyVersion = string.Empty;
 
     /// <summary>
+    /// Whether Chocolatey is installed and may be run.
+    /// </summary>
+    [ObservableProperty]
+    private bool _chocolateyUsable;
+
+    /// <summary>
+    /// Why the installed Chocolatey is not run, or null.
+    /// </summary>
+    [ObservableProperty]
+    private string? _chocolateyRefusal;
+
+    /// <summary>
     /// Whether PowerShell 7+ is installed.
     /// </summary>
     [ObservableProperty]
@@ -472,9 +484,15 @@ public partial class DashboardViewModel : ViewModelBase
                     : Resources.Resources.Status_Missing;
 
                 ChocolateyInstalled = prereqStatus.ChocolateyInstalled;
+                ChocolateyUsable = prereqStatus.ChocolateyUsable;
+                ChocolateyRefusal = prereqStatus.ChocolateyRefusal;
                 ChocolateyVersion = prereqStatus.ChocolateyInstalled
                     ? (!string.IsNullOrEmpty(prereqStatus.ChocolateyVersion) ? prereqStatus.ChocolateyVersion : Resources.Resources.Status_Installed)
                     : Resources.Resources.Status_Missing;
+                if (prereqStatus.ChocolateyRefusal != null)
+                {
+                    ChocolateyVersion = Resources.Resources.Status_Refused;
+                }
             }
             else
             {
@@ -503,6 +521,8 @@ public partial class DashboardViewModel : ViewModelBase
         WingetInstalled = false;
         WingetVersion = Resources.Resources.Common_Unknown;
         ChocolateyInstalled = false;
+        ChocolateyUsable = false;
+        ChocolateyRefusal = null;
         ChocolateyVersion = Resources.Resources.Common_Unknown;
     }
 

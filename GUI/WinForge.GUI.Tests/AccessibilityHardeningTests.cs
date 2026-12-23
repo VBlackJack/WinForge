@@ -522,6 +522,19 @@ public class AccessibilityHardeningTests
     }
 
     [Fact]
+    public void AppCatalog_WrapsTheStatusMessage()
+    {
+        XDocument xaml = XDocument.Load(FindRepoFile("GUI", "WinForge.GUI", "Views", "AppCatalogView.xaml"));
+
+        // The end of a long reason says what to do, and a tooltip is out of reach of the keyboard.
+        XElement status = xaml.Descendants()
+            .Single(element => element.Name.LocalName == "TextBlock"
+                && string.Equals(element.Attribute("Text")?.Value, "{Binding StatusMessage}", StringComparison.Ordinal));
+
+        Assert.Equal("Wrap", status.Attribute("TextWrapping")?.Value);
+    }
+
+    [Fact]
     public void AppsView_ProfileCardDoesNotDuplicateInstallSelected()
     {
         string xaml = File.ReadAllText(FindRepoFile("GUI", "WinForge.GUI", "Views", "AppsView.xaml"));

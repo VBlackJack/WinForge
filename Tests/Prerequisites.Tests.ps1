@@ -119,6 +119,11 @@ Describe 'Prerequisites Module' {
     }
 
     Context 'Test-Prerequisites' {
+        BeforeAll {
+            # The Chocolatey of the machine must not decide what these tests see
+            Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
+        }
+
         It 'Should return an ordered dictionary' {
             $result = Test-Prerequisites
             $result | Should -BeOfType [System.Collections.Specialized.OrderedDictionary]
@@ -197,7 +202,7 @@ Describe 'Prerequisites Module' {
             # If not installed, would attempt installation (requires admin)
             $chocoInstalled = $null -ne (Get-Command -Name 'choco' -ErrorAction SilentlyContinue)
             # Keep the verdict independent of how the real Chocolatey of this machine is set up
-            Mock Test-ElevatedProcess { $false } -ModuleName Prerequisites
+            Mock Test-ElevatedProcess { $false } -ModuleName ChocolateyTrust
             if ($chocoInstalled) {
                 $result = Install-Chocolatey
                 $result | Should -BeTrue
@@ -298,6 +303,7 @@ Describe 'Prerequisites Module' {
             Mock Write-Status { } -ModuleName Prerequisites
             Mock Get-LocalizedString { return $Key } -ModuleName Prerequisites
             Mock Test-CommandAvailable { return $false } -ModuleName Prerequisites
+            Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
             Mock Get-ShellFolder { return $tempRoot } -ModuleName Prerequisites -ParameterFilter { $FolderType -eq 'Temp' }
             Mock Get-DownloadSources {
                 return [pscustomobject]@{
@@ -352,6 +358,11 @@ Describe 'Prerequisites Module' {
 }
 
 Describe 'Prerequisites Integration Tests' {
+    BeforeAll {
+        # The Chocolatey of the machine must not decide what these tests see
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
+    }
+
     Context 'Detection Consistency' {
         It 'Test-Prerequisites should be deterministic' {
             $first = Test-Prerequisites
@@ -395,5 +406,37 @@ Describe 'Prerequisites Integration Tests' {
             $result.PowerShell7.Version | Should -Not -BeNullOrEmpty
             $result.PowerShell7.Version | Should -Match '\d+\.\d+'
         }
+    }
+}
+
+Describe 'A choco that only the command gate finds' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName Prerequisites
+        Mock Invoke-EnvironmentRefresh { } -ModuleName Prerequisites
+        Mock Test-CommandAvailable { $Name -eq 'choco' } -ModuleName Prerequisites
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
+    }
+
+    It 'is installed by Install-Chocolatey, as when absent' {
+        # The first step of the installation, so that nothing is downloaded
+        Mock Set-ExecutionPolicy { throw 'installation reached' } -ModuleName Prerequisites
+        Mock Invoke-WebRequest { throw 'nothing may be downloaded' } -ModuleName Prerequisites
+
+        { Install-Chocolatey } | Should -Throw '*installation reached*'
+
+        Should -Invoke Get-RunnableChocolatey -ModuleName Prerequisites -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName Prerequisites -Times 0 -Exactly
+    }
+
+    It 'is not installed for Test-Prerequisites' {
+        $result = Test-Prerequisites
+
+        $result.Chocolatey.Installed | Should -BeFalse
+        $result.Chocolatey.Refused | Should -BeFalse
+        $result.Chocolatey.Version | Should -Be 'Not installed'
     }
 }

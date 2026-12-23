@@ -954,3 +954,29 @@ Describe 'ApplicationDatabase - stale hash in both fields' {
         }
     }
 }
+
+Describe 'Test-ApplicationSources with a refused choco' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDatabase.psm1') -Force
+    }
+
+    It 'leaves the package unchecked, says why, and asks once' {
+        Mock Get-ApplicationDatabase {
+            [pscustomobject]@{ Applications = [pscustomobject]@{
+                    First  = [pscustomobject]@{ Name = 'First'; Sources = [pscustomobject]@{ Winget = $null; Chocolatey = 'first'; DirectUrl = $null } }
+                    Second = [pscustomobject]@{ Name = 'Second'; Sources = [pscustomobject]@{ Winget = $null; Chocolatey = 'second'; DirectUrl = $null } }
+                } }
+        } -ModuleName ApplicationDatabase
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName ApplicationDatabase
+        Mock Invoke-NativeCommandUtf8 { throw 'nothing may run' } -ModuleName ApplicationDatabase
+
+        $results = @(Test-ApplicationSources)
+
+        $results.Count | Should -Be 2
+        foreach ($result in $results) {
+            $result.ChocoValid | Should -BeNullOrEmpty
+            $result.Errors | Should -Be @('refused: fixture')
+        }
+        Should -Invoke Get-RunnableChocolatey -ModuleName ApplicationDatabase -Times 1 -Exactly
+    }
+}

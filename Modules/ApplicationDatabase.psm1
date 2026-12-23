@@ -65,6 +65,9 @@ if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)
     }
 }
 
+# Only a judged choco is run
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+
 # Use $script:ModuleRoot for consistent path resolution
 $Script:DatabasePath = Join-Path $script:RepositoryRoot 'Apps\Database\applications.json'
 $Script:DatabaseCache = $null
@@ -555,6 +558,8 @@ function Test-ApplicationSources {
     $results = @()
     $totalApps = ($database.Applications.PSObject.Properties | Measure-Object).Count
     $current = 0
+    # Asked once for the whole run
+    $choco = Get-RunnableChocolatey
 
     foreach ($prop in $database.Applications.PSObject.Properties) {
         $current++
@@ -594,9 +599,15 @@ function Test-ApplicationSources {
         }
 
         # Test Chocolatey
-        if ($app.Sources.Chocolatey) {
+        if ($app.Sources.Chocolatey -and $choco.Refusal) {
+            # Not checked: the package is neither found nor missing
+            $result.ChocoValid = $null
+            $result.Errors += $choco.Refusal
+        }
+        elseif ($app.Sources.Chocolatey) {
             try {
-                $chocoResult = Invoke-NativeCommandUtf8 -FilePath 'choco' -ArgumentList @('search', $app.Sources.Chocolatey, '--exact', '--limit-output')
+                if (-not $choco.Program) { throw (Get-LogString 'install.method.choco_unavailable') }
+                $chocoResult = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @('search', $app.Sources.Chocolatey, '--exact', '--limit-output')
                 $chocoTest = $chocoResult.Output
                 $result.ChocoValid = ($chocoResult.ExitCode -eq 0 -and $chocoTest)
                 if (-not $result.ChocoValid) {

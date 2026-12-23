@@ -74,6 +74,10 @@ $modules = @{
         Description = 'REST API endpoint handlers for WinForge deployment server'
         Tags = @('WinForge', 'API', 'REST', 'Endpoints')
     }
+    'Core\ChocolateyTrust' = @{
+        Description = 'Trust decision on the Chocolatey program an elevated process runs'
+        Tags = @('WinForge', 'Core', 'Security', 'Chocolatey')
+    }
     'Core\DirectoryConstants' = @{
         Description = 'Directory path constants for WinForge framework'
         Tags = @('WinForge', 'Core', 'Constants', 'Paths')
