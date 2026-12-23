@@ -22,6 +22,7 @@ using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Tests;
 
+[Collection("WpfApplication")]
 public class MainWindowUndoFailureTests
 {
     [Fact]

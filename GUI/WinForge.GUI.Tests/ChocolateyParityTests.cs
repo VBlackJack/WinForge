@@ -300,6 +300,16 @@ public sealed class ChocolateyParityTests : IDisposable
         Program(".tools", "choco.exe");
         Program("my.tools v1.2", "choco.exe");
 
+        // The program above is planted open: only a shim folder has it judged.
+        string[] shimNames = ["bin", "redirects", "tools-folder"];
+        foreach (string name in shimNames)
+        {
+            string above = $"above-{name}";
+            Program(above, "choco.exe");
+            Program(Path.Join(above, name), "choco.exe");
+            ChocolateyTestFiles.Restrict(At(above, "choco.exe"), ChocolateyTestFiles.EveryoneSid);
+        }
+
         List<Lookup> lookups = [];
         foreach (bool elevated in new[] { false, true })
         {
@@ -334,6 +344,11 @@ public sealed class ChocolateyParityTests : IDisposable
             foreach ((string name, string entry) in ambiguous)
             {
                 Add(name, entry, At("trusted"));
+            }
+
+            foreach (string name in shimNames)
+            {
+                Add($"program above {name}", At($"above-{name}", name));
             }
 
             Add("leading dot", At(".tools"));

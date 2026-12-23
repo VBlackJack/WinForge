@@ -472,3 +472,22 @@ process.stdout.write(JSON.stringify({ profile, load: loadAlerts.join(' '), downl
         $result.download | Should -Not -Match '-ApplySystemConfig'
     }
 }
+
+Describe 'Deployment summary counters' {
+    BeforeAll {
+        $function = $script:Ast.Find({ param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-CounterLevel' }, $true)
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
+
+    It 'Uses the level of a counter only above zero' {
+        Get-CounterLevel -Count 0 -Level 'Error' | Should -Be 'Info'
+        Get-CounterLevel -Count 2 -Level 'Error' | Should -Be 'Error'
+        Get-CounterLevel -Count 0 -Level 'Success' | Should -Be 'Info'
+    }
+
+    It 'Writes the success and failure counters through it' {
+        $script:Source | Should -Match "-Level \(Get-CounterLevel -Count \`$script:DeploymentStats\.Failed -Level 'Error'\)"
+        $script:Source | Should -Match "-Level \(Get-CounterLevel -Count \`$script:DeploymentStats\.InstalledSuccessfully -Level 'Success'\)"
+    }
+}

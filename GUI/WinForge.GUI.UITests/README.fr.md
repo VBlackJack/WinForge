@@ -16,6 +16,16 @@ dotnet test GUI\WinForge.GUI.UITests\WinForge.GUI.UITests.csproj --configuration
 
 Les captures sont enregistrées dans `WINFORGE_UIA_ARTIFACTS`, ou à défaut dans un dossier horodaté sous `%TEMP%\WinForge\UIA`.
 
+## Mode paquet
+
+Placez dans `WINFORGE_UIA_PACKAGE_EXE` le chemin du fichier `GUI\WinForge.GUI.exe` d'un paquet de version extrait : les tests démarrent cet exécutable au lieu de la sortie de compilation. Il exige les droits d'administrateur, les tests se lancent donc depuis une console élevée.
+
+Le mode paquet **écrase les paramètres et les profils de l'utilisateur courant**. Il n'écrit que sur un agent hébergé par GitHub, ou quand `WINFORGE_UIA_DISPOSABLE_COMPUTER` contient le nom de la machine. Utilisez une machine jetable.
+
+Il ajoute les captures de chaque page en anglais et en français à deux largeurs, et la mise à niveau depuis les données de la version 2026090801. Le test des raccourcis clavier s'exécute dans les deux modes ; hors mode paquet, il exige que la boîte de bienvenue ait été fermée une fois.
+
+Le workflow `release-acceptance.yml` exécute ce mode sur le paquet d'une exécution de CI choisie.
+
 ## Contrôle WinSight
 
 WinSight fournit un parcours exploratoire facultatif. Son dépôt est distinct et n’est pas requis par la CI habituelle.

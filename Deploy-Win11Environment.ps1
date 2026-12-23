@@ -189,6 +189,25 @@ function Write-Log {
     }
 }
 
+function Get-CounterLevel {
+    <#
+    .SYNOPSIS
+        Gives a counter of the summary its level only when it counts something.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [int]$Count,
+
+        [Parameter(Mandatory)]
+        [string]$Level
+    )
+
+    if ($Count -gt 0) { return $Level }
+    return 'Info'
+}
+
 function Stop-Deployment {
     param(
         [Parameter(Mandatory)]
@@ -1026,9 +1045,9 @@ Write-Host ""
 
 if (-not $TestMode) {
     Write-Log -Message (Get-LocalizedString -Key 'parallel.summary.apps_processed' -Parameters @{ Count = $script:DeploymentStats.TotalApplications }) -Level 'Info'
-    Write-Log -Message "  $(Get-LocalizedString -Key 'common.success'): $($script:DeploymentStats.InstalledSuccessfully)" -Level 'Success'
+    Write-Log -Message "  $(Get-LocalizedString -Key 'common.success'): $($script:DeploymentStats.InstalledSuccessfully)" -Level (Get-CounterLevel -Count $script:DeploymentStats.InstalledSuccessfully -Level 'Success')
     Write-Log -Message "  $(Get-LocalizedString -Key 'common.skipped'): $($script:DeploymentStats.AlreadyInstalled + $script:DeploymentStats.Skipped)" -Level 'Info'
-    Write-Log -Message "  $(Get-LocalizedString -Key 'common.failed'): $($script:DeploymentStats.Failed)" -Level 'Error'
+    Write-Log -Message "  $(Get-LocalizedString -Key 'common.failed'): $($script:DeploymentStats.Failed)" -Level (Get-CounterLevel -Count $script:DeploymentStats.Failed -Level 'Error')
     if ($script:DeploymentStats.UpdateUnavailable -gt 0) {
         Write-Log -Message (Get-LogString -Key 'deploy.update_unavailable_count' -Parameters @{ Count = $script:DeploymentStats.UpdateUnavailable } -DefaultValue 'Installed, but cannot be updated: {Count}') -Level 'Warning'
     }

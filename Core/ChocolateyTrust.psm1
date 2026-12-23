@@ -28,10 +28,18 @@ Set-StrictMode -Version Latest
 # === MODULE INITIALIZATION ===
 $script:RepositoryRoot = Split-Path (Split-Path -Parent $PSCommandPath) -Parent
 
-# Unconditional and without -Force: a command seen from elsewhere may disappear later
+# Only what is missing: a copy nested here would leave the session with the module that removes us
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
-Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Localization.psm1')
-Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Core.psm1')
+function Import-ChocolateyLocalization {
+    <# .SYNOPSIS Imports the texts when they are not there: another module may have removed them. #>
+    if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
+        Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Localization.psm1')
+    }
+}
+Import-ChocolateyLocalization
+if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
+    Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Core.psm1')
+}
 
 # === CONSTANTS ===
 # Only these may own, or change, the folder whose content runs as administrator:
@@ -47,6 +55,9 @@ $script:ReplaceChildMask = 0x120D0040
 $script:DeleteRight = 0x00010000
 
 $script:ChocolateyProgramFile = 'choco.exe'
+# Chocolatey puts in these the shims that start the program one level up
+$script:ChocolateyShimFolders = @('bin', 'redirects')
+$script:ChocolateyLibraryFolder = 'lib'
 # PATH entries that are followed: a share is found, then refused when judged
 $script:FullPathPattern = '^([A-Za-z]:[\\/]|[\\/]{2})'
 # After the drive: Windows drops the space or dots ending "X " when nothing follows, so the folder
@@ -61,6 +72,10 @@ $script:DriveRootLength = 3
 
 # Refusals already warned about in this session
 $script:ReportedRefusals = [System.Collections.Generic.HashSet[string]]::new()
+
+# Last lookup of the library, and the PATH it came from. It says where to read, never what to run
+$script:LookupPath = $null
+$script:LookupProgram = $null
 
 # === FUNCTIONS ===
 
@@ -128,9 +143,9 @@ function Assert-ChocolateyItemTrusted {
 
     $parameters.Accounts = @($violations | ForEach-Object { Get-AccountDisplayName -Sid $_ }) -join ', '
     $msg = if ($Run -and $Above) {
-        Get-LogString -Key 'prerequisites.chocolatey.run_untrusted_parent' -DefaultValue '{Path}, above {Folder}, can be changed by {Accounts}, who could replace this folder. An administrator must remove these rights, or take {Folder} out of PATH.' -Parameters $parameters
+        Get-LogString -Key 'prerequisites.chocolatey.run_untrusted_parent' -DefaultValue '{Path}, above {Folder}, can be changed by {Accounts}, who could replace this folder. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {Folder} out of PATH.' -Parameters $parameters
     } elseif ($Run) {
-        Get-LogString -Key 'prerequisites.chocolatey.run_untrusted' -DefaultValue '{Path} can be changed by {Accounts}, who could replace the program. An administrator must remove these rights, or take {Folder} out of PATH.' -Parameters $parameters
+        Get-LogString -Key 'prerequisites.chocolatey.run_untrusted' -DefaultValue '{Path} can be changed by {Accounts}, who could replace the program. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {Folder} out of PATH.' -Parameters $parameters
     } elseif ($Above) {
         Get-LogString -Key 'prerequisites.chocolatey.untrusted_parent' -DefaultValue 'Chocolatey is not installed into {Folder}: {Path}, above it, can be changed by {Accounts}, who could replace the folder. Do not delete or move {Path}. An administrator must remove these rights on it, or choose another folder with the machine variable ChocolateyInstall.' -Parameters $parameters
     } else {
@@ -214,6 +229,53 @@ function Get-ChocolateyMachineInstall {
     return [Environment]::GetEnvironmentVariable($script:ChocolateyInstallVariable, 'Machine')
 }
 
+function Find-ChocolateyLibrary {
+    <# .SYNOPSIS Returns the library folder of an install folder, or nothing. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()][AllowEmptyString()][string]$Root)
+
+    if (-not $Root) { return }
+    try {
+        $library = [System.IO.Path]::Combine($Root, $script:ChocolateyLibraryFolder)
+        if ([System.IO.Directory]::Exists($library)) { return $library }
+    } catch [System.ArgumentException] {
+        # Windows PowerShell throws on invalid characters
+        Write-Verbose $_.Exception.Message
+    }
+}
+
+function Get-ChocolateyLibraryPath {
+    <#
+    .SYNOPSIS
+        Returns the folder where Chocolatey keeps its packages, or nothing.
+    .DESCRIPTION
+        The library of the first of these folders that has one: ChocolateyInstall of the
+        process, of the machine, then the folder of the choco.exe found through PATH, or its
+        parent for a shim folder. Nothing is run, judged or written to the environment.
+        The application follows the same rule.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $library = Find-ChocolateyLibrary -Root ([Environment]::GetEnvironmentVariable($script:ChocolateyInstallVariable, 'Process'))
+    if (-not $library) { $library = Find-ChocolateyLibrary -Root (Get-ChocolateyMachineInstall) }
+    if ($library) { return $library }
+
+    $path = [string]$env:PATH
+    if ($script:LookupPath -cne $path) {
+        $script:LookupProgram = Get-ChocolateyCommandPath
+        $script:LookupPath = $path
+    }
+    if (-not $script:LookupProgram) { return }
+    $folder = [System.IO.Path]::GetDirectoryName($script:LookupProgram)
+    if ($script:ChocolateyShimFolders -contains [System.IO.Path]::GetFileName($folder)) {
+        $folder = [System.IO.Path]::GetDirectoryName($folder)
+    }
+    return Find-ChocolateyLibrary -Root $folder
+}
+
 function Set-ChocolateyProcessInstall {
     <# .SYNOPSIS Gives ChocolateyInstall of this process the given value, or removes it. #>
     [CmdletBinding()]
@@ -257,7 +319,7 @@ function Assert-ChocolateyProgramTrusted {
     $items = @($Program)
     # bin\choco.exe is a shim that starts ..\choco.exe: that folder and that program run too
     $parent = Split-Path $folder -Parent
-    if ($parent) {
+    if ($parent -and $script:ChocolateyShimFolders -contains [System.IO.Path]::GetFileName($folder)) {
         $target = Join-Path $parent $script:ChocolateyProgramFile
         if (Test-Path -LiteralPath $target -PathType Leaf) { $items += $parent, $target }
     }
@@ -283,6 +345,7 @@ function Get-RunnableChocolatey {
     [OutputType([pscustomobject])]
     param()
 
+    try { Import-ChocolateyLocalization } catch { Write-Verbose $_.Exception.Message }
     $result = [pscustomobject]@{ Program = $null; Refusal = $null }
     # A function or an alias of that name is not a program: never run
     $program = Get-ChocolateyCommandPath
@@ -293,10 +356,26 @@ function Get-RunnableChocolatey {
             Set-ChocolateyProcessInstall -Value (Get-ChocolateyMachineInstall)
             Assert-ChocolateyProgramTrusted -Program $program
         } catch {
-            $result.Refusal = Get-LogString -Key 'prerequisites.chocolatey.refused' -DefaultValue 'Chocolatey was found but is not run: {Error}' -Parameters @{ Error = $_.Exception.Message }
+            $reason = $_.Exception.Message
+            # Set first: nothing that fails from here on may lose the refusal
+            $result.Refusal = "Chocolatey was found but is not run: $reason"
+            try {
+                $result.Refusal = Get-LogString -Key 'prerequisites.chocolatey.refused' -DefaultValue 'Chocolatey was found but is not run: {Error}' -Parameters @{ Error = $reason }
+            } catch {
+                Write-Verbose $_.Exception.Message
+            }
             # Many callers ask: warn once for each reason
-            $level = if ($script:ReportedRefusals.Add($result.Refusal)) { 'Warning' } else { 'Verbose' }
-            Write-Status -Message $result.Refusal -Level $level
+            $level = if ($script:ReportedRefusals.Contains($result.Refusal)) { 'Verbose' } else { 'Warning' }
+            try {
+                Write-Status -Message $result.Refusal -Level $level
+            } catch {
+                if ($level -eq 'Warning') {
+                    Write-Warning -Message $result.Refusal -WarningAction Continue
+                } else {
+                    Write-Verbose $result.Refusal
+                }
+            }
+            $null = $script:ReportedRefusals.Add($result.Refusal)
             return $result
         }
     }
@@ -397,6 +476,7 @@ function Assert-ChocolateyDirectoryTrusted {
 
 Export-ModuleMember -Function @(
     'Get-RunnableChocolatey',
+    'Get-ChocolateyLibraryPath',
     'Resolve-DetectionProgram',
     'Assert-ChocolateyDirectoryTrusted',
     'Assert-ChocolateyItemTrusted',

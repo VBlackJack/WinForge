@@ -455,16 +455,46 @@
                 Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
                 Padding="16">
             <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
+                <!-- Verify result: a row of its own, so that a long reason wraps -->
+                <Grid Grid.Row="0" Grid.ColumnSpan="4"
+                      Margin="0,0,0,12"
+                      Visibility="{Binding VerificationResult, Converter={StaticResource NullableToVisibilityConverter}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <ui:SymbolIcon Symbol="CheckmarkCircle24"
+                                   Width="20" Height="20"
+                                   Foreground="{DynamicResource StatusInstalledBrush}"
+                                   VerticalAlignment="Top"
+                                   Margin="0,0,8,0"
+                                   Visibility="{Binding VerificationSuccess, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <ScrollViewer Grid.Column="1"
+                                  MaxHeight="96"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="True"
+                                  FocusVisualStyle="{StaticResource HighVisibilityFocusVisual}"
+                                  AutomationProperties.Name="{Binding VerificationResult}">
+                        <TextBlock Text="{Binding VerificationResult}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                    </ScrollViewer>
+                </Grid>
+
                 <!-- Verify button -->
-                <ui:Button Grid.Column="0"
+                <ui:Button Grid.Row="1" Grid.Column="0"
                            x:Name="VerifyButton"
                            Content="{loc:Loc AppCatalog_Verify}"
                            Style="{StaticResource PrimaryButton}"
@@ -473,28 +503,16 @@
                            Margin="0,0,12,0"
                            AutomationProperties.Name="{loc:Loc AppCatalog_VerifySources}"/>
 
-                <!-- Verify result -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:SymbolIcon Symbol="CheckmarkCircle24"
-                                   Width="20" Height="20"
-                                   Foreground="{DynamicResource StatusInstalledBrush}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,0"
-                                   Visibility="{Binding VerificationSuccess, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                    <TextBlock Text="{Binding VerificationResult}"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                </StackPanel>
-
                 <!-- Dirty indicator -->
-                <TextBlock Grid.Column="2"
+                <TextBlock Grid.Row="1" Grid.Column="1"
                            Text="{loc:Loc AppEditor_UnsavedChanges}"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource SecondaryHueMidBrush}"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"
                            Visibility="{Binding IsDirty, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
-                <ui:Button Grid.Column="3"
+                <ui:Button Grid.Row="1" Grid.Column="2"
                            Content="{loc:Loc AppEditor_Cancel}"
                            Style="{StaticResource SecondaryButton}"
                            Command="{Binding CancelCommand}"
@@ -503,7 +521,7 @@
                            Margin="0,0,12,0"
                            AutomationProperties.Name="{loc:Loc AppEditor_Cancel}"/>
 
-                <ui:Button Grid.Column="4"
+                <ui:Button Grid.Row="1" Grid.Column="3"
                            Style="{StaticResource PrimaryButton}"
                            Command="{Binding SaveCommand}"
                            IsDefault="True"

@@ -759,6 +759,7 @@ public class Resources
     public static string AppCatalog_ImportReasonsTruncated => ResourceManager.GetString("AppCatalog_ImportReasonsTruncated", resourceCulture);
     public static string AppCatalog_ExportSuccess => ResourceManager.GetString("AppCatalog_ExportSuccess", resourceCulture);
     public static string AppCatalog_ExportError => ResourceManager.GetString("AppCatalog_ExportError", resourceCulture);
+    public static string AppCatalog_ExportNoReason => ResourceManager.GetString("AppCatalog_ExportNoReason", resourceCulture);
     public static string AppCatalog_Import => ResourceManager.GetString("AppCatalog_Import", resourceCulture);
     public static string AppCatalog_Export => ResourceManager.GetString("AppCatalog_Export", resourceCulture);
     public static string AppCatalog_ExportSelected => ResourceManager.GetString("AppCatalog_ExportSelected", resourceCulture);
@@ -845,6 +846,11 @@ public class Resources
     public static string Verify_AllSourcesValid => ResourceManager.GetString("Verify_AllSourcesValid", resourceCulture);
     public static string Verify_SomeSourcesInvalid => ResourceManager.GetString("Verify_SomeSourcesInvalid", resourceCulture);
     public static string Verify_NoValidSources => ResourceManager.GetString("Verify_NoValidSources", resourceCulture);
+    public static string Verify_NotChecked => ResourceManager.GetString("Verify_NotChecked", resourceCulture);
+    public static string Verify_NotCheckedSummary => ResourceManager.GetString("Verify_NotCheckedSummary", resourceCulture);
+    public static string Verify_NotCheckedSource => ResourceManager.GetString("Verify_NotCheckedSource", resourceCulture);
+    public static string Verify_SourceFailed => ResourceManager.GetString("Verify_SourceFailed", resourceCulture);
+    public static string Verify_ExitCode => ResourceManager.GetString("Verify_ExitCode", resourceCulture);
     public static string Verify_Verifying => ResourceManager.GetString("Verify_Verifying", resourceCulture);
 
     public static string Detection_Method_Registry => ResourceManager.GetString("Detection_Method_Registry", resourceCulture);
@@ -1121,4 +1127,9 @@ public class Resources
     public static string Settings_Reloaded => ResourceManager.GetString("Settings_Reloaded", resourceCulture);
     public static string Settings_RestartFailed => ResourceManager.GetString("Settings_RestartFailed", resourceCulture);
     public static string Settings_RestartSaveFailed => ResourceManager.GetString("Settings_RestartSaveFailed", resourceCulture);
+    public static string Preflight_NoHistory => ResourceManager.GetString("Preflight_NoHistory", resourceCulture);
+    public static string Preflight_Running => ResourceManager.GetString("Preflight_Running", resourceCulture);
+    public static string ScheduledDeployment_OneTime => ResourceManager.GetString("ScheduledDeployment_OneTime", resourceCulture);
+    public static string ScheduledDeployment_Type_Daily => ResourceManager.GetString("ScheduledDeployment_Type_Daily", resourceCulture);
+    public static string ScheduledDeployment_Type_Weekly => ResourceManager.GetString("ScheduledDeployment_Type_Weekly", resourceCulture);
 }

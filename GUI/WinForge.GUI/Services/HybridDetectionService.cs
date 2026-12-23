@@ -308,7 +308,7 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
         }
 
         // Chocolatey ids, read from its library folder.
-        foreach (string id in GetChocolateyPackageIds())
+        foreach (string id in await Task.Run(GetChocolateyPackageIds))
         {
             allPackages[$@"chocolatey\{id}"] = new InstalledPackageInfo
             {

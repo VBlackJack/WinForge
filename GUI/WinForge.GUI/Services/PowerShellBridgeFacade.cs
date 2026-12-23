@@ -178,7 +178,9 @@ public class PowerShellBridgeFacade : IPowerShellBridge, IDisposable
 
         string repoRoot = _pathService.GetSafeRepositoryRoot();
 
+        // The output is read as UTF-8, while the console would write its own code page.
         string script = PowerShellExecutionPolicy.ReportIfBlocked($@"
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Set-Location '{PowerShellValidation.EscapeSingleQuoted(repoRoot.Replace("\\", "/"))}'
 {command}
 ");

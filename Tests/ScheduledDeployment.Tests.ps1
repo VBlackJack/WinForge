@@ -823,3 +823,44 @@ Describe 'ScheduledDeployment folder trust' {
         }
     }
 }
+
+Describe 'ScheduledDeployment listing' {
+    BeforeAll {
+        Import-Module $script:ScheduledDeploymentPath -Force
+    }
+
+    BeforeEach {
+        Mock Test-ScheduledTasksAvailable { $true } -ModuleName ScheduledDeployment
+        Mock Get-ScheduledTaskInfo {} -ModuleName ScheduledDeployment
+        Mock Get-SavedDeploymentInfo {} -ModuleName ScheduledDeployment
+    }
+
+    It 'keeps a task whose trigger was deleted' {
+        Mock Get-ScheduledTask {
+            if ($TaskPath -ne '\WinForge\') { return }
+            [pscustomobject]@{ TaskName = 'WinForge_Deployment_abcd1234'; State = 'Ready'; Description = ''; Triggers = $null; Actions = @() }
+        } -ModuleName ScheduledDeployment
+
+        $listed = @(Get-ScheduledDeployment -ErrorVariable listErrors 2>$null)
+
+        $listed.Id | Should -Be 'abcd1234'
+        $listed.Status | Should -Be 'Unknown'
+        @($listErrors).Count | Should -Be 0
+    }
+
+    It 'throws when the Task Scheduler cannot be asked, <Case>' -ForEach @(
+        @{ Case = 'by an exception'; Query = { throw 'service stopped' } }
+        @{ Case = 'by an error record'; Query = { Write-Error -Message 'service stopped' -Category ResourceUnavailable -ErrorAction SilentlyContinue } }
+    ) {
+        Mock Get-ScheduledTask $Query -ModuleName ScheduledDeployment
+
+        { Get-ScheduledDeployment } | Should -Throw '*service stopped*'
+        { Get-ScheduledDeploymentSummary } | Should -Throw '*service stopped*'
+    }
+
+    It 'reads a task folder that was never created as no schedule' {
+        Mock Get-ScheduledTask { Write-Error -Message 'no such folder' -Category ObjectNotFound -ErrorAction SilentlyContinue } -ModuleName ScheduledDeployment
+
+        @(Get-ScheduledDeployment).Count | Should -Be 0
+    }
+}

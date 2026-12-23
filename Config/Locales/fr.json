@@ -155,6 +155,7 @@
       "custom_installed": "Installé via {Method}",
       "custom_failed": "Échec de l'installation via {Method}",
       "custom_unknown": "Méthode d'installation inconnue : {Method}",
+      "custom_missing_rule": "L'entrée {Method} n'a pas de Detection.{Property} : rien ne peut être installé",
       "process": {
         "graceful_terminated": "Processus terminé proprement via CloseMainWindow",
         "force_kill": "Arrêt propre échoué - arrêt forcé du processus",
@@ -310,8 +311,8 @@
       "extracting": "Extraction du paquet Chocolatey...",
       "setup_dirs": "Configuration des répertoires Chocolatey...",
       "running_setup": "Exécution de l'installation Chocolatey...",
-      "run_untrusted": "{Path} peut être modifié par {Accounts}, qui pourrait remplacer le programme. Un administrateur doit retirer ces droits, ou enlever {Folder} du PATH.",
-      "run_untrusted_parent": "{Path}, au-dessus de {Folder}, peut être modifié par {Accounts}, qui pourrait remplacer ce dossier. Un administrateur doit retirer ces droits, ou enlever {Folder} du PATH.",
+      "run_untrusted": "{Path} peut être modifié par {Accounts}, qui pourrait remplacer le programme. Un administrateur doit retirer ces droits et, si un de ces comptes est propriétaire, donner la propriété au groupe Administrateurs, ou enlever {Folder} du PATH.",
+      "run_untrusted_parent": "{Path}, au-dessus de {Folder}, peut être modifié par {Accounts}, qui pourrait remplacer ce dossier. Un administrateur doit retirer ces droits et, si un de ces comptes est propriétaire, donner la propriété au groupe Administrateurs, ou enlever {Folder} du PATH.",
       "run_link": "{Path} est un lien ou une jonction : ce vers quoi il mène peut changer. Un administrateur doit le supprimer, ou enlever {Folder} du PATH.",
       "run_not_local": "{Path} n'est pas un programme situé sur un disque fixe de ce PC. Un administrateur doit enlever son dossier du PATH.",
       "signature_failed": "Échec de la validation de signature du bootstrap Chocolatey pour {Path}. Éditeur attendu : {ExpectedPublisher}",
@@ -332,7 +333,8 @@
       "version_recommended": "Recommandé : PowerShell 7+",
       "installing": "Installation de PowerShell 7...",
       "completed": "Installation de PowerShell 7 terminée avec succès",
-      "restart_required": "IMPORTANT : Veuillez relancer ce script dans PowerShell 7 pour une fonctionnalité complète",
+      "restart_required": "Cette session reste dans Windows PowerShell. Un déploiement redémarre de lui-même dans PowerShell 7 ; sinon, lancez pwsh.",
+      "host_is_older": "(cette session utilise Windows PowerShell {Version})",
       "direct_download": "Tentative de téléchargement direct...",
       "install_failed": "Échec de l'installation de PowerShell 7 : {Error}",
       "install_failed_unknown": "Échec de l'installation de PowerShell 7 : Erreur inconnue"
@@ -2055,6 +2057,14 @@
     }
   },
   "security": {
+    "staging": {
+      "refused": "Aucun dossier protégé ne peut être préparé pour l'installateur, rien n'est donc exécuté. {Reason}",
+      "program_data_invalid": "Le dossier ProgramData de ce PC ne peut pas être lu dans le registre : {Value}",
+      "program_files_invalid": "Le dossier Program Files de ce PC ne peut pas être lu dans le registre : {Value}",
+      "link": "{Path} est un lien ou une jonction.",
+      "untrusted": "{Path} peut être modifié par {Accounts}, ou leur appartient.",
+      "exists": "{Path} existe déjà."
+    },
     "archive": {
       "path_traversal_blocked": "Sécurité : Tentative de traversée de chemin bloquée : {Path}",
       "symlink_blocked": "Sécurité : Lien symbolique bloqué dans l'archive : {Path}",
@@ -2165,6 +2175,7 @@
     "validation": {
       "priority_invalid": "La priorite doit etre un entier valide, recu : {Value} ({Type})",
       "required_invalid": "Required doit etre un booleen valide (true/false/0/1), recu : {Value} ({Type})",
+      "list_text": "{Name} ne doit contenir que des valeurs texte",
       "appid_required": "L'identifiant de l'application est requis",
       "appid_format": "L'identifiant de l'application doit commencer par une lettre ou un chiffre et ne contenir que des lettres, chiffres, points, tirets et underscores",
       "appid_exists": "L'identifiant d'application '{AppId}' existe deja",

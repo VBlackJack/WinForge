@@ -35,9 +35,17 @@ internal sealed class FakeChocolatey(string? path = null, string? refusal = null
 
     public static FakeChocolatey At(string path) => new(path);
 
+    /// <summary>Whether the last call ran on a thread of the pool.</summary>
+    public bool? FoundOnPoolThread { get; private set; }
+
+    /// <summary>What the judgement does to the process, if a test needs it.</summary>
+    public Action? OnFind { get; init; }
+
     public ChocolateyProgram Find()
     {
+        OnFind?.Invoke();
         Calls++;
+        FoundOnPoolThread = Thread.CurrentThread.IsThreadPoolThread;
         return new ChocolateyProgram(path, refusal);
     }
 }

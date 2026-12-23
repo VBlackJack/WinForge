@@ -155,6 +155,7 @@
       "custom_installed": "Installed via {Method}",
       "custom_failed": "Failed to install via {Method}",
       "custom_unknown": "Unknown install method: {Method}",
+      "custom_missing_rule": "The {Method} entry has no Detection.{Property}, so nothing can be installed",
       "process": {
         "graceful_terminated": "Process terminated gracefully via CloseMainWindow",
         "force_kill": "Graceful termination failed - forcing process kill",
@@ -310,8 +311,8 @@
       "extracting": "Extracting Chocolatey package...",
       "setup_dirs": "Setting up Chocolatey directories...",
       "running_setup": "Running Chocolatey setup...",
-      "run_untrusted": "{Path} can be changed by {Accounts}, who could replace the program. An administrator must remove these rights, or take {Folder} out of PATH.",
-      "run_untrusted_parent": "{Path}, above {Folder}, can be changed by {Accounts}, who could replace this folder. An administrator must remove these rights, or take {Folder} out of PATH.",
+      "run_untrusted": "{Path} can be changed by {Accounts}, who could replace the program. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {Folder} out of PATH.",
+      "run_untrusted_parent": "{Path}, above {Folder}, can be changed by {Accounts}, who could replace this folder. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {Folder} out of PATH.",
       "run_link": "{Path} is a link or junction, so what it leads to can change. An administrator must remove it, or take {Folder} out of PATH.",
       "run_not_local": "{Path} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.",
       "signature_failed": "Chocolatey bootstrap signature validation failed for {Path}. Expected publisher: {ExpectedPublisher}",
@@ -332,7 +333,8 @@
       "version_recommended": "Recommended: PowerShell 7+",
       "installing": "Installing PowerShell 7...",
       "completed": "PowerShell 7 installation completed successfully",
-      "restart_required": "IMPORTANT: Please restart this script in PowerShell 7 for full functionality",
+      "restart_required": "This session stays in Windows PowerShell. A deployment restarts in PowerShell 7 on its own; otherwise start pwsh.",
+      "host_is_older": "(this session runs Windows PowerShell {Version})",
       "direct_download": "Attempting direct download...",
       "install_failed": "Failed to install PowerShell 7: {Error}",
       "install_failed_unknown": "PowerShell 7 installation failed: Unknown error"
@@ -2055,6 +2057,14 @@
     }
   },
   "security": {
+    "staging": {
+      "refused": "No protected folder can be prepared for the installer, so nothing is run. {Reason}",
+      "program_data_invalid": "The ProgramData folder of this PC cannot be read from the registry: {Value}",
+      "program_files_invalid": "The Program Files folder of this PC cannot be read from the registry: {Value}",
+      "link": "{Path} is a link or junction.",
+      "untrusted": "{Path} can be changed by, or belongs to, {Accounts}.",
+      "exists": "{Path} exists already."
+    },
     "archive": {
       "path_traversal_blocked": "Security: Blocked path traversal attempt: {Path}",
       "symlink_blocked": "Security: Blocked symbolic link in archive: {Path}",
@@ -2165,6 +2175,7 @@
     "validation": {
       "priority_invalid": "Priority must be a valid integer, got: {Value} ({Type})",
       "required_invalid": "Required must be a valid boolean (true/false/0/1), got: {Value} ({Type})",
+      "list_text": "{Name} must contain text values only",
       "appid_required": "Application ID is required",
       "appid_format": "Application ID must start with a letter or a number and contain only letters, numbers, dots, dashes, and underscores",
       "appid_exists": "Application ID '{AppId}' already exists",

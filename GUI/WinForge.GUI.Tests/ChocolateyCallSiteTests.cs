@@ -172,16 +172,123 @@ public sealed class ChocolateyCallSiteTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(1)]
-    public async Task Uninstall_FailsWithTheRefusal(int? winget)
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData(1, true)]
+    public async Task Uninstall_FailsWithTheRefusal(int? winget, bool held)
     {
         Service service = Management(preferred: null, winget);
+        service.Held = held;
 
         InstallResult result = await service.UninstallApplicationAsync(App());
 
         Assert.False(result.Success);
         Assert.Equal(FakeChocolatey.Reason, result.Message);
+    }
+
+    [Fact]
+    public async Task Uninstall_KeepsAWingetFailureWhenChocolateyDoesNotHoldThePackage()
+    {
+        Service service = Management(preferred: null, winget: 1);
+        service.Held = false;
+
+        InstallResult result = await service.UninstallApplicationAsync(App());
+
+        Assert.False(result.Success);
+        Assert.Equal(Loc.UninstallResult_AllMethodsFailed, result.Message);
+    }
+
+    [Fact]
+    public async Task Uninstall_GivesTheRefusalWhenWingetDidNotStart()
+    {
+        Service service = Management(preferred: null, winget: -1);
+        service.Held = false;
+        service.WingetStarts = false;
+
+        InstallResult result = await service.UninstallApplicationAsync(App());
+
+        Assert.Equal(FakeChocolatey.Reason, result.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("bin")]
+    public async Task Update_OfAPackageBesideTheProgramFound_FailsWithTheRefusal(string shimFolder)
+    {
+        Service service = Management(preferred: null, winget: null);
+        service.Held = null;
+        service.LibraryHost = LibraryHostOf(Program(Path.Join(_root, "chocolatey"), shimFolder));
+
+        InstallResult result = await service.UpdateApplicationAsync(App());
+
+        Assert.False(result.Success);
+        Assert.False(result.UpdateUnavailable);
+    }
+
+    [Fact]
+    public void Library_IsFoundFromTheProcessThenTheMachineThenTheProgram()
+    {
+        string machine = Library("machine", "of-machine");
+        string beside = Library("beside", "of-program");
+        ChocolateyHost host = LibraryHostOf(Program(beside, string.Empty)) with { ReadMachineInstallFolder = () => machine };
+        Func<string, string?> read = host.ReadVariable;
+        string process = Path.Join(_root, "chocolatey");
+
+        Assert.Equal(["acme"], ChocolateyLibrary.GetPackageIds(
+            host with { ReadVariable = name => name == RootVariable ? process : read(name) }));
+        Assert.Equal(["of-machine"], ChocolateyLibrary.GetPackageIds(host));
+        Assert.Equal(["of-program"], ChocolateyLibrary.GetPackageIds(host with { ReadMachineInstallFolder = () => null }));
+        Assert.True(ChocolateyLibrary.IsRegistered("OF-PROGRAM", host with { ReadMachineInstallFolder = () => null }));
+        Assert.Null(ChocolateyLibrary.FindRemovalBlocker("of-machine", host));
+    }
+
+    [Fact]
+    public void TheLookupForTheUi_RunsOnAPoolThread()
+    {
+        FakeChocolatey search = FakeChocolatey.Refused();
+        FakeChocolatey verification = FakeChocolatey.Refused();
+        FakeChocolatey prerequisites = FakeChocolatey.Absent();
+        FakeChocolatey editor = FakeChocolatey.Absent();
+        FakeChocolatey probe = FakeChocolatey.Absent();
+        ApplicationEditorViewModel viewModel = new(
+            new MockApplicationDatabaseService(), new MockPackageVerificationService(),
+            new PackageSearchService(chocolatey: editor))
+        {
+            ChocolateySearchQuery = "git"
+        };
+
+        FromOwnThread(() => Assert.ThrowsAsync<InvalidOperationException>(
+            () => new PackageSearchService(chocolatey: search).SearchChocolateyAsync("git")));
+        FromOwnThread(() => new PackageVerificationService(chocolatey: verification).VerifyChocolateyPackageAsync("git"));
+        FromOwnThread(() => CheckAsync(prerequisites));
+        FromOwnThread(() => viewModel.SearchChocolateyPackagesCommand.ExecuteAsync(null));
+        FromOwnThread(() => Probe(probe, new RecordingRunner()).ProbeAsync(
+            Rule("choco --version"), PathValidationPolicy.Strict));
+
+        Assert.True(search.FoundOnPoolThread);
+        Assert.True(verification.FoundOnPoolThread);
+        Assert.True(prerequisites.FoundOnPoolThread);
+        Assert.True(editor.FoundOnPoolThread);
+        Assert.True(probe.FoundOnPoolThread);
+        Assert.Equal(Loc.Verify_ChocoUnavailable, viewModel.ChocolateySearchStatus);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Verification_SaysNotCheckedForARefusedOrAbsentChocolatey(bool refused)
+    {
+        PackageVerificationService service = new(
+            chocolatey: refused ? FakeChocolatey.Refused() : FakeChocolatey.Absent());
+
+        ApplicationSourcesVerificationResult result = await service.VerifyAllSourcesAsync(
+            new ApplicationSourcesForVerification(null, "git", null, null));
+
+        Assert.True(result.ChocolateyResult!.NotChecked);
+        Assert.False(result.ChocolateyResult.Exists);
+        Assert.True(result.NoSourceChecked);
+        Assert.Equal(1, result.CheckedCount);
+        Assert.Equal(refused ? FakeChocolatey.Reason : Loc.Verify_ChocoUnavailable, result.NotCheckedReason);
     }
 
     [Fact]
@@ -196,6 +303,27 @@ public sealed class ChocolateyCallSiteTests : IDisposable
         Assert.Equal(
             string.Format(CultureInfo.CurrentCulture, Loc.UninstallResult_ChocolateyStillListed, "Acme", "acme"),
             result.Message);
+    }
+
+    [Fact]
+    public async Task Leftover_ReadsTheLibraryAsItIsAfterTheJudgement()
+    {
+        // The judgement gives ChocolateyInstall another value: only that library holds the package.
+        string before = Library("before", "other");
+        string after = Library("after", "acme");
+        File.WriteAllText(Path.Join(after, "lib", "acme", "tool.exe"), "x");
+        Environment.SetEnvironmentVariable(RootVariable, before);
+        FakeChocolatey chocolatey = new(@"C:\judged\choco.exe")
+        {
+            OnFind = () => Environment.SetEnvironmentVariable(RootVariable, after)
+        };
+        Service service = Management(preferred: null, winget: 0, chocolatey);
+        service.Held = null;
+
+        InstallResult result = await service.UninstallApplicationAsync(App());
+
+        Assert.True(result.Success);
+        Assert.Contains("more than package files: tool.exe", result.Logs, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -413,6 +541,40 @@ public sealed class ChocolateyCallSiteTests : IDisposable
         Assert.Contains(reason, xaml, StringComparison.Ordinal);
     }
 
+    private static void FromOwnThread(Func<Task> call)
+    {
+        // LongRunning gives a thread outside the pool, so a lookup made on the caller's thread is seen.
+        Task.Factory.StartNew(
+            () =>
+            {
+                Assert.False(Thread.CurrentThread.IsThreadPoolThread);
+                call().GetAwaiter().GetResult();
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).GetAwaiter().GetResult();
+    }
+
+    // No variable in the process nor on the machine: only PATH says where Chocolatey is.
+    private static ChocolateyHost LibraryHostOf(string program) => new()
+    {
+        ReadVariable = name => name == "PATH" ? Path.GetDirectoryName(program) : null,
+        ReadMachineInstallFolder = () => null
+    };
+
+    private static string Program(string root, string shimFolder)
+        => ChocolateyTestFiles.WriteProgram(Path.Join(root, shimFolder), "x", "choco.exe");
+
+    private string Library(string name, string package)
+    {
+        string root = Path.Join(_root, name);
+        string folder = Path.Join(root, "lib", package);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Join(folder, package + ".nupkg"), string.Empty);
+        File.WriteAllText(Path.Join(folder, package + ".nuspec"), "<package />");
+        return root;
+    }
+
     private string Program(string output)
         => ChocolateyTestFiles.WriteProgram(Path.Join(_root, "program", Guid.NewGuid().ToString("N")), output);
 
@@ -435,7 +597,7 @@ public sealed class ChocolateyCallSiteTests : IDisposable
 
     private static ApplicationModel App() => new() { AppId = "Acme", Name = "Acme" };
 
-    private static Service Management(string? preferred, int? winget)
+    private static Service Management(string? preferred, int? winget, FakeChocolatey? chocolatey = null)
     {
         string sources = winget is null ? """{ "Chocolatey": "acme" }""" : """{ "Winget": "Vendor.Acme", "Chocolatey": "acme" }""";
         string source = preferred is null ? string.Empty : $", \"PreferredUpdateSource\": \"{preferred}\"";
@@ -454,7 +616,7 @@ public sealed class ChocolateyCallSiteTests : IDisposable
             RuleResults = new Dictionary<string, InstalledPackageInfo?> { ["Acme"] = null },
             IsComplete = true
         });
-        return new Service(cache.Object, detection.Object, FakeChocolatey.Refused(), winget ?? 0);
+        return new Service(cache.Object, detection.Object, chocolatey ?? FakeChocolatey.Refused(), winget ?? 0);
     }
 
     private static async Task<(PrerequisitesStatus Status, string Script)> CheckAsync(IChocolateyProgramService chocolatey)
@@ -531,9 +693,13 @@ public sealed class ChocolateyCallSiteTests : IDisposable
     {
         public FakeChocolatey Chocolatey => chocolatey;
 
-        public bool Held { get; set; } = true;
+        /// <summary>Null asks the library.</summary>
+        public bool? Held { get; set; } = true;
 
-        internal override bool IsChocolateyPackageRegistered(string package) => Held;
+        public bool WingetStarts { get; set; } = true;
+
+        internal override bool IsChocolateyPackageRegistered(string package)
+            => Held ?? base.IsChocolateyPackageRegistered(package);
 
         protected override Task<(bool Success, int ExitCode, string Output)> ExecuteUpdateCommandAsync(
             string command, string arguments, StringBuilder logBuilder)
@@ -543,8 +709,10 @@ public sealed class ChocolateyCallSiteTests : IDisposable
 
         protected override Task<(bool Success, int ExitCode, string Output)> ExecuteUninstallCommandAsync(
             string command, string arguments, StringBuilder logBuilder)
-            => command == "winget"
-                ? Task.FromResult((wingetExitCode == 0, wingetExitCode, string.Empty))
-                : base.ExecuteUninstallCommandAsync(command, arguments, logBuilder);
+        {
+            if (command != "winget") return base.ExecuteUninstallCommandAsync(command, arguments, logBuilder);
+            if (!WingetStarts) ReportCompletion(new VendorCommandResult(false, wingetExitCode, string.Empty, NotStarted: true));
+            return Task.FromResult((wingetExitCode == 0, wingetExitCode, string.Empty));
+        }
     }
 }

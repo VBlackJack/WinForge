@@ -320,7 +320,9 @@ public class ReviewSafetyTests
                     new Mock<IPowerShellExecutionService>().Object,
                     cacheService,
                     detectionService,
-                    new ApplicationLauncher(cacheService))
+                    new ApplicationLauncher(cacheService),
+                    // Never the Chocolatey of the machine: judging it rewrites ChocolateyInstall.
+                    chocolatey: FakeChocolatey.At(@"C:\judged\choco.exe"))
             {
                 _fixture = fixture;
             }

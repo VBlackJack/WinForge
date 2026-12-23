@@ -84,6 +84,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IProfileBridge, ProfileBridge>();
         services.AddSingleton<IApplicationBridge, ApplicationBridge>();
         services.AddSingleton<IApplicationDatabaseService, ApplicationDatabaseService>();
+        services.AddSingleton<CatalogRefresher>();
         services.AddSingleton<IPackageVerificationService, PackageVerificationService>();
         services.AddSingleton<IPackageSearchService, PackageSearchService>();
         services.AddSingleton<ToastService>();

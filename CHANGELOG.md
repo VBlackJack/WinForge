@@ -47,6 +47,10 @@ Close WinForge and extract the new release into a separate folder. Then:
 - An application with a single source, saved in App Catalog, can now be installed.
 - In the application, a release downloaded with a browser can install applications without unblocking the ZIP first, and a clear message appears when a Windows group policy still refuses the scripts. On the command line, the PowerShell execution policy still applies to the script.
 - Command-line and scheduled deployments run again: the deployment script stopped on its first message. If the new files replace the old ones in the same folder, a schedule created with an earlier version may therefore start installing applications.
+- WinGet packages with a `+` in their id, such as Notepad++ and the Visual C++ 2015+ redistributables, can be verified and checked for updates.
+- The first check that WinGet is there no longer freezes the window, and is stopped at the same time limit as a search.
+- A Microsoft Store page or a download address that is too slow is reported as "not checked" instead of cancelling the whole verification.
+- The "unsaved changes" notice of the application editor wraps instead of being cut.
 - The source health repair no longer turns off installer hash verification.
 - Installation results tell the truth: an installer stopped at its time limit is reported as such and no second installer starts on top of it, a forced reinstallation really reinstalls, and an update that no source offers is no longer counted as a failure.
 - A busy Windows Installer is waited for, then reported as busy, for updates as well as installations.

@@ -1748,10 +1748,10 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>À la connexion</value>
   </data>
   <data name="ScheduledDeployment_Daily" xml:space="preserve">
-    <value>Quotidien a</value>
+    <value>Quotidien à</value>
   </data>
   <data name="ScheduledDeployment_Weekly" xml:space="preserve">
-    <value>Hebdomadaire a</value>
+    <value>Hebdomadaire à</value>
   </data>
   <data name="ScheduledDeployment_Status_Pending" xml:space="preserve">
     <value>En attente</value>
@@ -2013,6 +2013,9 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="AppCatalog_ExportError" xml:space="preserve">
     <value>Échec de l'export des applications : {0}</value>
   </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>Aucune raison n'a été donnée. Consultez le journal.</value>
+  </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Importer</value>
   </data>
@@ -2114,7 +2117,7 @@ Cette action est irréversible.</value>
     <value>Nom du package (ex: googlechrome)</value>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>ID de l'application Store (12 caractères)</value>
+    <value>ID de l'application Store (12 caractères, ou XP et 12 caractères)</value>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
     <value>Téléchargement direct</value>
@@ -2229,7 +2232,7 @@ Cette action est irréversible.</value>
     <value>Vérifier que le package existe dans le dépôt</value>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format : 12 caractères alphanumériques (ex: 9NBLGGH4NNS1)</value>
+    <value>Format : 12 caractères alphanumériques, avec un préfixe XP facultatif (ex: 9NBLGGH4NNS1)</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
     <value>Type d'installéur</value>
@@ -2279,6 +2282,21 @@ Cette action est irréversible.</value>
   </data>
   <data name="Verify_WingetUnavailable" xml:space="preserve">
     <value>Winget n'est pas disponible sur ce système</value>
+  </data>
+  <data name="Verify_NotChecked" xml:space="preserve">
+    <value>Non vérifié : {0}</value>
+  </data>
+  <data name="Verify_NotCheckedSummary" xml:space="preserve">
+    <value>{0}. {1} non vérifiées : {2}</value>
+  </data>
+  <data name="Verify_NotCheckedSource" xml:space="preserve">
+    <value>{0}. Source non vérifiée : {1}</value>
+  </data>
+  <data name="Verify_SourceFailed" xml:space="preserve">
+    <value>{0} n'a pas répondu ({1})</value>
+  </data>
+  <data name="Verify_ExitCode" xml:space="preserve">
+    <value>code de sortie {0}</value>
   </data>
   <data name="Verify_ChocoUnavailable" xml:space="preserve">
     <value>Chocolatey n'est pas disponible sur ce système</value>
@@ -3274,7 +3292,7 @@ Cette action est irréversible.</value>
     <value>Résultats de recherche Microsoft Store</value>
     <comment>Accessibility name for the Microsoft Store search results</comment>
   </data>
-<data name="Preflight_Title" xml:space="preserve"><value>Préparer le déploiement</value></data>
+<data name="Preflight_Title" xml:space="preserve"><value>Aperçu du plan</value></data>
 <data name="Preflight_SelectFirst" xml:space="preserve"><value>Sélectionnez des applications à installer ou mettre à jour et attendez la fin des opérations en cours.</value></data>
 <data name="Preflight_Explanation" xml:space="preserve"><value>Préparation en lecture seule. Les sources sont essayées dans cet ordre ; un repli peut changer la source finale. Les versions des paquets ne sont pas figées. Cet aperçu ne modifie aucun logiciel.</value></data>
 <data name="Preflight_PreparationFailed" xml:space="preserve"><value>Préparation impossible. Actualisez le catalogue puis réessayez.</value></data>
@@ -3530,15 +3548,30 @@ Cette action est irréversible.</value>
     <value>Chocolatey a été trouvé mais n'est pas exécuté : {0}</value>
   </data>
   <data name="Chocolatey_Refused_Changeable" xml:space="preserve">
-    <value>{0} peut être modifié par {1}, qui pourrait remplacer le programme. Un administrateur doit retirer ces droits, ou enlever {2} du PATH.</value>
+    <value>{0} peut être modifié par {1}, qui pourrait remplacer le programme. Un administrateur doit retirer ces droits et, si un de ces comptes est propriétaire, donner la propriété au groupe Administrateurs, ou enlever {2} du PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Parent" xml:space="preserve">
-    <value>{0}, au-dessus de {2}, peut être modifié par {1}, qui pourrait remplacer ce dossier. Un administrateur doit retirer ces droits, ou enlever {2} du PATH.</value>
+    <value>{0}, au-dessus de {2}, peut être modifié par {1}, qui pourrait remplacer ce dossier. Un administrateur doit retirer ces droits et, si un de ces comptes est propriétaire, donner la propriété au groupe Administrateurs, ou enlever {2} du PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Link" xml:space="preserve">
     <value>{0} est un lien ou une jonction : ce vers quoi il mène peut changer. Un administrateur doit le supprimer, ou enlever {1} du PATH.</value>
   </data>
   <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
     <value>{0} n'est pas un programme situé sur un disque fixe de ce PC. Un administrateur doit enlever son dossier du PATH.</value>
+  </data>
+  <data name="Preflight_NoHistory" xml:space="preserve">
+    <value>Aucun compte rendu d'exécution à afficher. Ceux des exécutions terminées sont conservés {0} jours.</value>
+  </data>
+  <data name="Preflight_Running" xml:space="preserve">
+    <value>Préparation de l'aperçu...</value>
+  </data>
+  <data name="ScheduledDeployment_OneTime" xml:space="preserve">
+    <value>Une seule fois</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Daily" xml:space="preserve">
+    <value>Quotidien</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
+    <value>Hebdomadaire</value>
   </data>
 </root>

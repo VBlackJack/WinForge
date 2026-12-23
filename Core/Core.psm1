@@ -252,6 +252,10 @@ function Invoke-NativeCommandUtf8 {
         Winget to use English on a localized Windows display language. This helper only
         fixes encoding for callers that need to parse command output; callers should still
         log WinForge-owned English summaries instead of raw vendor text.
+
+        A command that writes on the error stream does not throw here: Windows PowerShell
+        makes an exception of it under $ErrorActionPreference = 'Stop', so the preference
+        is Continue inside this function only. A command that cannot be run still throws.
     #>
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
@@ -308,6 +312,7 @@ function Invoke-NativeCommandUtf8 {
                         if ($PSVersionTable.PSVersion.Major -ge 7) {
                             $process.Kill($true)
                         } else {
+                            $ErrorActionPreference = 'Continue'
                             & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F 2>&1 | Out-Null
                             if (-not $process.HasExited) { $process.Kill() }
                         }
@@ -341,10 +346,16 @@ function Invoke-NativeCommandUtf8 {
             }
         }
 
+        # Local to this function: the caller keeps its preference
+        $ErrorActionPreference = 'Continue'
+        # The message alone: Windows PowerShell would add its error decoration to each line
+        $asText = {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ }
+        }
         $output = if ($ArgumentList.Count -gt 0) {
-            & $FilePath @ArgumentList 2>&1 | Out-String
+            & $FilePath @ArgumentList 2>&1 | ForEach-Object $asText | Out-String
         } else {
-            & $FilePath 2>&1 | Out-String
+            & $FilePath 2>&1 | ForEach-Object $asText | Out-String
         }
 
         [PSCustomObject]@{
@@ -352,6 +363,10 @@ function Invoke-NativeCommandUtf8 {
             ExitCode = $LASTEXITCODE
             TimedOut = $false
         }
+    }
+    catch {
+        # Without this, a command not found would not stop the function under Continue
+        throw
     }
     finally {
         [Console]::OutputEncoding = $previousConsoleEncoding

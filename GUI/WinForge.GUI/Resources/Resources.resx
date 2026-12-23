@@ -2982,6 +2982,9 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Failed to export applications: {0}</value>
     <comment>Export error message (0=error details)</comment>
   </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>No reason was given. See the log.</value>
+  </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Import</value>
     <comment>Import button text</comment>
@@ -3139,7 +3142,7 @@ This action cannot be undone.</value>
     <comment>Chocolatey package name field</comment>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>Store App ID (12 characters)</value>
+    <value>Store App ID (12 characters, or XP and 12 characters)</value>
     <comment>Microsoft Store app ID field</comment>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
@@ -3292,7 +3295,7 @@ This action cannot be undone.</value>
     <comment>Test package button tooltip</comment>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format: 12 alphanumeric characters (e.g., 9NBLGGH4NNS1)</value>
+    <value>Format: 12 alphanumeric characters, optionally prefixed with XP (e.g., 9NBLGGH4NNS1)</value>
     <comment>Store ID format hint</comment>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
@@ -3359,6 +3362,26 @@ This action cannot be undone.</value>
   <data name="Verify_WingetUnavailable" xml:space="preserve">
     <value>Winget is not available on this system</value>
     <comment>Winget not available warning</comment>
+  </data>
+  <data name="Verify_NotChecked" xml:space="preserve">
+    <value>Not checked: {0}</value>
+    <comment>Source not checked (0=reason)</comment>
+  </data>
+  <data name="Verify_NotCheckedSummary" xml:space="preserve">
+    <value>{0}. {1} not checked: {2}</value>
+    <comment>Batch summary with unchecked entries (0=summary,1=count,2=reason)</comment>
+  </data>
+  <data name="Verify_NotCheckedSource" xml:space="preserve">
+    <value>{0}. Source not checked: {1}</value>
+    <comment>Result with an unchecked source (0=result,1=reason)</comment>
+  </data>
+  <data name="Verify_SourceFailed" xml:space="preserve">
+    <value>{0} did not answer ({1})</value>
+    <comment>Source that did not answer (0=tool,1=reason)</comment>
+  </data>
+  <data name="Verify_ExitCode" xml:space="preserve">
+    <value>exit code {0}</value>
+    <comment>Reason of a tool that failed without a text (0=exit code)</comment>
   </data>
   <data name="Verify_ChocoUnavailable" xml:space="preserve">
     <value>Chocolatey is not available on this system</value>
@@ -4560,15 +4583,30 @@ This action cannot be undone.</value>
     <value>Chocolatey was found but is not run: {0}</value>
   </data>
   <data name="Chocolatey_Refused_Changeable" xml:space="preserve">
-    <value>{0} can be changed by {1}, who could replace the program. An administrator must remove these rights, or take {2} out of PATH.</value>
+    <value>{0} can be changed by {1}, who could replace the program. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {2} out of PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Parent" xml:space="preserve">
-    <value>{0}, above {2}, can be changed by {1}, who could replace this folder. An administrator must remove these rights, or take {2} out of PATH.</value>
+    <value>{0}, above {2}, can be changed by {1}, who could replace this folder. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {2} out of PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Link" xml:space="preserve">
     <value>{0} is a link or junction, so what it leads to can change. An administrator must remove it, or take {1} out of PATH.</value>
   </data>
   <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
     <value>{0} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.</value>
+  </data>
+  <data name="Preflight_NoHistory" xml:space="preserve">
+    <value>There is no execution record to show. Records of completed executions are kept for {0} days.</value>
+  </data>
+  <data name="Preflight_Running" xml:space="preserve">
+    <value>Preparing the preview...</value>
+  </data>
+  <data name="ScheduledDeployment_OneTime" xml:space="preserve">
+    <value>Once</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Daily" xml:space="preserve">
+    <value>Daily</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
+    <value>Weekly</value>
   </data>
 </root>

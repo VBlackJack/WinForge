@@ -626,6 +626,9 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
         int validCount = 0;
         int invalidCount = 0;
         int errorCount = 0;
+        int notCheckedCount = 0;
+        string? undecidedReason = null;
+        string? skippedReason = null;
 
         try
         {
@@ -659,9 +662,19 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
                     ApplicationSourcesVerificationResult result = await _verificationService.VerifyAllSourcesAsync(sources, _verificationCts.Token);
 
-                    app.Verified = result.HasValidSource;
-                    if (result.HasValidSource) validCount++;
-                    else invalidCount++;
+                    // Not checked is not invalid: what was known about the entry stays.
+                    if (result.IsUndecided)
+                    {
+                        notCheckedCount++;
+                        undecidedReason ??= result.NotCheckedReason;
+                    }
+                    else
+                    {
+                        skippedReason ??= result.NotCheckedReason;
+                        app.Verified = result.HasValidSource;
+                        if (result.HasValidSource) validCount++;
+                        else invalidCount++;
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -692,6 +705,16 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
                         "Verification complete: {0} valid, {1} invalid",
                         validCount,
                         invalidCount);
+
+                if (notCheckedCount > 0)
+                {
+                    StatusMessage = string.Format(
+                        Loc.Verify_NotCheckedSummary, StatusMessage, notCheckedCount, undecidedReason);
+                }
+                else if (skippedReason != null)
+                {
+                    StatusMessage = string.Format(Loc.Verify_NotCheckedSource, StatusMessage, skippedReason);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -743,15 +766,33 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
             ApplicationSourcesVerificationResult result = await _verificationService.VerifyAllSourcesAsync(sources);
 
-            SelectedApplication.Verified = result.HasValidSource;
+            if (result.NoSourceChecked)
+            {
+                StatusMessage = string.Format(Loc.Verify_NotChecked, result.NotCheckedReason);
+                return;
+            }
+
+            if (!result.IsUndecided)
+            {
+                SelectedApplication.Verified = result.HasValidSource;
+            }
 
             if (result.HasValidSource)
             {
-                StatusMessage = string.Format(Loc.Verify_AllSourcesValid, result.ValidSourceCount, result.CheckedCount);
+                // A source that is missing or was not checked keeps "all verified" from being true.
+                StatusMessage = string.Format(
+                    result.AllSourcesValid ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
+                    result.ValidSourceCount,
+                    result.CheckedCount);
             }
             else
             {
                 StatusMessage = Loc.Verify_NoValidSources;
+            }
+
+            if (result.NotCheckedReason != null)
+            {
+                StatusMessage = string.Format(Loc.Verify_NotCheckedSource, StatusMessage, result.NotCheckedReason);
             }
         }
         catch (Exception ex)
@@ -1156,16 +1197,24 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     /// <param name="filePath">Destination file path.</param>
     public async Task<bool> ExportApplicationsAsync(IEnumerable<string> appIds, string filePath)
     {
-        bool success = await _databaseService.ExportApplicationsAsync(appIds, filePath);
-        if (success)
+        string reason = Loc.AppCatalog_ExportNoReason;
+        try
         {
-            StatusMessage = string.Format(Loc.AppCatalog_ExportSuccess, appIds.Count());
+            if (await _databaseService.ExportApplicationsAsync(appIds, filePath))
+            {
+                StatusMessage = string.Format(Loc.AppCatalog_ExportSuccess, appIds.Count());
+                return true;
+            }
         }
-        else
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            StatusMessage = Loc.AppCatalog_ExportError;
+            _logger.LogError("Export failed", ex);
+            reason = ex.Message;
         }
-        return success;
+
+        StatusMessage = string.Format(Loc.AppCatalog_ExportError, reason);
+        await _dialogService.ShowErrorAsync(Loc.Common_Error, StatusMessage);
+        return false;
     }
 
     /// <summary>

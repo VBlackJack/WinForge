@@ -1395,7 +1395,7 @@ public sealed class AppsListHonestyTests
         return viewModel;
     }
 
-    private static XDocument AppsViewXaml() =>
+    internal static XDocument AppsViewXaml() =>
         XDocument.Load(RepositoryPathHelper.FindFile("GUI", "WinForge.GUI", "Views", "AppsView.xaml"));
 
     private static Mock<IPowerShellBridge> InstalledGit()

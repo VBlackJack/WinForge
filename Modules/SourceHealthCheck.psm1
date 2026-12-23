@@ -37,12 +37,12 @@ $script:RepositoryRoot = Split-Path $script:ModuleRoot -Parent
 # Import required modules
 $localizationPath = Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
 if (Test-Path $localizationPath) {
-    Import-Module $localizationPath -Force -ErrorAction SilentlyContinue
+    Import-Module $localizationPath -ErrorAction SilentlyContinue
 }
 
 $appDatabasePath = Join-Path $script:ModuleRoot 'ApplicationDatabase.psm1'
 if (Test-Path $appDatabasePath) {
-    Import-Module $appDatabasePath -Force -ErrorAction SilentlyContinue
+    Import-Module $appDatabasePath -ErrorAction SilentlyContinue
 }
 
 # Without -Force: imported alone, this module still needs the native command helper
@@ -54,6 +54,20 @@ Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1
 $script:DIRECTURL_TIMEOUT_SECONDS = 10
 
 # === PUBLIC FUNCTIONS ===
+
+function Get-SourceValue {
+    <# .SYNOPSIS Returns a field of the Sources of an application, or $null when it is not given. #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Sources,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    if ($Sources -is [System.Collections.IDictionary]) { return $Sources[$Name] }
+    $property = $Sources.PSObject.Properties[$Name]
+    if ($property) { return $property.Value }
+    return $null
+}
 
 function Test-SourceHealth {
     <#
@@ -118,6 +132,12 @@ function Test-SourceHealth {
             continue
         }
 
+        # A profile may give only some of the four fields, which StrictMode would refuse to read
+        $winget = Get-SourceValue -Sources $sources -Name 'Winget'
+        $chocolateyName = Get-SourceValue -Sources $sources -Name 'Chocolatey'
+        $directUrl = Get-SourceValue -Sources $sources -Name 'DirectUrl'
+        $store = Get-SourceValue -Sources $sources -Name 'Store'
+
         $healthResult = [PSCustomObject]@{
             AppName            = $appName
             Sources            = @{}
@@ -126,11 +146,11 @@ function Test-SourceHealth {
         }
 
         # Check Winget source
-        if ($sources.Winget) {
+        if ($winget) {
             $healthResult.TotalSourceCount++
             if ($hasWinget) {
-                Write-Verbose (Get-LogString -Key 'sourcehealth.checking_winget' -Parameters @{ PackageId = $sources.Winget })
-                $wingetResult = Test-WingetSource -PackageId $sources.Winget
+                Write-Verbose (Get-LogString -Key 'sourcehealth.checking_winget' -Parameters @{ PackageId = $winget })
+                $wingetResult = Test-WingetSource -PackageId $winget
                 $healthResult.Sources['Winget'] = $wingetResult
                 if ($wingetResult.Status -eq 'OK') {
                     $healthResult.HealthySourceCount++
@@ -141,11 +161,11 @@ function Test-SourceHealth {
         }
 
         # Check Chocolatey source
-        if ($sources.Chocolatey) {
+        if ($chocolateyName) {
             $healthResult.TotalSourceCount++
             if ($choco) {
-                Write-Verbose (Get-LogString -Key 'sourcehealth.checking_choco' -Parameters @{ PackageName = $sources.Chocolatey })
-                $chocoResult = Test-ChocolateySource -PackageName $sources.Chocolatey -Chocolatey $choco
+                Write-Verbose (Get-LogString -Key 'sourcehealth.checking_choco' -Parameters @{ PackageName = $chocolateyName })
+                $chocoResult = Test-ChocolateySource -PackageName $chocolateyName -Chocolatey $choco
                 $healthResult.Sources['Chocolatey'] = $chocoResult
                 if ($chocoResult.Status -eq 'OK') {
                     $healthResult.HealthySourceCount++
@@ -156,11 +176,11 @@ function Test-SourceHealth {
         }
 
         # Check DirectUrl source
-        if ($sources.DirectUrl) {
+        if ($directUrl) {
             $healthResult.TotalSourceCount++
             if ($CheckDirectUrl) {
-                Write-Verbose (Get-LogString -Key 'sourcehealth.checking_directurl' -Parameters @{ Url = $sources.DirectUrl })
-                $urlResult = Test-DirectUrlSource -Url $sources.DirectUrl
+                Write-Verbose (Get-LogString -Key 'sourcehealth.checking_directurl' -Parameters @{ Url = $directUrl })
+                $urlResult = Test-DirectUrlSource -Url $directUrl
                 $healthResult.Sources['DirectUrl'] = $urlResult
                 if ($urlResult.Status -eq 'OK') {
                     $healthResult.HealthySourceCount++
@@ -169,7 +189,7 @@ function Test-SourceHealth {
         }
 
         # Check Store source
-        if ($sources.Store) {
+        if ($store) {
             $healthResult.TotalSourceCount++
             # Store packages cannot be easily validated offline; mark as assumed OK
             $healthResult.Sources['Store'] = @{ Status = 'OK'; Message = 'Store validation not supported (assumed OK)' }

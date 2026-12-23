@@ -170,6 +170,11 @@ public partial class ChocolateySourceEditor : UserControl
     #endregion
 
     /// <summary>
+    /// Gives the service of the default test. Tests replace it.
+    /// </summary>
+    internal Func<IPackageVerificationService> Verification { get; init; } = ResolveVerificationService;
+
+    /// <summary>
     /// Initializes a new instance of ChocolateySourceEditor.
     /// </summary>
     public ChocolateySourceEditor()
@@ -250,9 +255,9 @@ public partial class ChocolateySourceEditor : UserControl
 
         try
         {
-            IPackageVerificationService verificationService = ResolveVerificationService();
+            IPackageVerificationService verificationService = Verification();
 
-            if (!verificationService.IsChocolateyAvailable)
+            if (!await Task.Run(() => verificationService.IsChocolateyAvailable))
             {
                 TestSuccess = false;
                 TestResult = Loc.Verify_ChocoUnavailable;
@@ -264,7 +269,10 @@ public partial class ChocolateySourceEditor : UserControl
             if (!result.IsSuccess)
             {
                 TestSuccess = false;
-                TestResult = string.Format(Loc.Verify_Error, result.ErrorMessage ?? string.Empty);
+                // "Not checked" already says which tool did not answer, and why.
+                TestResult = result.NotChecked
+                    ? result.ErrorMessage
+                    : string.Format(Loc.Verify_Error, result.ErrorMessage ?? string.Empty);
                 return;
             }
 

@@ -272,19 +272,15 @@ public partial class WingetSourceEditor : UserControl
         {
             IPackageVerificationService verificationService = ResolveVerificationService();
 
-            if (!verificationService.IsWingetAvailable)
-            {
-                TestSuccess = false;
-                TestResult = Loc.Verify_WingetUnavailable;
-                return;
-            }
-
             PackageVerificationResult result = await verificationService.VerifyWingetPackageAsync(packageId);
 
             if (!result.IsSuccess)
             {
                 TestSuccess = false;
-                TestResult = string.Format(Loc.Verify_Error, result.ErrorMessage ?? string.Empty);
+                // "Not checked" already says which tool did not answer, and why.
+                TestResult = result.NotChecked
+                    ? result.ErrorMessage
+                    : string.Format(Loc.Verify_Error, result.ErrorMessage ?? string.Empty);
                 return;
             }
 

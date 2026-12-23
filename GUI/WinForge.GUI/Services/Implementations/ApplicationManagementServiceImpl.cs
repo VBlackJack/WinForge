@@ -110,6 +110,11 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
         {
             string appId = kvp.Key;
             JsonElement appData = kvp.Value;
+            if (appData.ValueKind != JsonValueKind.Object)
+            {
+                _logger.LogWarning($"Unreadable catalogue entry ignored: {appId}");
+                continue;
+            }
 
             ApplicationModel app = new ApplicationModel
             {
@@ -123,9 +128,9 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
 
             // Get priority from DefaultPriority
             if (appData.TryGetProperty("DefaultPriority", out JsonElement priorityProp) &&
-                priorityProp.ValueKind == JsonValueKind.Number)
+                JsonHelper.TryGetWholeNumber(priorityProp, out int priority))
             {
-                app.Priority = priorityProp.GetInt32();
+                app.Priority = priority;
             }
 
             // Get required from DefaultRequired
@@ -779,12 +784,13 @@ try {{
                 }
 
                 // Try Winget first
+                bool wingetTried = false;
                 if (!string.IsNullOrEmpty(wingetId))
                 {
                     progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_UninstallingViaWinget), wingetId));
                     logBuilder.AppendLine($"Uninstalling via Winget: {wingetId}");
 
-                    (bool Success, int ExitCode, string Output) wingetResult = await ExecuteUninstallCommandAsync(
+                    VendorCommandResult wingetResult = await RunUninstallCommandAsync(
                         "winget",
                         $"uninstall --id \"{wingetId}\" --silent --accept-source-agreements",
                         logBuilder);
@@ -806,6 +812,7 @@ try {{
                     }
 
                     logBuilder.AppendLine($"Winget uninstallation failed (exit code: {wingetResult.ExitCode})");
+                    wingetTried = !wingetResult.NotStarted;
                 }
 
                 // Try Chocolatey as fallback
@@ -832,7 +839,11 @@ try {{
                     }
 
                     logBuilder.AppendLine($"Chocolatey uninstallation failed (exit code: {chocoResult.ExitCode})");
-                    chocoRefusal = chocoResult.Refusal;
+                    // After a WinGet failure the refusal only says why when Chocolatey holds the package.
+                    if (chocoResult.Refusal != null && (!wingetTried || IsHeldOrUnknown(chocoPackage, logBuilder)))
+                    {
+                        chocoRefusal = chocoResult.Refusal;
+                    }
                 }
 
                 string errorMsg = chocoRefusal ?? (string.IsNullOrEmpty(wingetId) && string.IsNullOrEmpty(chocoPackage)
@@ -1260,25 +1271,27 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         return UpdateAttempt.Failed(UpdateSourcePolicy.SourceChocolatey, chocoResult);
     }
 
-    // Same rule as the engine: the library folder says whether Chocolatey holds the package.
     private UpdateAttempt RefusedUpdate(string chocoPackage, string refusal, int exitCode, StringBuilder logBuilder)
     {
-        bool held;
+        return IsHeldOrUnknown(chocoPackage, logBuilder)
+            ? UpdateAttempt.Refused(UpdateSourcePolicy.SourceChocolatey, refusal, exitCode)
+            : UpdateAttempt.Unavailable(refusal);
+    }
+
+    // Same rule as the engine: the library folder says whether Chocolatey holds the package.
+    private bool IsHeldOrUnknown(string chocoPackage, StringBuilder logBuilder)
+    {
         try
         {
-            held = IsChocolateyPackageRegistered(chocoPackage);
+            return IsChocolateyPackageRegistered(chocoPackage);
         }
         catch (Exception ex)
         {
             // Unknown is reported as a failure: a refusal must not pass for "nothing to update".
             logBuilder.AppendLine($"Chocolatey registration of {chocoPackage} not checked: {ex.Message}");
             _logger.LogWarning($"Chocolatey registration check failed: {ex.Message}");
-            held = true;
+            return true;
         }
-
-        return held
-            ? UpdateAttempt.Refused(UpdateSourcePolicy.SourceChocolatey, refusal, exitCode)
-            : UpdateAttempt.Unavailable(refusal);
     }
 
     /// <summary>
@@ -1525,9 +1538,12 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         return (result.Success, result.ExitCode, result.Output);
     }
 
+    /// <summary>What the library of Chocolatey is found from. Tests replace it.</summary>
+    internal ChocolateyHost LibraryHost { get; set; } = new();
+
     internal virtual bool IsChocolateyPackageRegistered(string package)
     {
-        return ChocolateyLibrary.IsRegistered(package);
+        return ChocolateyLibrary.IsRegistered(package, LibraryHost);
     }
 
     /// <summary>
@@ -1549,12 +1565,16 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
 
         try
         {
+            // Judged first: that settles the variable choco reads, so the library read here is its own.
+            string? refusal = _chocolatey.Find().Refusal;
             if (!IsChocolateyPackageRegistered(package))
             {
                 return false;
             }
 
-            string? reason = await FindRemainingPresenceAsync(app, entry) ?? ChocolateyLibrary.FindRemovalBlocker(package);
+            string? reason = refusal ??
+                await FindRemainingPresenceAsync(app, entry) ??
+                ChocolateyLibrary.FindRemovalBlocker(package, LibraryHost);
             if (reason == null)
             {
                 logBuilder.AppendLine($"Removing the remaining Chocolatey registration: {package}");
@@ -1613,12 +1633,17 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         StringBuilder logBuilder)
     {
         VendorCommandResult result = await _commandRunner.RunAsync(command, arguments, "Uninstall command", logBuilder);
+        ReportCompletion(result);
+        return (result.Success, result.ExitCode, result.Output);
+    }
+
+    /// <summary>Carries what the tuple of a command method cannot: whether it started.</summary>
+    private protected static void ReportCompletion(VendorCommandResult result)
+    {
         if (CommandCompletion.Value is StrongBox<VendorCommandResult?> completion)
         {
             completion.Value = result;
         }
-
-        return (result.Success, result.ExitCode, result.Output);
     }
 
     private async Task<VendorCommandResult> RunUninstallCommandAsync(

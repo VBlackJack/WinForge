@@ -47,6 +47,10 @@ Fermez WinForge et extrayez la nouvelle version dans un autre dossier. Ensuite :
 - Une application à source unique, enregistrée dans le catalogue, peut maintenant être installée.
 - Dans l'application, une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP, et un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts. En ligne de commande, la stratégie d'exécution de PowerShell s'applique toujours au script.
 - Les déploiements en ligne de commande et planifiés fonctionnent de nouveau : le script de déploiement s'arrêtait à son premier message. Si les nouveaux fichiers remplacent les anciens dans le même dossier, une planification créée avec une ancienne version peut donc commencer à installer des applications.
+- Les paquets WinGet dont l'identifiant contient un `+`, comme Notepad++ et les redistribuables Visual C++ 2015+, peuvent être vérifiés, et leurs mises à jour recherchées.
+- La première vérification de la présence de WinGet ne fige plus la fenêtre, et s'arrête à la même limite de temps qu'une recherche.
+- Une page du Microsoft Store ou une adresse de téléchargement trop lente est signalée "non vérifiée" au lieu d'annuler toute la vérification.
+- La mention des modifications non enregistrées de l'éditeur d'application passe à la ligne au lieu d'être coupée.
 - La réparation des sources ne désactive plus la vérification des empreintes des installateurs.
 - Les résultats d'installation disent la vérité : un installateur arrêté à sa limite de temps est signalé comme tel et aucun second installateur ne démarre par-dessus, une réinstallation forcée réinstalle vraiment, et une mise à jour qu'aucune source ne propose n'est plus comptée comme un échec.
 - Quand Windows Installer est occupé, WinForge attend puis le signale, pour les mises à jour comme pour les installations.

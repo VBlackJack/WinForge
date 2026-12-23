@@ -665,7 +665,6 @@ Describe 'Module Export Completeness' {
 
 Describe 'Orchestrator with a refused choco' {
     BeforeAll {
-        Get-Module InstallationOrchestrator, InstallationMethods -All | Remove-Module -Force
         Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationOrchestrator.psm1') -Force
         $script:RefusedApp = [PSCustomObject]@{
             Name = 'Fixture'; AppId = 'Fixture'; EnvironmentRestrictions = @(); Detection = $null
@@ -721,6 +720,91 @@ Describe 'Orchestrator with a refused choco' {
         $result.Message | Should -BeLike '*cannot update it: refused: fixture'
     }
 
+    It 'asks the library, without the variable, for a package it <Name>' -ForEach @(
+        @{ Name = 'holds'; Package = 'fixture'; Failed = $true }
+        @{ Name = 'does not hold'; Package = 'another'; Failed = $false }
+    ) {
+        $root = Join-Path $TestDrive "c $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root "lib\$Package"), (Join-Path $root 'bin') -Force
+        'package' | Set-Content -LiteralPath (Join-Path $root "lib\$Package\$Package.nupkg")
+        'program' | Set-Content -LiteralPath (Join-Path $root 'bin\choco.exe')
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            Remove-Item -LiteralPath 'Env:\ChocolateyInstall' -ErrorAction SilentlyContinue
+            $env:PATH = Join-Path $root 'bin'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Message | Should -BeLike '*refused: fixture*'
+        $result.UpdateUnavailable | Should -Be (-not $Failed)
+        $result.AlreadyInstalled | Should -Be (-not $Failed)
+    }
+
+    It 'asks who holds the package before the judgement removes ChocolateyInstall' {
+        $root = Join-Path $TestDrive "v $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'lib\fixture') -Force
+        'package' | Set-Content -LiteralPath (Join-Path $root 'lib\fixture\fixture.nupkg')
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-RunnableChocolatey {
+            Remove-Item -LiteralPath 'Env:\ChocolateyInstall' -ErrorAction SilentlyContinue
+            [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' }
+        } -ModuleName InstallationOrchestrator
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:ChocolateyInstall = $root
+            $env:PATH = Join-Path $TestDrive 'nothing'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Method | Should -Be 'Chocolatey'
+        $result.UpdateUnavailable | Should -BeFalse
+    }
+
+    It 'asks again after the judgement, about a real library that <Name> the package' -ForEach @(
+        @{ Name = 'holds'; Package = 'fixture'; Failed = $true }
+        @{ Name = 'does not hold'; Package = 'another'; Failed = $false }
+    ) {
+        $base = Join-Path $TestDrive "r $([guid]::NewGuid().ToString('N'))"
+        $user = Join-Path $base 'user'
+        $script:RealInstall = Join-Path $base 'real'
+        $null = New-Item -ItemType Directory -Path (Join-Path $user 'lib'), (Join-Path $script:RealInstall "lib\$Package") -Force
+        'package' | Set-Content -LiteralPath (Join-Path $script:RealInstall "lib\$Package\$Package.nupkg")
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-RunnableChocolatey {
+            $env:ChocolateyInstall = $script:RealInstall
+            [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' }
+        } -ModuleName InstallationOrchestrator
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:ChocolateyInstall = $user
+            $env:PATH = Join-Path $TestDrive 'nothing'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Message | Should -BeLike '*refused: fixture*'
+        $result.UpdateUnavailable | Should -Be (-not $Failed)
+        $result.AlreadyInstalled | Should -Be (-not $Failed)
+    }
+
     It 'keeps the winget reason when winget really failed' {
         Mock Invoke-NativeCommandUtf8 { @{ ExitCode = -1978335224; Output = '' } } -ModuleName InstallationOrchestrator
 
@@ -740,5 +824,77 @@ Describe 'Orchestrator with a refused choco' {
         $result.Failed | Should -Be @('Fixture')
         Should -Invoke Invoke-NativeCommandUtf8 -ModuleName InstallationOrchestrator -Times 0 -Exactly
         Should -Invoke Write-Status -ModuleName InstallationOrchestrator -ParameterFilter { $Level -eq 'Error' -and $Message -like '*refused: fixture*' }
+    }
+}
+
+Describe 'An application stored without its four source keys' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationOrchestrator.psm1') -Force
+
+        function script:New-OneSourceApp([string]$Key, [string]$Value) {
+            # No other source key, no detection rule and no restriction list
+            [PSCustomObject]@{ Name = 'Fixture'; AppId = 'Fixture'; Sources = [PSCustomObject]@{ $Key = $Value } }
+        }
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName InstallationOrchestrator
+        Mock Test-CommandExists { $true } -ModuleName InstallationOrchestrator
+        Mock Test-ApplicationInstalled { $false } -ModuleName InstallationOrchestrator
+        Mock Install-ViaWinget { $true } -ModuleName InstallationOrchestrator
+        Mock Install-ViaChocolatey { $true } -ModuleName InstallationOrchestrator
+        Mock Install-ViaStore { $true } -ModuleName InstallationOrchestrator
+        Mock Install-ViaDirectDownload { $true } -ModuleName InstallationOrchestrator
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = 0; Output = '' } } -ModuleName InstallationOrchestrator
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco.exe'; Refusal = $null } } -ModuleName InstallationOrchestrator
+        Mock Test-ChocolateyPackageInstalled { $true } -ModuleName InstallationOrchestrator
+    }
+
+    It 'installs with <Key> alone' -ForEach @(
+        @{ Key = 'Winget'; Value = 'Fixture.Id'; Method = 'Winget' }
+        @{ Key = 'Chocolatey'; Value = 'fixture'; Method = 'Chocolatey' }
+        @{ Key = 'Store'; Value = '9FIXTURE'; Method = 'Store' }
+        @{ Key = 'DirectUrl'; Value = 'https://example.invalid/a.exe'; Method = 'DirectDownload' }
+    ) {
+        $result = Install-Application -Application (script:New-OneSourceApp $Key $Value) -SkipRollbackJournal
+
+        $result.Success | Should -BeTrue
+        $result.Method | Should -Be $Method
+    }
+
+    It 'updates with <Key> alone' -ForEach @(
+        @{ Key = 'Winget'; Value = 'Fixture.Id'; Unavailable = $false }
+        @{ Key = 'Chocolatey'; Value = 'fixture'; Unavailable = $false }
+        @{ Key = 'Store'; Value = '9FIXTURE'; Unavailable = $true }
+        @{ Key = 'DirectUrl'; Value = 'https://example.invalid/a.exe'; Unavailable = $true }
+    ) {
+        $result = Invoke-ApplicationUpgrade -Application (script:New-OneSourceApp $Key $Value)
+
+        $result.UpdateUnavailable | Should -Be $Unavailable
+        $result.Success | Should -Be (-not $Unavailable)
+    }
+
+    It 'refuses a lock on a source that is not stored' {
+        $app = script:New-OneSourceApp 'Winget' 'Fixture.Id'
+        $app | Add-Member -NotePropertyName SourceLock -NotePropertyValue ([pscustomobject]@{ Method = 'Chocolatey'; Identifier = 'fixture'; Version = '1.0' })
+
+        (Install-Application -Application $app -SkipRollbackJournal).Message | Should -BeLike 'Invalid source lock*'
+    }
+
+    It 'reaches the direct download of an application with a <Method> rule after WinGet and Chocolatey failed' -ForEach @(
+        @{ Method = 'Command'; Rule = @{ Method = 'Command'; Command = 'git --version' } }
+        @{ Method = 'StoreApp'; Rule = @{ Method = 'StoreApp'; PackageName = 'Fixture.Runtime' } }
+    ) {
+        Mock Install-ViaWinget { $false } -ModuleName InstallationOrchestrator
+        Mock Install-ViaChocolatey { $false } -ModuleName InstallationOrchestrator
+        $app = [PSCustomObject]@{
+            Name = 'Fixture'; AppId = 'Fixture'; Detection = [PSCustomObject]$Rule
+            Sources = [PSCustomObject]@{ Winget = 'Fixture.Id'; Chocolatey = 'fixture'; DirectUrl = 'https://example.invalid/a.exe' }
+        }
+
+        $result = Invoke-InstallationMethodSequence -Application $app
+
+        $result.Method | Should -Be 'DirectDownload'
+        Should -Invoke Install-ViaDirectDownload -ModuleName InstallationOrchestrator -Times 1 -Exactly -ParameterFilter { -not $DetectionPath }
     }
 }

@@ -29,7 +29,7 @@ namespace WinForge.GUI.Services;
 public partial class PackageSearchService : IPackageSearchService
 {
     private readonly ILoggingService _logger;
-    private readonly Lazy<bool> _wingetAvailable;
+    private readonly IPackageVerificationService _verification;
     private readonly IChocolateyProgramService _chocolatey;
 
     [GeneratedRegex(@"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")]
@@ -44,15 +44,19 @@ public partial class PackageSearchService : IPackageSearchService
     /// <summary>
     /// Initializes a new instance of PackageSearchService.
     /// </summary>
-    public PackageSearchService(ILoggerFactory? loggerFactory = null, IChocolateyProgramService? chocolatey = null)
+    public PackageSearchService(
+        ILoggerFactory? loggerFactory = null,
+        IChocolateyProgramService? chocolatey = null,
+        IPackageVerificationService? verification = null)
     {
         _chocolatey = chocolatey ?? new ChocolateyProgramService(loggerFactory);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PackageSearchService>();
-        _wingetAvailable = new Lazy<bool>(CheckWingetAvailable);
+        _verification = verification ?? new PackageVerificationService(loggerFactory, _chocolatey);
     }
 
     /// <inheritdoc/>
-    public bool IsWingetAvailable => _wingetAvailable.Value;
+    // The check of the verification: a timeout is not kept, and both services agree.
+    public bool IsWingetAvailable => _verification.IsWingetAvailable;
 
     /// <inheritdoc/>
     public bool IsChocolateyAvailable => _chocolatey.Find() != default;
@@ -94,7 +98,7 @@ public partial class PackageSearchService : IPackageSearchService
         int maxResults = 15,
         CancellationToken cancellationToken = default)
     {
-        ChocolateyProgram chocolatey = _chocolatey.Find();
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find, cancellationToken);
         if (chocolatey.Path is null)
         {
             throw new InvalidOperationException(chocolatey.Refusal ?? "Chocolatey is not available.");
@@ -367,55 +371,6 @@ public partial class PackageSearchService : IPackageSearchService
     }
 
     private static string StripAnsi(string value) => AnsiEscapeRegex().Replace(value, string.Empty);
-
-    private static bool CheckWingetAvailable()
-    {
-        try
-        {
-            (int exitCode, string _, string _) = RunProcessSync("winget", "--version");
-            return exitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static (int ExitCode, string Output, string ErrorOutput) RunProcessSync(string fileName, string arguments)
-    {
-        using Process process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }
-        };
-
-        process.Start();
-        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        using CancellationTokenSource timeoutCts = new CancellationTokenSource(TimeoutDefaults.PackageOperation);
-        try
-        {
-            Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(timeoutCts.Token))
-                .WaitAsync(timeoutCts.Token).GetAwaiter().GetResult();
-        }
-        catch
-        {
-            try { process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { /* The process already exited. */ }
-            throw;
-        }
-
-        return (process.ExitCode, outputTask.GetAwaiter().GetResult(), errorTask.GetAwaiter().GetResult());
-    }
 
     private async Task<(int ExitCode, string Output, string ErrorOutput)> RunProcessAsync(
         string fileName,

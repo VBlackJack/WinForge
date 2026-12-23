@@ -20,6 +20,8 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using WinForge.GUI.Exceptions;
+using WinForge.GUI.Helpers;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services.PowerShell;
 using DataValidationContext = System.ComponentModel.DataAnnotations.ValidationContext;
@@ -541,9 +543,8 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredAp
             // One reason for each entry the module skipped
             if (root.TryGetProperty("Errors", out JsonElement skippedReasons) && skippedReasons.ValueKind == JsonValueKind.Array)
             {
-                foreach (JsonElement skippedReason in skippedReasons.EnumerateArray())
+                foreach (string? reason in skippedReasons.EnumerateArray().Select(element => element.GetString()))
                 {
-                    string? reason = skippedReason.GetString();
                     if (!string.IsNullOrEmpty(reason))
                     {
                         errors.Add(reason);
@@ -585,13 +586,23 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredAp
         string script = $@"
             Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
             $appIds = @('{escapedIds}')
-            Export-ApplicationsToFile -AppIds $appIds -Path '{PowerShellValidation.EscapeSingleQuoted(filePath)}'
+            if (Export-ApplicationsToFile -AppIds $appIds -Path '{PowerShellValidation.EscapeSingleQuoted(filePath)}' -ErrorAction SilentlyContinue -ErrorVariable exportErrors) {{ 'True' }}
+            else {{ $exportErrors | Select-Object -Last 1 | ForEach-Object {{ $_.ToString() }} }}
         ";
 
-        string result = await ExecutePowerShellAsync(script, cancellationToken);
+        // Called directly: a failure of PowerShell itself is a reason the user must see too.
+        string result = (await _powerShellBridge.ExecuteCommandAsync(script, cancellationToken))?.Trim() ?? string.Empty;
+        if (result.Equals("True", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
-        // PowerShell returns "True" or "False" for boolean output
-        return result?.Trim().Equals("True", StringComparison.OrdinalIgnoreCase) ?? false;
+        if (result.Length > 0)
+        {
+            throw new ApplicationDatabaseException(result);
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>
@@ -672,6 +683,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredAp
         if (TryGetPropertyCaseInsensitive(element, "Tags", out JsonElement tagsElement) && tagsElement.ValueKind == JsonValueKind.Array)
         {
             app.Tags = tagsElement.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.String)
                 .Select(e => e.GetString())
                 .Where(s => !string.IsNullOrEmpty(s))
                 .Cast<string>()
@@ -682,6 +694,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredAp
         if (TryGetPropertyCaseInsensitive(element, "EnvironmentRestrictions", out JsonElement envElement) && envElement.ValueKind == JsonValueKind.Array)
         {
             app.EnvironmentRestrictions = envElement.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.String)
                 .Select(e => e.GetString())
                 .Where(s => !string.IsNullOrEmpty(s))
                 .Cast<string>()
@@ -1230,14 +1243,10 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredAp
     /// </summary>
     private static int GetIntProperty(JsonElement element, string propertyName, int defaultValue = 0)
     {
-        if (TryGetPropertyCaseInsensitive(element, propertyName, out JsonElement prop))
-        {
-            if (prop.ValueKind == JsonValueKind.Number)
-            {
-                return prop.GetInt32();
-            }
-        }
-        return defaultValue;
+        return TryGetPropertyCaseInsensitive(element, propertyName, out JsonElement prop) &&
+               JsonHelper.TryGetWholeNumber(prop, out int value)
+            ? value
+            : defaultValue;
     }
 
     /// <summary>

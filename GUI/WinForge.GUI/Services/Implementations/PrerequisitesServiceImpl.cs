@@ -68,7 +68,7 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
         RefreshEnvironmentVariables();
 
         // Asked after the refresh, so that a Chocolatey just installed is found on the new PATH.
-        ChocolateyProgram chocolatey = _chocolatey.Find();
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find);
 
         string script = @"
 $result = @{}

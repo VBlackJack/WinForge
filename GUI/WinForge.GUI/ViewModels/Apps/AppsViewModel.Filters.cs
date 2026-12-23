@@ -153,17 +153,17 @@ public partial class AppsViewModel
     private bool _showLogsColumn = true;
 
     /// <summary>
-    /// Resets column visibility to defaults (shows essential columns only).
+    /// Resets column visibility to defaults (every column shown).
     /// </summary>
     [RelayCommand]
     private void ResetColumnsToDefaults()
     {
         ShowFavoritesColumn = true;
-        ShowVersionColumn = false;
+        ShowVersionColumn = true;
         ShowStatusColumn = true;
         ShowCategoryColumn = true;
-        ShowSourcesColumn = false;
-        ShowLogsColumn = false;
+        ShowSourcesColumn = true;
+        ShowLogsColumn = true;
         SaveFilterState();
     }
 
@@ -235,11 +235,11 @@ public partial class AppsViewModel
             settings.AppsLastSelectedCategory = SelectedCategory ?? string.Empty;
             settings.AppsLastStatusFilter = (int)SelectedStatusFilter;
             settings.AppsShowFavoritesColumn = ShowFavoritesColumn;
-            settings.AppsShowVersionColumn = ShowVersionColumn;
+            settings.AppsVersionColumnVisible = ShowVersionColumn;
             settings.AppsShowStatusColumn = ShowStatusColumn;
             settings.AppsShowCategoryColumn = ShowCategoryColumn;
-            settings.AppsShowSourcesColumn = ShowSourcesColumn;
-            settings.AppsShowLogsColumn = ShowLogsColumn;
+            settings.AppsSourcesColumnVisible = ShowSourcesColumn;
+            settings.AppsLogsColumnVisible = ShowLogsColumn;
             if (!_settingsService.SaveSettings(settings))
             {
                 _logger.LogWarning("Failed to save filter state: settings persistence returned false");
@@ -313,6 +313,7 @@ public partial class AppsViewModel
     private async Task RefreshAsync()
     {
         // Clear cache to force reload
+        _catalogRefresher?.Invalidate();
         await InitializeAsync();
     }
 

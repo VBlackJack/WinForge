@@ -19,6 +19,8 @@
              Centralised so the visual is not hardcoded inline as a Run.Text literal,
              which would trip LocalizationAuditTests.AllXamlFiles_ShouldNotContainHardcodedStrings. -->
         <sys:String x:Key="AppsCounterSeparator" xml:space="preserve">  ·  </sys:String>
+        <!-- A DataGrid column is in no visual tree: it reaches the view model through this. -->
+        <helpers:BindingProxy x:Key="ViewModelProxy" Data="{Binding}"/>
     </UserControl.Resources>
 
     <!-- Dialog overlay -->
@@ -285,10 +287,42 @@
                     <ui:Button Command="{Binding PreviewSelectedCommand}"
                                Style="{StaticResource SecondaryButton}"
                                AutomationProperties.AutomationId="PreviewSelected"
-                               Content="{loc:Loc Preflight_Title}"
                                ToolTip="{loc:Loc Preflight_Explanation}"
                                AutomationProperties.Name="{loc:Loc Preflight_Title}"
-                               Margin="{StaticResource InlineGapSmall}"/>
+                               Margin="{StaticResource InlineGapSmall}">
+                        <!-- The ring covers the label: a button that grew would move the whole header. -->
+                        <Grid>
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPreparingPreview}" Value="True">
+                                                <Setter Property="Visibility" Value="Hidden"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{loc:Loc Preflight_Title}"/>
+                            </Border>
+                            <ui:ProgressRing x:Name="PreviewProgress"
+                                             IsIndeterminate="True"
+                                             Width="16"
+                                             Height="16"
+                                             HorizontalAlignment="Center"
+                                             AutomationProperties.Name="{loc:Loc Preflight_Running}"
+                                             Visibility="{Binding IsPreparingPreview, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </Grid>
+                    </ui:Button>
+                    <!-- Read by screen readers only: it takes no room. -->
+                    <Canvas Width="0" Height="0">
+                        <TextBlock x:Name="PreviewAnnouncement"
+                                   Text="{loc:Loc Preflight_Running}"
+                                   Opacity="0"
+                                   IsHitTestVisible="False"
+                                   Visibility="{Binding IsPreparingPreview, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   IsVisibleChanged="LiveRegion_IsVisibleChanged"/>
+                    </Canvas>
         </WrapPanel>
 
         </WrapPanel>
@@ -1153,7 +1187,7 @@
 
                         <!-- Favorites Column -->
                         <DataGridTemplateColumn Width="Auto" MinWidth="40" SortMemberPath="IsFavorite"
-                                                Visibility="{Binding DataContext.ShowFavoritesColumn, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                Visibility="{Binding Data.ShowFavoritesColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate DataType="{x:Type models:ApplicationModel}">
                                     <ui:Button Style="{StaticResource FavoriteIconButton}"
@@ -1225,12 +1259,14 @@
                                                    FontSize="{StaticResource FontSizeCaption}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                    TextTrimming="CharacterEllipsis"
+                                                   HorizontalAlignment="Left"
                                                    MaxWidth="350"/>
                                         <!-- Install Notes -->
                                         <TextBlock Text="{Binding InstallNotes}"
                                                    FontSize="{StaticResource FontSizeCaption}"
                                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                                                    TextWrapping="Wrap"
+                                                   HorizontalAlignment="Left"
                                                    MaxWidth="350"
                                                    Margin="0,2,0,0"
                                                    Visibility="{Binding InstallNotes, Converter={StaticResource NullableToVisibilityConverter}}"/>
@@ -1241,7 +1277,7 @@
 
                         <!-- Version Column (combined current + available) -->
                         <DataGridTemplateColumn Width="Auto" MinWidth="120" SortMemberPath="CurrentVersion"
-                                                Visibility="{Binding DataContext.ShowVersionColumn, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                Visibility="{Binding Data.ShowVersionColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="{loc:Loc Col_Version}"/>
                             </DataGridTemplateColumn.Header>
@@ -1277,7 +1313,7 @@
 
                         <!-- Status Column -->
                         <DataGridTemplateColumn Width="Auto" MinWidth="100" SortMemberPath="Status"
-                                                Visibility="{Binding DataContext.ShowStatusColumn, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                Visibility="{Binding Data.ShowStatusColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="{loc:Loc Col_Status}"/>
                             </DataGridTemplateColumn.Header>
@@ -1319,7 +1355,7 @@
 
                         <!-- Category Column -->
                         <DataGridTemplateColumn Width="Auto" MinWidth="100" SortMemberPath="Category"
-                                                Visibility="{Binding DataContext.ShowCategoryColumn, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                Visibility="{Binding Data.ShowCategoryColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="{loc:Loc Col_Category}"/>
                             </DataGridTemplateColumn.Header>
@@ -1340,7 +1376,7 @@
 
                         <!-- Sources Column -->
                         <DataGridTemplateColumn Width="Auto" MinWidth="100" SortMemberPath="Sources"
-                                                Visibility="{Binding DataContext.ShowSourcesColumn, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                Visibility="{Binding Data.ShowSourcesColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="{loc:Loc Apps_Col_Sources}"/>
                             </DataGridTemplateColumn.Header>
@@ -1370,7 +1406,7 @@
 
                         <!-- Logs Column -->
                         <DataGridTemplateColumn Width="60" MinWidth="60" SortMemberPath="LogOutput"
-                                                Visibility="{Binding DataContext.ShowLogsColumn, RelativeSource={RelativeSource AncestorType=DataGrid}, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                Visibility="{Binding Data.ShowLogsColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="{loc:Loc Col_Logs}" HorizontalAlignment="Center"/>
                             </DataGridTemplateColumn.Header>

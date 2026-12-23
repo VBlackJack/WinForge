@@ -9,6 +9,7 @@
  * specific language governing permissions and limitations under the License.
  */
 
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -16,6 +17,7 @@ using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
+using WinForge.GUI.Services.Resume;
 
 namespace WinForge.GUI.ViewModels;
 
@@ -26,12 +28,21 @@ public partial class AppsViewModel
     private async Task ReviewDeploymentAsync()
     {
         if (IsBusy) { return; }
-        string? path = await _fileDialogService.ShowOpenAsync(new FileDialogOptions(
-            PreflightText("History"), FileDialogFilters.JsonOnly,
-            InitialDirectory: _pathService.GetUserDataPath("state")));
-        if (path is null) { return; }
         try
         {
+            string history = _pathService.GetUserDataPath("state");
+            // An empty file picker explains nothing to someone who never deployed.
+            if (!Directory.Exists(history) || !Directory.EnumerateFiles(history, "*.json").Any())
+            {
+                // Completed records are pruned: only say that there is none to show now.
+                await _dialogService.ShowInfoAsync(PreflightText("History"), string.Format(
+                    CultureInfo.CurrentCulture, PreflightText("NoHistory"),
+                    (int)BatchResumeService.DefaultStaleAfter.TotalDays));
+                return;
+            }
+            string? path = await _fileDialogService.ShowOpenAsync(new FileDialogOptions(
+                PreflightText("History"), FileDialogFilters.JsonOnly, InitialDirectory: history));
+            if (path is null) { return; }
             JsonSerializerOptions options = new() { PropertyNameCaseInsensitive = true };
             options.Converters.Add(new JsonStringEnumConverter());
             BatchCheckpoint? checkpoint = JsonSerializer.Deserialize<BatchCheckpoint>(await File.ReadAllTextAsync(path), options);

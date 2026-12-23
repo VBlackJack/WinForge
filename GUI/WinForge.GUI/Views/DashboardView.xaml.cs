@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
+using WinForge.GUI.ViewModels;
 
 namespace WinForge.GUI.Views;
 
@@ -24,8 +27,30 @@ namespace WinForge.GUI.Views;
 /// </summary>
 public partial class DashboardView : UserControl
 {
+    private static readonly TimeSpan LastCheckRefreshInterval = TimeSpan.FromMinutes(1);
+
     public DashboardView()
     {
         InitializeComponent();
+        LastCheckTimer = new DispatcherTimer { Interval = LastCheckRefreshInterval };
+        LastCheckTimer.Tick += (_, _) => RefreshLastCheck();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
+
+    /// <summary>
+    /// Keeps the age of the last check current while the page is on screen only.
+    /// </summary>
+    internal DispatcherTimer LastCheckTimer { get; }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        // The page is cached: the text is as old as the last time it was shown
+        RefreshLastCheck();
+        LastCheckTimer.Start();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => LastCheckTimer.Stop();
+
+    private void RefreshLastCheck() => (DataContext as DashboardViewModel)?.RefreshLastScanDisplay();
 }
