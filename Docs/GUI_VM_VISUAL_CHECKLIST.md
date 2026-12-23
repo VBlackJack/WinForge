@@ -124,6 +124,7 @@ Expected:
 4. Restart app and confirm all 3 settings persisted.
 5. Enter an invalid time, then a past date, for a scheduled deployment: each is explained.
 6. With an old, unprotected schedule, confirm that the list asks to delete and recreate it.
+7. At the minimum window size, create a one-time schedule in the past: the reason is at the bottom of the page with a red icon, and NVDA says it. Click again: NVDA says it again. Change tab: it goes. Then change the theme: the message has a green icon and stays until you change tab or page. Repeat in high contrast.
 
 Expected:
 - Toggles take effect immediately.

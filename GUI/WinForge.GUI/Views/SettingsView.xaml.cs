@@ -15,6 +15,7 @@
  */
 
 using System.Windows.Controls;
+using System.Windows.Data;
 
 namespace WinForge.GUI.Views;
 
@@ -26,8 +27,39 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        // The page is cached: its last result would still be there at the next visit
+        Unloaded += (_, _) => ForgetLastResult();
     }
 
     private void ScheduledTime_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) =>
         (DataContext as ViewModels.SettingsViewModel)?.CommitScheduledTime();
+
+    private void LiveText_TargetUpdated(object sender, DataTransferEventArgs e)
+    {
+        if (sender is not TextBlock { Text.Length: > 0 } text)
+        {
+            return;
+        }
+
+        // A long message starts at its first line, wherever the previous one was left
+        (text.Parent as ScrollViewer)?.ScrollToTop();
+        AppsView.QueueLiveRegion(text, bringIntoView: false);
+    }
+
+    // The lists inside the tabs raise the same event: only the tab strip counts
+    private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, sender))
+        {
+            ForgetLastResult();
+        }
+    }
+
+    private void ForgetLastResult()
+    {
+        if (DataContext is ViewModels.SettingsViewModel viewModel)
+        {
+            viewModel.StatusMessage = null;
+        }
+    }
 }

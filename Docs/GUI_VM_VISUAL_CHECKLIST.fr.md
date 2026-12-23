@@ -44,6 +44,7 @@ Résultat attendu : aucune action importante coupée ou inaccessible, aucun chev
 | Journaux | Filtres, effacement et suppression visibles sans barre de défilement horizontale à la largeur minimale, à `1366x768` et `150%` ; dates au format régional |
 | Paramètres | Thème, animations et contraste appliqués immédiatement et conservés après redémarrage |
 | Paramètres | Heure invalide ou date passée d'une planification expliquée ; une ancienne planification non protégée demande à être supprimée puis recréée |
+| Paramètres | À la taille minimale, planification unique dans le passé : raison en bas de page avec une icône rouge, lue par NVDA, et lue de nouveau au second clic ; elle disparaît au changement d'onglet. Changement de thème : message avec une icône verte, présent jusqu'au changement d'onglet ou de page. À refaire en contraste élevé |
 | Suivi | Visionneuse de journaux et boutons entièrement accessibles à la taille minimale |
 
 ## Accessibilité

@@ -14,6 +14,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Title -->
@@ -25,7 +26,8 @@
 
         <!-- Settings Content with Tabs -->
         <TabControl Grid.Row="1"
-                    TabStripPlacement="Top">
+                    TabStripPlacement="Top"
+                    SelectionChanged="Tabs_SelectionChanged">
 
             <!-- Appearance & Language Tab -->
             <TabItem AutomationProperties.Name="{loc:Loc Settings_Tab_Appearance}">
@@ -628,6 +630,17 @@
                                              Visibility="{Binding IsLoadingScheduledDeployments, Converter={StaticResource BooleanToVisibilityConverter}}"
                                              Margin="0,0,0,12"/>
 
+                                <!-- Why the schedules are not listed: it stays until a load succeeds -->
+                                <TextBlock x:Name="ScheduleLoadErrorText"
+                                           Text="{Binding ScheduleLoadError, NotifyOnTargetUpdated=True}"
+                                           TargetUpdated="LiveText_TargetUpdated"
+                                           AutomationProperties.LiveSetting="Polite"
+                                           FontSize="{StaticResource FontSizeCaption}"
+                                           Foreground="{DynamicResource ErrorTextBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="{StaticResource BlockGap}"
+                                           Visibility="{Binding ScheduleLoadError, Converter={StaticResource NullableToVisibilityConverter}}"/>
+
                                 <!-- Empty State -->
                                 <TextBlock Text="{loc:Loc ScheduledDeployment_Empty}"
                                            FontSize="{StaticResource FontSizeCaption}"
@@ -795,25 +808,51 @@
                                        Margin="24,0,0,0"/>
                             </Grid>
                         </Border>
-
-                        <!-- Status Message -->
-                        <Border Padding="12" Margin="0,16,0,0"
-                                              CornerRadius="{StaticResource RadiusMedium}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                              Visibility="{Binding StatusMessage, Converter={StaticResource NullableToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="CheckmarkCircle24"
-                                                          Width="20" Height="20"
-                                                          VerticalAlignment="Center"
-                                                          Foreground="{DynamicResource SystemFillColorSuccessBrush}"
-                                                          Margin="0,0,8,0"/>
-                                <TextBlock Text="{Binding StatusMessage}"
-                                           FontSize="{StaticResource FontSizeCaption}"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>
+
+        <!-- Result of the last action: outside the tabs, so that each of them shows it -->
+        <Border Grid.Row="2"
+                x:Name="StatusMessageBar"
+                Padding="12" Margin="0,16,0,0"
+                CornerRadius="{StaticResource RadiusMedium}"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                Visibility="{Binding StatusMessage, Converter={StaticResource NullableToVisibilityConverter}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <ui:SymbolIcon x:Name="StatusMessageIcon"
+                               Width="20" Height="20"
+                               VerticalAlignment="Top"
+                               Margin="{StaticResource InlineGapSmall}">
+                    <ui:SymbolIcon.Style>
+                        <Style TargetType="ui:SymbolIcon">
+                            <Setter Property="Symbol" Value="ErrorCircle24"/>
+                            <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsStatusSuccess}" Value="True">
+                                    <Setter Property="Symbol" Value="CheckmarkCircle24"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ui:SymbolIcon.Style>
+                </ui:SymbolIcon>
+                <!-- A PowerShell error can be very long: it scrolls instead of pushing the tabs out -->
+                <ScrollViewer Grid.Column="1" MaxHeight="120" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="StatusMessageText"
+                               Text="{Binding StatusMessage, NotifyOnTargetUpdated=True}"
+                               TargetUpdated="LiveText_TargetUpdated"
+                               AutomationProperties.LiveSetting="Polite"
+                               FontSize="{StaticResource FontSizeCaption}"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"/>
+                </ScrollViewer>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>
