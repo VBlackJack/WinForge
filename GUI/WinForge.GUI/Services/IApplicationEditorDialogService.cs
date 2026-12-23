@@ -24,6 +24,11 @@ namespace WinForge.GUI.Services;
 public interface IApplicationEditorDialogService
 {
     /// <summary>
+    /// Whether the editor writes the application itself before returning it.
+    /// </summary>
+    bool SavesApplication { get; }
+
+    /// <summary>
     /// Shows the add application editor and returns the saved application, or null when cancelled.
     /// </summary>
     Task<EditableApplicationModel?> ShowAddDialogAsync(EditableApplicationModel? initialApplication = null);

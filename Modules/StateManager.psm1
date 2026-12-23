@@ -531,11 +531,14 @@ function Add-InstallationRollbackEntry {
     )
 
     if ($WasInstalled -or -not $Result.Success -or $Result.AlreadyInstalled) { return }
-    $identifier = switch ($Result.Method) {
-        'Winget' { $Application.Sources.Winget }
-        'Chocolatey' { $Application.Sources.Chocolatey }
-        'Store' { $Application.Sources.Store }
-        default { $null }
+    # An added or imported entry holds only the sources it uses
+    $identifier = $null
+    if ($Result.Method -in @('Winget', 'Chocolatey', 'Store')) {
+        $sources = $Application.PSObject.Properties['Sources']
+        if ($sources -and $sources.Value) {
+            $source = $sources.Value.PSObject.Properties[$Result.Method]
+            if ($source) { $identifier = $source.Value }
+        }
     }
     Add-RollbackEntry -AppName $Application.Name -Method $Result.Method -Identifier $identifier
 }

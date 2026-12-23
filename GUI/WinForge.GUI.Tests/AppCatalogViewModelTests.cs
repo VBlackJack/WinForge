@@ -810,6 +810,8 @@ internal sealed class TestApplicationEditorDialogService : IApplicationEditorDia
     private readonly Queue<EditableApplicationModel?> _addResults = new();
     private readonly Queue<EditableApplicationModel?> _editResults = new();
 
+    public bool SavesApplication { get; init; }
+
     public int ShowAddCallCount { get; private set; }
 
     public int ShowEditCallCount { get; private set; }

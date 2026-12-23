@@ -872,6 +872,78 @@ Describe 'ApplicationDatabase Extended Coverage' {
         }
     }
 
+    Context 'Import and export' {
+        BeforeEach {
+            $backupsRoot = $script:TempBackupsRoot
+            Mock Get-WinForgeDirectory { $backupsRoot } -ModuleName ApplicationDatabase
+
+            $script:ImportPath = Join-Path $script:TempRoot 'import.json'
+
+            # One application changed, one new, one without a name
+            $fixture = New-TestApplicationDatabaseFixture
+            $changed = $fixture.Applications.BaseApp
+            $changed.Description = 'Changed by the user'
+            $newTool = $fixture.Applications.DepApp | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $newTool.Name = 'New Tool'
+            $invalid = $fixture.Applications.DepApp | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $invalid.Name = ''
+            [PSCustomObject]@{
+                Applications = [PSCustomObject]@{ BaseApp = $changed; NewTool = $newTool; NoName = $invalid }
+            } | ConvertTo-Json -Depth 20 | Set-Content -Path $script:ImportPath -Encoding UTF8
+        }
+
+        It 'Should import with mode <Mode>' -ForEach @(
+            @{ Mode = 'Merge'; Added = 1; Updated = 0; Skipped = 2; Ids = 'BaseApp,DepApp,NewTool'; Description = 'Base test app' }
+            @{ Mode = 'Replace'; Added = 1; Updated = 1; Skipped = 1; Ids = 'BaseApp,DepApp,NewTool'; Description = 'Changed by the user' }
+            @{ Mode = 'ReplaceAll'; Added = 2; Updated = 0; Skipped = 1; Ids = 'BaseApp,NewTool'; Description = 'Changed by the user' }
+        ) {
+            $result = Import-ApplicationsFromFile -Path $script:ImportPath -Mode $Mode
+
+            $result.Success | Should -Be $true
+            $result.Added | Should -Be $Added
+            $result.Updated | Should -Be $Updated
+            $result.Skipped | Should -Be $Skipped
+            @($result.Errors).Count | Should -Be 1
+            $result.BackupPath | Should -Exist
+
+            $db = Get-ApplicationDatabase -ForceReload
+            (@($db.Applications.PSObject.Properties.Name) -join ',') | Should -Be $Ids
+            $db.TotalApplications | Should -Be @($Ids -split ',').Count
+            $db.Categories.Utilities.DisplayName | Should -Be 'Utilities'
+            $db.Applications.BaseApp.Description | Should -Be $Description
+            @($db.Applications.BaseApp.Dependencies).Count | Should -Be 2
+        }
+
+        It 'Should import an exported file with mode <Mode>' -ForEach @(
+            @{ Mode = 'Merge'; Added = 0; Updated = 0; Skipped = 2 }
+            @{ Mode = 'Replace'; Added = 0; Updated = 2; Skipped = 0 }
+            @{ Mode = 'ReplaceAll'; Added = 2; Updated = 0; Skipped = 0 }
+        ) {
+            Export-ApplicationsToFile -AppIds 'BaseApp', 'DepApp' -Path $script:ImportPath | Should -Be $true
+
+            $result = Import-ApplicationsFromFile -Path $script:ImportPath -Mode $Mode
+
+            $result.Success | Should -Be $true
+            $result.Added | Should -Be $Added
+            $result.Updated | Should -Be $Updated
+            $result.Skipped | Should -Be $Skipped
+            $db = Get-ApplicationDatabase -ForceReload
+            (@($db.Applications.PSObject.Properties.Name) -join ',') | Should -Be 'BaseApp,DepApp'
+            $db.Applications.DepApp.Sources.Winget | Should -Be 'Contoso.DepApp'
+        }
+
+        It 'Should leave the database unchanged when the file is not JSON' {
+            Set-Content -Path $script:ImportPath -Value 'not json' -Encoding UTF8
+            $before = (Get-FileHash -Path $script:TempDatabasePath).Hash
+
+            $result = Import-ApplicationsFromFile -Path $script:ImportPath -Mode ReplaceAll
+
+            $result.Success | Should -Be $false
+            $result.Error | Should -Not -BeNullOrEmpty
+            (Get-FileHash -Path $script:TempDatabasePath).Hash | Should -Be $before
+        }
+    }
+
     Context 'Cache and File Change Helpers' {
         It 'Should clear cache and detect file modification state' {
             InModuleScope ApplicationDatabase -Parameters @{ TempDatabasePath = $script:TempDatabasePath } {

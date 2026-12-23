@@ -2197,7 +2197,10 @@
     },
     "import": {
       "file_not_found": "Fichier introuvable : {Path}",
-      "no_applications": "Aucune application trouvee dans le fichier d'importation"
+      "no_applications": "Aucune application trouvee dans le fichier d'importation",
+      "invalid_entry": "Application '{AppId}' invalide : {Reasons}",
+      "not_an_object": "L'entrée n'est pas une définition d'application",
+      "nothing_accepted": "Aucune application du fichier n'a été acceptée : le catalogue est inchangé"
     },
     "export": {
       "failed": "Echec de l'exportation : {Error}"

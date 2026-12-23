@@ -153,6 +153,14 @@
     <value>Redone: {0}</value>
     <comment>Toast message when action is redone (0=action description)</comment>
   </data>
+  <data name="Undo_UndoFailed" xml:space="preserve">
+    <value>Could not undo: {0}</value>
+    <comment>Status when an undo fails (0=action description)</comment>
+  </data>
+  <data name="Undo_RedoFailed" xml:space="preserve">
+    <value>Could not redo: {0}</value>
+    <comment>Status when a redo fails (0=action description)</comment>
+  </data>
   <data name="Undo_Action" xml:space="preserve">
     <value>action</value>
     <comment>Generic action fallback text</comment>
@@ -2959,6 +2967,12 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
   <data name="AppCatalog_ImportError" xml:space="preserve">
     <value>Import failed: {0}</value>
     <comment>Import error message</comment>
+  </data>
+  <data name="AppCatalog_ImportSkipped" xml:space="preserve">
+    <value>Skipped: {0}</value>
+  </data>
+  <data name="AppCatalog_ImportReasonsTruncated" xml:space="preserve">
+    <value>Only the first {0} reasons are shown, out of {1}.</value>
   </data>
   <data name="AppCatalog_ExportSuccess" xml:space="preserve">
     <value>Exported {0} applications successfully</value>

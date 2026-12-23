@@ -25,6 +25,14 @@ namespace WinForge.GUI.Tests;
 public class ApplicationEditorDialogServiceTests
 {
     [Fact]
+    public void SavesApplication_IsTrue_SinceTheEditorWritesTheCatalogue()
+    {
+        IApplicationEditorDialogService service = new ApplicationEditorDialogService();
+
+        Assert.True(service.SavesApplication);
+    }
+
+    [Fact]
     public async Task ShowAddDialogAsync_WhenDialogReturnsApplication_ReturnsApplication()
     {
         // Arrange
