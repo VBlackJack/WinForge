@@ -313,7 +313,8 @@ function Invoke-NativeCommandUtf8 {
                             $process.Kill($true)
                         } else {
                             $ErrorActionPreference = 'Continue'
-                            & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F 2>&1 | Out-Null
+                            # Not through an environment variable, which a user can set
+                            & ([System.IO.Path]::Combine([Environment]::SystemDirectory, 'taskkill.exe')) /PID $process.Id /T /F 2>&1 | Out-Null
                             if (-not $process.HasExited) { $process.Kill() }
                         }
                     } catch {

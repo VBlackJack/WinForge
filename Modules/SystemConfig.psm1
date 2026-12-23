@@ -1086,6 +1086,9 @@ function Set-PrivacyConfiguration {
 
 # === POWER PLAN HELPERS ===
 
+# By its full path: a bare name would be looked for through PATH
+$script:PowerCfgPath = [System.IO.Path]::Combine([Environment]::SystemDirectory, 'powercfg.exe')
+
 function Invoke-PowerPlanActivation {
     [CmdletBinding()]
     param(
@@ -1093,7 +1096,7 @@ function Invoke-PowerPlanActivation {
         [string]$Guid
     )
 
-    & powercfg.exe /setactive $Guid
+    & $script:PowerCfgPath /setactive $Guid
     if ($LASTEXITCODE -ne 0) {
         throw "powercfg.exe exit code $LASTEXITCODE"
     }
@@ -1104,7 +1107,7 @@ function Get-ActivePowerPlan {
     [OutputType([string])]
     param()
 
-    return (@(& powercfg.exe /getactivescheme) -join ' ').Trim()
+    return (@(& $script:PowerCfgPath /getactivescheme) -join ' ').Trim()
 }
 
 # === PERFORMANCE CONFIGURATION ===
