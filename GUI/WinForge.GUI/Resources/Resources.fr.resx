@@ -138,6 +138,12 @@
   <data name="Undo_ActionRedone" xml:space="preserve">
     <value>Rétabli : {0}</value>
   </data>
+  <data name="Undo_UndoFailed" xml:space="preserve">
+    <value>Impossible d'annuler : {0}</value>
+  </data>
+  <data name="Undo_RedoFailed" xml:space="preserve">
+    <value>Impossible de rétablir : {0}</value>
+  </data>
   <data name="Undo_Action" xml:space="preserve">
     <value>action</value>
   </data>
@@ -1995,11 +2001,20 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="AppCatalog_ImportError" xml:space="preserve">
     <value>Échec de l'import : {0}</value>
   </data>
+  <data name="AppCatalog_ImportSkipped" xml:space="preserve">
+    <value>Ignorées : {0}</value>
+  </data>
+  <data name="AppCatalog_ImportReasonsTruncated" xml:space="preserve">
+    <value>Seules les {0} premières raisons sont affichées, sur {1}.</value>
+  </data>
   <data name="AppCatalog_ExportSuccess" xml:space="preserve">
     <value>{0} applications exportées avec succès</value>
   </data>
   <data name="AppCatalog_ExportError" xml:space="preserve">
     <value>Échec de l'export des applications : {0}</value>
+  </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>Aucune raison n'a été donnée. Consultez le journal.</value>
   </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Importer</value>
@@ -2102,7 +2117,7 @@ Cette action est irréversible.</value>
     <value>Nom du package (ex: googlechrome)</value>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>ID de l'application Store (12 caractères)</value>
+    <value>ID de l'application Store (12 caractères, ou XP et 12 caractères)</value>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
     <value>Téléchargement direct</value>
@@ -2217,7 +2232,7 @@ Cette action est irréversible.</value>
     <value>Vérifier que le package existe dans le dépôt</value>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format : 12 caractères alphanumériques (ex: 9NBLGGH4NNS1)</value>
+    <value>Format : 12 caractères alphanumériques, avec un préfixe XP facultatif (ex: 9NBLGGH4NNS1)</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
     <value>Type d'installéur</value>

@@ -202,6 +202,8 @@ public class Resources
     // Undo/Redo
     public static string Undo_ActionUndone => ResourceManager.GetString("Undo_ActionUndone", resourceCulture);
     public static string Undo_ActionRedone => ResourceManager.GetString("Undo_ActionRedone", resourceCulture);
+    public static string Undo_UndoFailed => ResourceManager.GetString("Undo_UndoFailed", resourceCulture);
+    public static string Undo_RedoFailed => ResourceManager.GetString("Undo_RedoFailed", resourceCulture);
     public static string Undo_Action => ResourceManager.GetString("Undo_Action", resourceCulture);
     public static string Undo_AddApplication => ResourceManager.GetString("Undo_AddApplication", resourceCulture);
     public static string Undo_EditApplication => ResourceManager.GetString("Undo_EditApplication", resourceCulture);
@@ -753,8 +755,11 @@ public class Resources
     // Import/Export
     public static string AppCatalog_ImportSuccess => ResourceManager.GetString("AppCatalog_ImportSuccess", resourceCulture);
     public static string AppCatalog_ImportError => ResourceManager.GetString("AppCatalog_ImportError", resourceCulture);
+    public static string AppCatalog_ImportSkipped => ResourceManager.GetString("AppCatalog_ImportSkipped", resourceCulture);
+    public static string AppCatalog_ImportReasonsTruncated => ResourceManager.GetString("AppCatalog_ImportReasonsTruncated", resourceCulture);
     public static string AppCatalog_ExportSuccess => ResourceManager.GetString("AppCatalog_ExportSuccess", resourceCulture);
     public static string AppCatalog_ExportError => ResourceManager.GetString("AppCatalog_ExportError", resourceCulture);
+    public static string AppCatalog_ExportNoReason => ResourceManager.GetString("AppCatalog_ExportNoReason", resourceCulture);
     public static string AppCatalog_Import => ResourceManager.GetString("AppCatalog_Import", resourceCulture);
     public static string AppCatalog_Export => ResourceManager.GetString("AppCatalog_Export", resourceCulture);
     public static string AppCatalog_ExportSelected => ResourceManager.GetString("AppCatalog_ExportSelected", resourceCulture);

@@ -402,6 +402,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             string message = string.Format(Loc.Undo_ActionUndone, description ?? "");
             _toastService.ShowInfo(message);
         }
+        else
+        {
+            _toastService.ShowError(string.Format(Loc.Undo_UndoFailed, description ?? Loc.Undo_Action));
+        }
     }
 
     private async Task RedoAsync()
@@ -413,6 +417,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             string message = string.Format(Loc.Undo_ActionRedone, description ?? "");
             _toastService.ShowInfo(message);
+        }
+        else
+        {
+            _toastService.ShowError(string.Format(Loc.Undo_RedoFailed, description ?? Loc.Undo_Action));
         }
     }
 

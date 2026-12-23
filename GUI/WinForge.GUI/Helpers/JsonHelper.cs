@@ -52,6 +52,25 @@ internal static class JsonHelper
     }
 
     /// <summary>
+    /// Reads a whole number, written with or without a decimal point. Anything else,
+    /// a fraction included, is not one.
+    /// </summary>
+    public static bool TryGetWholeNumber(JsonElement element, out int value)
+    {
+        value = 0;
+        if (element.ValueKind != JsonValueKind.Number ||
+            !element.TryGetDouble(out double number) ||
+            number != Math.Truncate(number) ||
+            number is < int.MinValue or > int.MaxValue)
+        {
+            return false;
+        }
+
+        value = (int)number;
+        return true;
+    }
+
+    /// <summary>
     /// Safely gets an integer from a JsonElement by property name.
     /// </summary>
     /// <param name="element">The JSON element to read from.</param>
@@ -61,9 +80,9 @@ internal static class JsonHelper
     public static int GetJsonInt(JsonElement element, string propertyName, int defaultValue = 0)
     {
         if (element.TryGetProperty(propertyName, out JsonElement prop) &&
-            prop.ValueKind == JsonValueKind.Number)
+            TryGetWholeNumber(prop, out int value))
         {
-            return prop.GetInt32();
+            return value;
         }
         return defaultValue;
     }

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -93,8 +94,11 @@ internal static partial class PackageMatcher
 {
     private static readonly TimeSpan ListMatchTimeout = TimeSpan.FromSeconds(1);
 
-    private static readonly Lazy<IReadOnlyDictionary<string, CatalogueIdentity>> ShippedIdentities =
-        new(LoadShippedIdentities);
+    private static readonly object IdentitiesLock = new object();
+    private static IReadOnlyDictionary<string, CatalogueIdentity> _identities =
+        new Dictionary<string, CatalogueIdentity>();
+    private static string? _identitiesPath;
+    private static bool _identitiesStale = true;
 
     /// <summary>
     /// Finds the detected package corresponding to a catalog application.
@@ -116,7 +120,7 @@ internal static partial class PackageMatcher
             return ruleResult;
         }
 
-        identity ??= ShippedIdentities.Value.GetValueOrDefault(app.AppId) ?? CatalogueIdentity.None;
+        identity ??= Identities.GetValueOrDefault(app.AppId) ?? CatalogueIdentity.None;
 
         // Rule results are answers about their own application, not installed packages.
         HashSet<InstalledPackageInfo> ruleAnswers = detectionResult.RuleResults.Values
@@ -250,8 +254,51 @@ internal static partial class PackageMatcher
             ListMatchTimeout);
     }
 
-    /// <summary>Identities of the shipped catalogue, by application key.</summary>
-    internal static IReadOnlyDictionary<string, CatalogueIdentity> Identities => ShippedIdentities.Value;
+    /// <summary>
+    /// Identities of the catalogue, by application key. A file that cannot be read leaves
+    /// the earlier ones and is read again at the next use.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, CatalogueIdentity> Identities
+    {
+        get
+        {
+            lock (IdentitiesLock)
+            {
+                if (_identitiesStale)
+                {
+                    try
+                    {
+                        _identities = LoadIdentities(_identitiesPath ?? GetCataloguePath(new RepositoryPathService()));
+                        _identitiesStale = false;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+                    {
+                        Trace.WriteLine($"Catalogue identities not read: {ex.Message}");
+                    }
+                }
+
+                return _identities;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Has the identities read again at the next use, from the given repository or, when
+    /// omitted, from the shipped one.
+    /// </summary>
+    internal static void InvalidateIdentities(IRepositoryPathService? paths = null)
+    {
+        lock (IdentitiesLock)
+        {
+            _identitiesPath = paths is null ? null : GetCataloguePath(paths);
+            _identitiesStale = true;
+        }
+    }
+
+    private static string GetCataloguePath(IRepositoryPathService paths) => paths.GetPath(
+        WinForgePathNames.AppsDirectoryName,
+        WinForgePathNames.DatabaseDirectoryName,
+        WinForgePathNames.ApplicationsDatabaseFileName);
 
     private static bool IsSame(string value, string? expected)
     {
@@ -336,14 +383,10 @@ internal static partial class PackageMatcher
         return candidates;
     }
 
-    private static IReadOnlyDictionary<string, CatalogueIdentity> LoadShippedIdentities()
+    private static IReadOnlyDictionary<string, CatalogueIdentity> LoadIdentities(string path)
     {
         Dictionary<string, CatalogueIdentity> identities =
             new Dictionary<string, CatalogueIdentity>(StringComparer.OrdinalIgnoreCase);
-        string path = new RepositoryPathService().GetPath(
-            WinForgePathNames.AppsDirectoryName,
-            WinForgePathNames.DatabaseDirectoryName,
-            WinForgePathNames.ApplicationsDatabaseFileName);
         if (!File.Exists(path))
         {
             return identities;

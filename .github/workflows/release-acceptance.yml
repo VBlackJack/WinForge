@@ -1,0 +1,211 @@
+name: Release acceptance
+
+# Proves that the package of a CI run really works on a disposable machine.
+# Started by hand and never a required check: an outage of a vendor must not block a pull request.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id of the CI run that built the package'
+        required: true
+      artifact_name:
+        description: 'Name of the package artifact, for example WinForge_v2026090801'
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: ${{ inputs.run_id }}
+  ARTIFACT_NAME: ${{ inputs.artifact_name }}
+
+jobs:
+  engine:
+    name: Engine acceptance
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      # The deployment installs PowerShell 7 with winget. An upgrade made then would replace
+      # the pwsh that runs the harness, so it is made before the first pwsh step.
+      - name: Bring PowerShell 7 up to date
+        shell: powershell
+        run: |
+          winget install --id Microsoft.PowerShell --exact --silent --accept-package-agreements --accept-source-agreements
+          # Success, no applicable update, already installed
+          $accepted = 0, -1978335189, -1978335135
+          if ($accepted -notcontains $LASTEXITCODE) { throw "winget ended with $LASTEXITCODE" }
+          exit 0
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check the inputs
+        shell: pwsh
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'run_id must be digits only.' }
+          if ($env:ARTIFACT_NAME -notmatch '^[A-Za-z0-9._-]+$') { throw 'artifact_name has unexpected characters.' }
+
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: artifact
+
+      - name: Extract as a download
+        id: extract
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $package = Join-Path $env:USERPROFILE 'Downloads\WinForge release package'
+          .\Tools\Expand-DownloadedRelease.ps1 -ArtifactDirectory artifact -Destination $package `
+            -RunId $env:RUN_ID -ArtifactName $env:ARTIFACT_NAME -Repository $env:GITHUB_REPOSITORY `
+            -IdentityPath results\engine\package-identity.json
+          "PACKAGE_ROOT=$package" >> $env:GITHUB_ENV
+
+      - name: Deploy three applications with the package
+        # A hung installer fails this step only: the guest scenarios still run
+        timeout-minutes: 75
+        shell: pwsh
+        run: |
+          # Files marked as downloaded would be refused or prompted for otherwise
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          .\Tools\Test-ReleaseAcceptance.ps1 -PackagePath $env:PACKAGE_ROOT -ReportDirectory results\engine `
+            -IdentityPath results\engine\package-identity.json -Confirm:$false
+
+      - name: Remove the preinstalled 7-Zip
+        id: clean
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          $entries = @(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like '7-Zip*' })
+          foreach ($entry in $entries) {
+            Write-Host "Removing $($entry.DisplayName)"
+            if ($entry.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$') {
+              $process = Start-Process msiexec.exe -ArgumentList '/x', $entry.PSChildName, '/qn', '/norestart' -Wait -PassThru
+            } else {
+              $process = Start-Process ($entry.UninstallString.Trim('"')) -ArgumentList '/S' -Wait -PassThru
+            }
+            if ($process.ExitCode -notin 0, 3010) { throw "Uninstall exit code $($process.ExitCode)" }
+          }
+          $program = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          $deadline = (Get-Date).AddMinutes(2)
+          while ((Test-Path -LiteralPath $program) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path -LiteralPath $program) { throw '7-Zip is still present.' }
+
+      - name: Install, update, roll back and run as SYSTEM
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' && steps.clean.outcome == 'success' }}
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          # Files marked as downloaded would be refused or prompted for otherwise
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          # The script of this checkout knows the runner; the modules under test are the package's
+          .\Tools\Test-GuestAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
+            -ReportPath results\guest\guest-acceptance.json -Confirm:$false
+
+      - name: Upload the engine results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-acceptance-engine
+          path: results
+          if-no-files-found: warn
+
+  application:
+    name: Application acceptance
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check the inputs
+        shell: pwsh
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'run_id must be digits only.' }
+          if ($env:ARTIFACT_NAME -notmatch '^[A-Za-z0-9._-]+$') { throw 'artifact_name has unexpected characters.' }
+
+      - name: Read dependency revision
+        id: dependencies
+        shell: pwsh
+        run: |
+          $revision = (Get-Content Config/build-dependencies.json -Raw | ConvertFrom-Json).ThemeForge.revision
+          if ($revision -notmatch '^[0-9a-f]{40}$') { throw 'Invalid ThemeForge revision' }
+          "themeforge=$revision" >> $env:GITHUB_OUTPUT
+
+      - name: Checkout ThemeForge (sibling dependency)
+        uses: actions/checkout@v7
+        with:
+          repository: VBlackJack/ThemeForge
+          path: ThemeForge
+          ref: ${{ steps.dependencies.outputs.themeforge }}
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: artifact
+
+      - name: Extract as a download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $package = Join-Path $env:USERPROFILE 'Downloads\WinForge release package'
+          .\Tools\Expand-DownloadedRelease.ps1 -ArtifactDirectory artifact -Destination $package `
+            -RunId $env:RUN_ID -ArtifactName $env:ARTIFACT_NAME -Repository $env:GITHUB_REPOSITORY `
+            -IdentityPath results\application\package-identity.json
+          "WINFORGE_UIA_PACKAGE_EXE=$(Join-Path $package 'GUI\WinForge.GUI.exe')" >> $env:GITHUB_ENV
+
+      - name: Set a full HD screen
+        shell: powershell
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop }
+          catch { Write-Host "::warning::The screen resolution was not changed: $($_.Exception.Message)" }
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "Screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+
+      - name: Drive the packaged application
+        timeout-minutes: 35
+        shell: pwsh
+        env:
+          WINFORGE_RUN_UIA: '1'
+          WINFORGE_UIA_ARTIFACTS: ${{ github.workspace }}\results\application\screenshots
+        run: |
+          dotnet test GUI/WinForge.GUI.UITests/WinForge.GUI.UITests.csproj --configuration Release `
+            --logger "trx;LogFileName=uia.trx" --results-directory results/application `
+            --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type mini
+
+      - name: Collect the application logs
+        if: always()
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:LOCALAPPDATA 'WinForge'
+          if (Test-Path -LiteralPath $data) {
+            $null = New-Item -ItemType Directory -Force results\application
+            Copy-Item -LiteralPath $data -Destination results\application\userdata -Recurse -Force
+          }
+
+      - name: Upload the application results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-acceptance-application
+          path: results
+          if-no-files-found: warn

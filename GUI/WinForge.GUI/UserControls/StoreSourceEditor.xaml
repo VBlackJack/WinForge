@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:loc="clr-namespace:WinForge.GUI.Resources"
+             xmlns:models="clr-namespace:WinForge.GUI.Models"
              mc:Ignorable="d"
              d:DesignHeight="140" d:DesignWidth="500">
 
@@ -49,9 +50,10 @@
                 </Grid.ColumnDefinitions>
 
                 <ui:TextBox Grid.Column="0"
+                         x:Name="StoreIdBox"
                          Text="{Binding StoreId, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
                          PlaceholderText="{loc:Loc AppEditor_StoreAppId}"
-                         MaxLength="12"
+                         MaxLength="{x:Static models:ApplicationSourcesModel.StoreIdMaxLength}"
                          CharacterCasing="Upper"
                          AutomationProperties.Name="{loc:Loc AppEditor_StoreAppId}"/>
 

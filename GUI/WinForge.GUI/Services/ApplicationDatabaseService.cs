@@ -20,6 +20,8 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using WinForge.GUI.Exceptions;
+using WinForge.GUI.Helpers;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services.PowerShell;
 using DataValidationContext = System.ComponentModel.DataAnnotations.ValidationContext;
@@ -33,7 +35,7 @@ namespace WinForge.GUI.Services;
 /// Service implementation for managing the application database.
 /// Uses PowerShell backend via IPowerShellBridge for database operations.
 /// </summary>
-public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposable
+public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredApplicationStore, IDisposable
 {
     private bool _disposed;
     private readonly IPowerShellBridge _powerShellBridge;
@@ -316,6 +318,58 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
     }
 
     /// <inheritdoc/>
+    public async Task<string?> GetStoredEntryAsync(string appId, CancellationToken cancellationToken = default)
+    {
+        JsonObject? applications = await ReadStoredApplicationsAsync(cancellationToken);
+        return string.IsNullOrWhiteSpace(appId) ? null : (applications?[appId] as JsonObject)?.ToJsonString();
+    }
+
+    /// <inheritdoc/>
+    public async Task<ApplicationSaveResult> RestoreStoredEntryAsync(
+        string appId,
+        string entryJson,
+        bool replaceExisting = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryJson);
+
+        await _operationLock.WaitAsync(cancellationToken);
+        try
+        {
+            string script = $@"
+                Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
+                $entry = @'
+{entryJson}
+'@ | ConvertFrom-Json
+                $result = Restore-Application -AppId '{PowerShellValidation.EscapeSingleQuoted(appId)}' -Entry $entry{(replaceExisting ? " -Replace" : string.Empty)}
+                $result | ConvertTo-Json -Depth 5 -Compress
+            ";
+
+            string result = await ExecutePowerShellAsync(script, cancellationToken);
+            if (string.IsNullOrWhiteSpace(result))
+            {
+                return new ApplicationSaveResult(false, Loc.Apps_SaveFailed);
+            }
+
+            using JsonDocument document = JsonDocument.Parse(result);
+            bool success = document.RootElement.TryGetProperty("Success", out JsonElement successProp) && successProp.GetBoolean();
+            if (!success)
+            {
+                string? error = GetStringProperty(document.RootElement, "Error");
+                return new ApplicationSaveResult(false, Loc.Apps_SaveFailed, string.IsNullOrEmpty(error) ? null : [error]);
+            }
+
+            OnDatabaseChanged(replaceExisting ? DatabaseChangedEventArgs.Updated(appId) : DatabaseChangedEventArgs.Added(appId));
+            return new ApplicationSaveResult(true);
+        }
+        finally
+        {
+            _operationLock.Release();
+        }
+    }
+
+    /// <inheritdoc/>
     public async Task<ApplicationValidationResult> ValidateApplicationAsync(
         EditableApplicationModel application,
         bool isNew,
@@ -486,6 +540,18 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
                 }
             }
 
+            // One reason for each entry the module skipped
+            if (root.TryGetProperty("Errors", out JsonElement skippedReasons) && skippedReasons.ValueKind == JsonValueKind.Array)
+            {
+                foreach (string? reason in skippedReasons.EnumerateArray().Select(element => element.GetString()))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                    {
+                        errors.Add(reason);
+                    }
+                }
+            }
+
             if (success)
             {
                 OnDatabaseChanged(new DatabaseChangedEventArgs
@@ -520,13 +586,23 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         string script = $@"
             Import-Module '{PowerShellValidation.EscapeSingleQuoted(Path.Join(_repositoryRoot, "Modules", "ApplicationDatabase.psm1"))}' -Force
             $appIds = @('{escapedIds}')
-            Export-ApplicationsToFile -AppIds $appIds -Path '{PowerShellValidation.EscapeSingleQuoted(filePath)}'
+            if (Export-ApplicationsToFile -AppIds $appIds -Path '{PowerShellValidation.EscapeSingleQuoted(filePath)}' -ErrorAction SilentlyContinue -ErrorVariable exportErrors) {{ 'True' }}
+            else {{ $exportErrors | Select-Object -Last 1 | ForEach-Object {{ $_.ToString() }} }}
         ";
 
-        string result = await ExecutePowerShellAsync(script, cancellationToken);
+        // Called directly: a failure of PowerShell itself is a reason the user must see too.
+        string result = (await _powerShellBridge.ExecuteCommandAsync(script, cancellationToken))?.Trim() ?? string.Empty;
+        if (result.Equals("True", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
-        // PowerShell returns "True" or "False" for boolean output
-        return result?.Trim().Equals("True", StringComparison.OrdinalIgnoreCase) ?? false;
+        if (result.Length > 0)
+        {
+            throw new ApplicationDatabaseException(result);
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>
@@ -607,6 +683,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         if (TryGetPropertyCaseInsensitive(element, "Tags", out JsonElement tagsElement) && tagsElement.ValueKind == JsonValueKind.Array)
         {
             app.Tags = tagsElement.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.String)
                 .Select(e => e.GetString())
                 .Where(s => !string.IsNullOrEmpty(s))
                 .Cast<string>()
@@ -617,6 +694,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         if (TryGetPropertyCaseInsensitive(element, "EnvironmentRestrictions", out JsonElement envElement) && envElement.ValueKind == JsonValueKind.Array)
         {
             app.EnvironmentRestrictions = envElement.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.String)
                 .Select(e => e.GetString())
                 .Where(s => !string.IsNullOrEmpty(s))
                 .Cast<string>()
@@ -760,6 +838,7 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
             app.AppId,
             app.Name,
             app.Category,
+            InstallMethod = NormalizeOptionalString(app.InstallMethod),
             Description = app.Description ?? string.Empty,
             InstallArguments = canonicalInstallArguments,
             PreferredUpdateSource = NormalizeOptionalString(app.PreferredUpdateSource),
@@ -814,26 +893,10 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         CancellationToken cancellationToken)
     {
         string editorJson = ConvertToJsonObject(application, JsonOptions);
-        if (!File.Exists(_databasePath) || new FileInfo(_databasePath).Length > MaxDatabaseFileSizeBytes)
-        {
-            return editorJson;
-        }
+        JsonObject? applications = await ReadStoredApplicationsAsync(cancellationToken);
 
-        JsonNode? database;
-        try
-        {
-            string content = await File.ReadAllTextAsync(_databasePath, cancellationToken);
-            database = JsonNode.Parse(content, documentOptions: SecureJsonDocumentOptions);
-        }
-        catch (Exception ex) when (ex is JsonException or IOException)
-        {
-            _logger.LogError("Failed to read the existing application entry", ex);
-            return editorJson;
-        }
-
-        if (database is not JsonObject root ||
-            FindProperty(root, "Applications")?.Value is not JsonObject applications ||
-            applications[application.AppId] is not JsonObject existing)
+        // A duplicate not saved yet starts from the entry it copies.
+        if ((applications?[application.AppId] ?? applications?[application.CopiedFromAppId]) is not JsonObject existing)
         {
             return editorJson;
         }
@@ -841,6 +904,12 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         JsonObject merged = (JsonObject)existing.DeepClone();
         // Nulls are kept here: they are how an emptied field reaches the merge.
         JsonObject edited = (JsonObject)JsonNode.Parse(ConvertToJsonObject(application, MergeJsonOptions))!;
+        // The editor has no box for the method: a model without one says nothing about it.
+        if (edited["InstallMethod"] == null)
+        {
+            edited.Remove("InstallMethod");
+        }
+
         KeepUnmanagedHash(edited);
         DropSynthesizedDirectDownload(merged, edited);
         ReconcileStoredHash(merged, edited);
@@ -849,6 +918,30 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
         SynchronizeLegacyHash(merged);
         MarkClearedFields(existing, merged);
         return merged.ToJsonString(JsonOptions);
+    }
+
+    /// <summary>
+    /// The entries of the catalogue file, or null when it cannot be read.
+    /// </summary>
+    private async Task<JsonObject?> ReadStoredApplicationsAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(_databasePath) || new FileInfo(_databasePath).Length > MaxDatabaseFileSizeBytes)
+        {
+            return null;
+        }
+
+        try
+        {
+            string content = await File.ReadAllTextAsync(_databasePath, cancellationToken);
+            return JsonNode.Parse(content, documentOptions: SecureJsonDocumentOptions) is JsonObject root
+                ? FindProperty(root, "Applications")?.Value as JsonObject
+                : null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            _logger.LogError("Failed to read the existing application entry", ex);
+            return null;
+        }
     }
 
     /// <summary>
@@ -1150,14 +1243,10 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IDisposab
     /// </summary>
     private static int GetIntProperty(JsonElement element, string propertyName, int defaultValue = 0)
     {
-        if (TryGetPropertyCaseInsensitive(element, propertyName, out JsonElement prop))
-        {
-            if (prop.ValueKind == JsonValueKind.Number)
-            {
-                return prop.GetInt32();
-            }
-        }
-        return defaultValue;
+        return TryGetPropertyCaseInsensitive(element, propertyName, out JsonElement prop) &&
+               JsonHelper.TryGetWholeNumber(prop, out int value)
+            ? value
+            : defaultValue;
     }
 
     /// <summary>

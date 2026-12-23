@@ -506,6 +506,7 @@
                 <!-- Dirty indicator -->
                 <TextBlock Grid.Row="1" Grid.Column="1"
                            Text="{loc:Loc AppEditor_UnsavedChanges}"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource SecondaryHueMidBrush}"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"

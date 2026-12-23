@@ -63,6 +63,9 @@ public sealed class ApplicationEditorDialogService : IApplicationEditorDialogSer
     }
 
     /// <inheritdoc/>
+    public bool SavesApplication => true;
+
+    /// <inheritdoc/>
     public Task<EditableApplicationModel?> ShowAddDialogAsync(EditableApplicationModel? initialApplication = null)
     {
         object owner = GetOwner();

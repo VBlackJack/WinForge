@@ -336,9 +336,9 @@ public class ProfileManagementServiceImpl : IProfileManagementService
             app.Description = JsonHelper.GetJsonString(appData, "Description") ?? string.Empty;
 
             if (appData.TryGetProperty("DefaultPriority", out JsonElement priorityProp) &&
-                priorityProp.ValueKind == JsonValueKind.Number)
+                JsonHelper.TryGetWholeNumber(priorityProp, out int priority))
             {
-                app.Priority = priorityProp.GetInt32();
+                app.Priority = priority;
             }
 
             if (appData.TryGetProperty("DefaultRequired", out JsonElement requiredProp) &&

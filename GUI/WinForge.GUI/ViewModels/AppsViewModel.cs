@@ -368,7 +368,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         IUpdateScanStateService? updateScanStateService = null,
         IClipboardService? clipboardService = null,
         ILoggerFactory? loggerFactory = null,
-        OperationGate? operationGate = null)
+        OperationGate? operationGate = null,
+        CatalogRefresher? catalogRefresher = null)
     {
         _powerShellBridge = powerShellBridge;
         _settingsService = settingsService;
@@ -381,6 +382,14 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         _operationGate = operationGate ?? new OperationGate();
         _operationGate.Changed += OnOperationGateChanged;
         PropertyChanged += OnOperationStateChanged;
+        _catalogRefresher = catalogRefresher;
+        if (_catalogRefresher is not null)
+        {
+            _catalogRefresher.Changed += OnCatalogChanged;
+            _operationGate.Changed += OnCatalogGateChanged;
+            PropertyChanged += OnCatalogBlockerChanged;
+        }
+
         _dialogService = dialogService ?? new DialogService();
         _fileDialogService = fileDialogService ?? new FileDialogService();
         _toastService = toastService;
@@ -498,6 +507,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         IsLoading = true;
         ErrorMessage = null;
         _lastOperationType = "load";
+        _loadAttempted = true;
 
         try
         {
@@ -734,6 +744,13 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             _operationGate.Changed -= OnOperationGateChanged;
             _operationGate.Exit(this);
             PropertyChanged -= OnOperationStateChanged;
+            if (_catalogRefresher is not null)
+            {
+                _catalogRefresher.Changed -= OnCatalogChanged;
+                _operationGate.Changed -= OnCatalogGateChanged;
+                PropertyChanged -= OnCatalogBlockerChanged;
+            }
+
             _deploymentStateService.PauseRequested -= OnPauseRequested;
             _deploymentStateService.ResumeRequested -= OnResumeRequested;
             _deploymentStateService.CancelRequested -= OnCancelRequested;

@@ -24,6 +24,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Corrigé
 
+- Les paquets WinGet dont l'identifiant contient un `+`, comme Notepad++ et les redistribuables Visual C++ 2015+, peuvent être vérifiés, et leurs mises à jour recherchées.
+- La première vérification de la présence de WinGet ne fige plus la fenêtre, et s'arrête à la même limite de temps qu'une recherche.
+- Une page du Microsoft Store ou une adresse de téléchargement trop lente est signalée "non vérifiée" au lieu d'annuler toute la vérification.
+- La mention des modifications non enregistrées de l'éditeur d'application passe à la ligne au lieu d'être coupée.
 - Une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP. Un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts.
 - Les déploiements en ligne de commande et planifiés fonctionnent de nouveau : le script de déploiement s'arrêtait à son premier message. Une planification créée avec une ancienne version peut donc commencer à installer des applications après la mise à jour.
 - La réparation des sources ne désactive plus la vérification des empreintes des installateurs.
