@@ -2,7 +2,7 @@
 
 [Français](README.fr.md)
 
-Current framework display version: `2026090801`.
+Current framework display version: `2026122301`.
 
 ## User Documentation
 

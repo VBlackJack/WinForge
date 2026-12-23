@@ -2,7 +2,7 @@
 
 [Français](RELEASE_VALIDATION.fr.md)
 
-## Next release: acceptance on a disposable machine
+## v2026122301: acceptance on a disposable machine
 
 This file is part of the tag, so it is written before the acceptance runs and gives no result.
 The release is published only if the acceptance passed on its exact ZIP. The release page gives

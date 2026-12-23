@@ -2,7 +2,7 @@
 
 [English](RELEASE_VALIDATION.md)
 
-## Prochaine release : recette sur une machine jetable
+## v2026122301 : recette sur une machine jetable
 
 Ce fichier fait partie de l'étiquette de version : il est écrit avant la recette et ne donne aucun
 résultat. La version n'est publiée que si la recette a réussi sur son ZIP exact. La page de la

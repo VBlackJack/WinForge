@@ -4,7 +4,7 @@
 
 Note: the framework version source of truth is `Config/version.json`. Launchers and GUI read this value dynamically.
 
-## [Unreleased]
+## [2026122301] - 2026-12-23
 
 ### Before you update
 

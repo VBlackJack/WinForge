@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.md)
 
-Version actuelle du framework : `2026090801`.
+Version actuelle du framework : `2026122301`.
 
 ## Démarrage rapide
 

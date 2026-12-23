@@ -4,7 +4,7 @@
 
 La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d'origine restent consultables dans l'historique Git.
 
-## [Non publié]
+## [2026122301] - 2026-12-23
 
 ### Avant de mettre à jour
 
