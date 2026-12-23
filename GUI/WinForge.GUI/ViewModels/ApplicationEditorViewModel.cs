@@ -538,19 +538,20 @@ public partial class ApplicationEditorViewModel : ObservableObject
             return;
         }
 
-        if (!_packageSearchService.IsWingetAvailable)
-        {
-            WingetSearchStatus = Loc.Verify_WingetUnavailable;
-            WingetSearchResults.Clear();
-            SelectedWingetSearchResult = null;
-            return;
-        }
-
         IsWingetSearching = true;
         WingetSearchStatus = Loc.AppEditor_Searching;
 
         try
         {
+            // The first answer starts winget: not on the UI thread.
+            if (!await Task.Run(() => _packageSearchService.IsWingetAvailable))
+            {
+                WingetSearchStatus = Loc.Verify_WingetUnavailable;
+                WingetSearchResults.Clear();
+                SelectedWingetSearchResult = null;
+                return;
+            }
+
             IReadOnlyList<PackageSearchResult> results = await _packageSearchService.SearchWingetAsync(query, PackageSearchLimit);
             SetSearchResults(WingetSearchResults, results);
 
@@ -631,19 +632,20 @@ public partial class ApplicationEditorViewModel : ObservableObject
             return;
         }
 
-        if (!_packageSearchService.IsWingetAvailable)
-        {
-            StoreSearchStatus = Loc.Verify_WingetUnavailable;
-            StoreSearchResults.Clear();
-            SelectedStoreSearchResult = null;
-            return;
-        }
-
         IsStoreSearching = true;
         StoreSearchStatus = Loc.AppEditor_Searching;
 
         try
         {
+            // The first answer starts winget: not on the UI thread.
+            if (!await Task.Run(() => _packageSearchService.IsWingetAvailable))
+            {
+                StoreSearchStatus = Loc.Verify_WingetUnavailable;
+                StoreSearchResults.Clear();
+                SelectedStoreSearchResult = null;
+                return;
+            }
+
             IReadOnlyList<PackageSearchResult> results = await _packageSearchService.SearchStoreAsync(query, PackageSearchLimit);
             SetSearchResults(StoreSearchResults, results);
 

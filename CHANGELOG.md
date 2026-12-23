@@ -24,6 +24,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Fixed
 
+- WinGet packages with a `+` in their id, such as Notepad++ and the Visual C++ 2015+ redistributables, can be verified and checked for updates.
+- The first check that WinGet is there no longer freezes the window, and is stopped at the same time limit as a search.
+- A Microsoft Store page or a download address that is too slow is reported as "not checked" instead of cancelling the whole verification.
+- The "unsaved changes" notice of the application editor wraps instead of being cut.
 - A release downloaded with a browser can install applications without unblocking the ZIP first. A clear message appears when a Windows group policy still refuses the scripts.
 - Command-line and scheduled deployments run again: the deployment script stopped on its first message. A schedule created with an earlier version may therefore start installing applications after the update.
 - The source health repair no longer turns off installer hash verification.

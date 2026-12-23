@@ -15,6 +15,7 @@
  */
 
 using System.Globalization;
+using System.IO;
 using System.Text.Json;
 using Moq;
 using WinForge.GUI.Models;
@@ -35,6 +36,9 @@ public class ApplicationManagementServicePackageIdValidationTests
     [InlineData("vlc", true)]
     [InlineData("7zip.7zip", true)]
     [InlineData("a/b-c_d.1", true)]
+    [InlineData("Notepad++.Notepad++", true)]
+    [InlineData("Microsoft.VCRedist.2015+.x64", true)]
+    [InlineData("a+ b", false)]
     [InlineData("evil\" & calc", false)]
     [InlineData("a;b", false)]
     [InlineData("a b", false)]
@@ -47,6 +51,36 @@ public class ApplicationManagementServicePackageIdValidationTests
         bool actual = PackageIdValidator.IsValidPackageId(packageId);
 
         Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void EveryPackageIdOfTheCatalog_PassesTheCheck()
+    {
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Join(root.FullName, "Apps", "Database", "applications.json")))
+        {
+            root = root.Parent;
+        }
+
+        Assert.NotNull(root);
+        using JsonDocument catalog = JsonDocument.Parse(
+            File.ReadAllText(Path.Join(root.FullName, "Apps", "Database", "applications.json")));
+        List<string> ids = [];
+        foreach (JsonProperty application in catalog.RootElement.GetProperty("Applications").EnumerateObject())
+        {
+            if (!application.Value.TryGetProperty("Sources", out JsonElement sources)) continue;
+
+            foreach (string source in new[] { "Winget", "Chocolatey" })
+            {
+                if (sources.TryGetProperty(source, out JsonElement id) && !string.IsNullOrEmpty(id.GetString()))
+                {
+                    ids.Add(id.GetString()!);
+                }
+            }
+        }
+
+        Assert.NotEmpty(ids);
+        Assert.All(ids, id => Assert.True(PackageIdValidator.IsValidPackageId(id), id));
     }
 
     [Theory]

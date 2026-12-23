@@ -29,11 +29,12 @@ namespace WinForge.GUI.Services;
 
 /// <summary>
 /// Regex pattern for validating package identifiers to prevent command injection.
-/// Allows alphanumeric characters, dots, hyphens, underscores, and forward slashes (for scoped packages).
+/// Allows alphanumeric characters, dots, hyphens, underscores, plus signs (Notepad++) and forward
+/// slashes (for scoped packages). None of them splits or quotes a command line argument.
 /// </summary>
 internal static partial class PackageIdValidator
 {
-    [GeneratedRegex(@"^[a-zA-Z0-9._\-/]+$")]
+    [GeneratedRegex(@"^[a-zA-Z0-9._+\-/]+$")]
     public static partial Regex SafePackageIdPattern();
 
     public static bool IsValidPackageId(string? packageId)
@@ -58,6 +59,9 @@ public partial class PackageVerificationService : IPackageVerificationService
     // Product names, shown as they are in both languages.
     private const string WingetName = "WinGet";
     private const string ChocolateyName = "Chocolatey";
+    private const string StoreName = "Microsoft Store";
+
+    private const string WingetProgram = "winget";
 
     // Chocolatey's optional exit code for a search without result.
     private const int ChocolateyNoResultExitCode = 2;
@@ -82,7 +86,10 @@ public partial class PackageVerificationService : IPackageVerificationService
     [GeneratedRegex(@"\b(\d+\.\d+(?:\.\d+)?(?:\.\d+)?)\b")]
     private static partial Regex VersionPattern();
 
-    private readonly Lazy<bool> _wingetAvailable;
+    // The check of WinGet. Its result is null when winget did not answer within the limit.
+    private Task<bool?>? _wingetCheck;
+    private readonly object _wingetCheckLock = new();
+    private readonly Func<bool>? _wingetAvailable;
     private readonly IChocolateyProgramService _chocolatey;
 
     private readonly TimeSpan _commandTimeout;
@@ -91,7 +98,7 @@ public partial class PackageVerificationService : IPackageVerificationService
     /// Initializes a new instance of PackageVerificationService.
     /// </summary>
     public PackageVerificationService(ILoggerFactory? loggerFactory = null, IChocolateyProgramService? chocolatey = null)
-        : this(loggerFactory, chocolatey, CheckWingetAvailable, TimeoutDefaults.PackageOperation)
+        : this(loggerFactory, chocolatey, null, TimeoutDefaults.PackageOperation)
     {
     }
 
@@ -101,17 +108,27 @@ public partial class PackageVerificationService : IPackageVerificationService
     internal PackageVerificationService(
         ILoggerFactory? loggerFactory,
         IChocolateyProgramService? chocolatey,
-        Func<bool> wingetAvailable,
+        Func<bool>? wingetAvailable,
         TimeSpan commandTimeout)
     {
         _chocolatey = chocolatey ?? new ChocolateyProgramService(loggerFactory);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PackageVerificationService>();
-        _wingetAvailable = new Lazy<bool>(wingetAvailable);
+        _wingetAvailable = wingetAvailable;
         _commandTimeout = commandTimeout;
     }
 
+    /// <summary>
+    /// The client of the Store and address checks. Tests replace it.
+    /// </summary>
+    internal HttpClient Http { get; init; } = SharedHttpClient;
+
+    /// <summary>
+    /// The program run as winget. Tests replace it.
+    /// </summary>
+    internal string Winget { get; init; } = WingetProgram;
+
     /// <inheritdoc/>
-    public bool IsWingetAvailable => _wingetAvailable.Value;
+    public bool IsWingetAvailable => CheckWingetAsync().GetAwaiter().GetResult() == true;
 
     /// <inheritdoc/>
     public bool IsChocolateyAvailable => _chocolatey.Find() != default;
@@ -133,7 +150,13 @@ public partial class PackageVerificationService : IPackageVerificationService
             return PackageVerificationResult.Error(packageId, PackageSource.Winget, "Invalid package ID format");
         }
 
-        if (!IsWingetAvailable)
+        bool? available = await CheckWingetAsync().WaitAsync(cancellationToken);
+        if (available is null)
+        {
+            return SourceFailed(packageId, PackageSource.Winget, Loc.SourceEditor_UrlTestTimeout);
+        }
+
+        if (available == false)
         {
             return PackageVerificationResult.Unchecked(packageId, PackageSource.Winget, Loc.Verify_WingetUnavailable);
         }
@@ -142,7 +165,7 @@ public partial class PackageVerificationService : IPackageVerificationService
         {
             // One source, as the engine installs: another one that cannot be opened reads as "not found".
             (int ExitCode, string Output) result = await RunProcessAsync(
-                "winget",
+                Winget,
                 $"search --id \"{packageId}\" --exact --source winget --accept-source-agreements",
                 cancellationToken);
 
@@ -257,7 +280,13 @@ public partial class PackageVerificationService : IPackageVerificationService
         => PackageVerificationResult.Unchecked(packageId, source, string.Format(
             CultureInfo.CurrentCulture,
             Loc.Verify_SourceFailed,
-            source == PackageSource.Winget ? WingetName : ChocolateyName,
+            source switch
+            {
+                PackageSource.Winget => WingetName,
+                PackageSource.Chocolatey => ChocolateyName,
+                PackageSource.Store => StoreName,
+                _ => Loc.AppEditor_DirectUrl
+            },
             reason));
 
     /// <inheritdoc/>
@@ -284,7 +313,7 @@ public partial class PackageVerificationService : IPackageVerificationService
             using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Head, url);
             request.Headers.Add("User-Agent", UserAgentValue);
 
-            using HttpResponseMessage response = await SharedHttpClient.SendAsync(request, cancellationToken);
+            using HttpResponseMessage response = await Http.SendAsync(request, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
@@ -298,9 +327,13 @@ public partial class PackageVerificationService : IPackageVerificationService
 
             return PackageVerificationResult.Error(storeId, PackageSource.Store, $"HTTP {(int)response.StatusCode}");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return SourceFailed(storeId, PackageSource.Store, Loc.SourceEditor_UrlTestTimeout);
         }
         catch (HttpRequestException ex)
         {
@@ -335,7 +368,7 @@ public partial class PackageVerificationService : IPackageVerificationService
             using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Head, url);
             request.Headers.Add("User-Agent", UserAgentValue);
 
-            using HttpResponseMessage response = await SharedHttpClient.SendAsync(request, cancellationToken);
+            using HttpResponseMessage response = await Http.SendAsync(request, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
@@ -354,7 +387,7 @@ public partial class PackageVerificationService : IPackageVerificationService
                 getRequest.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
                 getRequest.Headers.Add("User-Agent", UserAgentValue);
 
-                using HttpResponseMessage getResponse = await SharedHttpClient.SendAsync(getRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using HttpResponseMessage getResponse = await Http.SendAsync(getRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
                 if (getResponse.IsSuccessStatusCode || getResponse.StatusCode == System.Net.HttpStatusCode.PartialContent)
                 {
@@ -364,9 +397,13 @@ public partial class PackageVerificationService : IPackageVerificationService
 
             return PackageVerificationResult.Error(url, PackageSource.DirectUrl, $"HTTP {(int)response.StatusCode}");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return SourceFailed(url, PackageSource.DirectUrl, Loc.SourceEditor_UrlTestTimeout);
         }
         catch (HttpRequestException ex)
         {
@@ -419,41 +456,44 @@ public partial class PackageVerificationService : IPackageVerificationService
         return await task.ConfigureAwait(false);
     }
 
-    private static bool CheckWingetAvailable()
+    // An answer is kept, a timeout is not: the next check asks again.
+    private Task<bool?> CheckWingetAsync()
     {
-        try
+        lock (_wingetCheckLock)
         {
-            (int ExitCode, string Output) result = RunProcessSync("winget", "--version");
-            return result.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
+            if (_wingetCheck is null || (_wingetCheck.IsCompletedSuccessfully && _wingetCheck.Result is null))
+            {
+                // Never on the thread of the caller: starting winget can take long.
+                _wingetCheck = Task.Run(() => _wingetAvailable is null
+                    ? AnswersVersionAsync(Winget)
+                    : Task.FromResult<bool?>(_wingetAvailable()));
+            }
+
+            return _wingetCheck;
         }
     }
 
-    private static (int ExitCode, string Output) RunProcessSync(string fileName, string arguments)
+    /// <summary>
+    /// Whether the program answers "--version", within the limit and with the stop of a search.
+    /// Null when it did not answer in time.
+    /// </summary>
+    internal async Task<bool?> AnswersVersionAsync(string program)
     {
-        using Process process = new Process
+        try
         {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }
-        };
-
-        process.Start();
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit(5000);
-
-        return (process.ExitCode, output);
+            (int ExitCode, string Output) result = await RunProcessAsync(program, "--version", CancellationToken.None);
+            return result.ExitCode == 0;
+        }
+        catch (OperationCanceledException ex)
+        {
+            _logger.LogWarning($"{program} did not answer: {ex.Message}");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning($"{program} did not answer: {ex.Message}");
+            return false;
+        }
     }
 
     private async Task<(int ExitCode, string Output)> RunProcessAsync(
