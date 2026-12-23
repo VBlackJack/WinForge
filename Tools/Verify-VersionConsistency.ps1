@@ -197,10 +197,11 @@ foreach ($doc in $documentationFiles) {
 
     $content = Get-Content -Path $doc.Path -Raw -Encoding UTF8
 
-    # Any YYYYMMDDxx token in the document must be the current display version.
+    # Any YYYYMMDDxx token in the document must be the current display version, with or
+    # without a "v" prefix. Digits inside a longer word, such as a checksum, are ignored.
     $staleVersions = @(
-        [Regex]::Matches($content, '\b\d{10}\b') |
-            ForEach-Object { $_.Value } |
+        [Regex]::Matches($content, '(?<![0-9A-Za-z])[vV]?(?<version>\d{10})(?![0-9A-Za-z])') |
+            ForEach-Object { $_.Groups['version'].Value } |
             Where-Object { $_ -ne $versionInfo.DisplayVersion } |
             Select-Object -Unique
     )

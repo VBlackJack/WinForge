@@ -12,13 +12,15 @@
     # The full default rule set now runs. Every entry in ExcludeRules below states why it
     # is suppressed; anything not listed here is expected to stay clean.
     #
-    # Expected steady state: 0 errors (errors fail the build) and 7 warnings, all of which
-    # are deliberate and left visible rather than suppressed:
+    # Expected steady state: 0 errors (errors fail the build) and 9 warnings, all of which
+    # are known and left visible rather than suppressed:
     #   - PSAvoidDefaultValueSwitchParameter x4 - -AutoLoad / -CreateBackup /
     #     -IncludeMetadata / -RemoveDuplicates are on by default by design; callers opt out
     #     with -Switch:$false. Changing the defaults would change behaviour.
     #   - PSAvoidUsingBrokenHashAlgorithms x2 - Core.Tests.ps1 asserts that Get-StringHash
     #     still supports MD5 and SHA1 for legacy comparisons.
+    #   - PSUseDeclaredVarsMoreThanAssignments x2 - DeploymentPlanning.Tests.ps1 assigns $app and
+    #     $state in BeforeEach; Pester hands them to the It blocks, which the rule cannot see.
     #   - PSAvoidUsingInvokeExpression x1 - RestApiServer.Tests.ps1 feeds an
     #     Invoke-Expression handler to the endpoint validator to prove it is rejected.
     # Suppressing these repo-wide would also hide a genuine future occurrence in

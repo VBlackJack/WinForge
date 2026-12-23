@@ -8,6 +8,8 @@ installing packages. It lists the proposed action, detected version, source orde
 available evidence, possible elevation or reboot, and supported rollback behavior.
 Windows feature detection may require elevation. Detection failures stop the preview
 instead of being interpreted as missing software.
+The preview is saved as a plan under `%LocalAppData%\WinForge\plans`, and its path
+is shown in the report. The PowerShell workbench can read this file.
 
 Execution history opens a GUI batch receipt from `%LocalAppData%\WinForge\state`.
 It shows outcomes and recorded version observations, then offers to retry only
@@ -17,12 +19,30 @@ definitions require the application to remain in the catalog. Incomplete and
 unreadable receipts are retained for recovery; completed receipts remain subject
 to the existing retention period.
 
+Right after a batch, the summary also lists what failed and why, and **Retry failed**
+runs the same operation again on those applications only.
+
 ## PowerShell workbench
 
-From the repository root, use a new destination for every plan:
+1. Open PowerShell as administrator.
+2. Go to the repository root, or to the extracted release folder that contains `WinForge.cmd`.
+3. If Windows refuses scripts that come from a download, allow them for this window only.
+   A group policy can still refuse them:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+```
+
+`Plan` finds the packaged profiles by name. For a profile saved in the application,
+give its name and its folder, for example
+`-ProfileName MyProfile -ProfilesDirectory "$env:LOCALAPPDATA\WinForge\Profiles"`.
+Its parent profiles are read from that folder too. A full path alone is not enough:
+the parents would be read from the packaged `Profiles` folder.
+Use a new destination for every plan:
 
 ```powershell
 .\Tools\Deployment-Workbench.ps1 -Action Plan -ProfileName Base -Path .\base-plan.json
+.\Tools\Deployment-Workbench.ps1 -Action Plan -ProfileName Office -Path .\new-plan.json
 .\Tools\Deployment-Workbench.ps1 -Action Compare -ReferencePath .\base-plan.json -Path .\new-plan.json
 .\Tools\Deployment-Workbench.ps1 -Action Apply -Path .\base-plan.json -WhatIf
 .\Tools\Deployment-Workbench.ps1 -Action Apply -Path .\base-plan.json
@@ -31,6 +51,9 @@ From the repository root, use a new destination for every plan:
 .\Tools\Deployment-Workbench.ps1 -Action Rollback -Path .\base-plan.json
 .\Tools\Deployment-Workbench.ps1 -Action Compliance -Path .\base-plan.json
 ```
+
+By default, a plan skips the applications that are already installed. Add
+`-ForceUpdate` to the `Plan` action to update them.
 
 Apply and rollback change installed packages and request confirmation. The plan
 must be executed on its original machine and account. An exclusive lease prevents
@@ -45,6 +68,12 @@ methods require manual recovery. A failed uninstall retains its receipt for retr
 Rollback does not restore old versions or reverse Windows configuration changes.
 GUI batch receipts and workbench plans have different schemas: open each through
 its corresponding interface.
+
+In an administrator session, WinForge does not run a Chocolatey that it cannot trust,
+for example one that a standard user could change: the rollback of its packages then
+fails with that reason and can be tried again. In a plan created with `-ForceUpdate`,
+the status `UpdateUnavailable` means that no package manager could offer an update for
+an installed application: it is not a failure, and Retry skips it.
 
 ## Reproducibility and evidence
 
@@ -78,22 +107,32 @@ An explicitly unavailable source remains distinguishable from an untested source
 
 ## Disposable guest acceptance
 
-`Tools/Test-GuestAcceptance.ps1` runs only elevated inside a VMware guest whose name
-exactly matches `ExpectedComputerName`. Start from a clean checkpoint without 7-Zip
-and with Telnet Client disabled. The harness installs a specified older 7-Zip
-version, exercises update and partial rollback, and verifies a real scheduled task
-running as SYSTEM. It leaves Telnet enabled as the unsupported rollback case.
+`Tools/Test-GuestAcceptance.ps1` runs only elevated inside a VMware guest or a
+GitHub-hosted machine whose name exactly matches `ExpectedComputerName`. Start from a
+clean state with WinGet and the machine-wide PowerShell 7 MSI installed, without 7-Zip
+and with Telnet Client disabled. The harness installs a specified older 7-Zip version,
+exercises update and partial rollback, and verifies that a real scheduled task runs as
+SYSTEM from the protected copy of the engine, with its profile snapshot. It leaves
+Telnet enabled as the unsupported rollback case. The run passes when `Passed` is true
+in the report, with four scenarios.
 
 ```powershell
 .\Tools\Test-GuestAcceptance.ps1 -ExpectedComputerName WINFORGE-LAB `
     -ReportPath C:\WinForgeReports\run-01\acceptance.json
 ```
 
-Run this only in the disposable guest. The script does not create or restore the
+`-RootPath` names the folder of the WinForge under test; without it, the script tests the
+folder above its own. An empty value is refused. The "Release acceptance" workflow runs the
+script on a GitHub-hosted runner, with `-RootPath` set to the extracted release package.
+
+Run this only on a disposable machine. The script does not create or restore the
 VM checkpoint. The supplied Windows installation media determines the baseline;
 results from modified media do not establish behavior on clean Microsoft media.
 `Tests/DeploymentExecution.Tests.ps1` separately kills and restarts a real worker
 against inert installers, proving receipt recovery without modifying host software.
+
+To test a release package on a disposable GitHub machine, start the `Release acceptance`
+workflow by hand with the run id of the CI run and the name of its artifact.
 
 ## Limited WinGet configuration prototype
 
@@ -103,19 +142,16 @@ output. It never applies configuration. WinGet may download resource modules and
 execute their Test implementations. Review resource publishers first. This is an
 opt-in prototype, not a replacement for the deployment engine.
 
-## Release validation and runtime requirements
+```powershell
+.\Tools\Test-WinGetConfiguration.ps1 -ConfigurationPath .\Config\Examples\developer-mode-disabled.winget -ReportPath .\winget-test.json
+```
+
+## Runtime requirements
 
 Scheduled SYSTEM deployments require the machine-wide PowerShell 7 MSI installation.
 A user MSIX installation is not a substitute for this prerequisite. Scheduled tasks
 use the absolute executable path and fail explicitly when it is unavailable. Native
 commands with timeouts also support Windows PowerShell 5.1, including quoted arguments.
-
-The disposable Windows 11 Pro acceptance run on 2026-09-07 passed installation of
-7-Zip 24.09, upgrade to independently observed 26.02.00.0, partial rollback, and
-execution of a protected profile snapshot under SYSTEM. The scheduled task returned
-exit code 0. The test removes 7-Zip; the unsupported Telnet feature is retained by
-rollback and can then be disabled during laboratory cleanup. This is evidence for
-these scenarios and this package, not certification of the entire catalog.
 
 Use `Get-ApplicationsInstallationStatus -Refresh` when comparing state immediately
 after a package change. A cached version must not be used as update evidence.
@@ -128,4 +164,16 @@ are outside the verified package rollback contract. Process interruption/retry i
 covered with disposable installer fixtures; arbitrary third-party installers may
 leave partial system changes that require their own repair procedures.
 
-Release completion validation: the actual deployment worker was interrupted while its child winget.exe was running. Resume completed the second item with two attempts while the first successful Windows feature retained one attempt. Evidence: real-interruption.json in the private acceptance results. This does not imply transactional rollback of arbitrary third-party installer internals.
+## Historical validation: v2026090703
+
+These results were measured on v2026090703. Later versions are covered by the
+[release validation](RELEASE_VALIDATION.md).
+
+The disposable Windows 11 Pro acceptance run on 2026-09-07 passed installation of
+7-Zip 24.09, upgrade to independently observed 26.02.00.0, partial rollback, and
+execution of a protected profile snapshot under SYSTEM. The scheduled task returned
+exit code 0. The test removes 7-Zip; the unsupported Telnet feature is retained by
+rollback and can then be disabled during laboratory cleanup. This is evidence for
+these scenarios and this package, not certification of the entire catalog.
+
+The actual deployment worker was interrupted while its child winget.exe was running. Resume completed the second item with two attempts while the first successful Windows feature retained one attempt. This does not imply transactional rollback of arbitrary third-party installer internals.

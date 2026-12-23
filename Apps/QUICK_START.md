@@ -2,7 +2,7 @@
 
 [Français](QUICK_START.fr.md)
 
-Run these commands from the repository root.
+Run these commands from the root of the source repository. `Tools/Validate-AppDatabase.ps1` is not in the release ZIP. If Windows refuses a script, first run `Set-ExecutionPolicy -Scope Process Bypass` in that window.
 
 ## Load and query the catalog
 

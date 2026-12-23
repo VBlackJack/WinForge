@@ -105,7 +105,7 @@
 
 .EXAMPLE
     # Monitor WinForge deployment
-    .\Tools\System-Audit.ps1 -MonitorLogPath ".\Logs" -LogCompletionMarkers "Deployment completed|Summary"
+    .\Tools\System-Audit.ps1 -MonitorLogPath "$env:LOCALAPPDATA\WinForge\Logs" -LogCompletionMarkers "Deployment completed|Summary"
 
 .EXAMPLE
     # Timed audit without auto-stop

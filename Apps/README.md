@@ -14,8 +14,9 @@ An application includes these fields:
 |---|---|
 | `Name`, `Description`, `Category` | Display metadata |
 | `Sources.Winget`, `Sources.Chocolatey`, `Sources.Store`, `Sources.DirectUrl` | Installation sources |
-| `Detection` | Registry, File, Command, StoreApp, or WindowsFeature detection |
+| `Detection` | Registry, File, Command, StoreApp, or WindowsFeature detection; optional `AlternatePaths`, `StorePackageNames`, `Aliases` and `MinimumValue` refine it |
 | `DefaultPriority`, `DefaultRequired` | Default deployment settings |
+| `EndOfSupport` | Last day of vendor support (`YYYY-MM-DD`). Entries tagged `runtime-base` appear on the Prerequisites page; the .NET ones with `DefaultRequired` are installed by unattended runs until that date |
 | `EnvironmentRestrictions` | Environments excluded from installation |
 | `InstallMethod`, `InstallArguments` | Optional installation overrides |
 | `Tags`, `Homepage`, `Notes` | Search and maintenance metadata |
@@ -58,6 +59,8 @@ Use objects with `AppId` when overriding an application's priority or required s
 
 ## Maintenance
 
+Run these from the source repository: `Tools/Validate-AppDatabase.ps1` is not in the release ZIP.
+
 1. Add or update the entry in `Database/applications.json`.
 2. Keep IDs stable and reconcile catalog metadata, categories, and tags.
 3. Validate the JSON and installation sources.
@@ -75,4 +78,4 @@ The second command contacts external sources. Generated reports are evidence for
 
 For a missing application, check the exact ID and reload the cache. For malformed JSON, use `ConvertFrom-Json` and the schema validator. For an unavailable package, check its source ID and the package manager's output.
 
-See the [quick start](QUICK_START.md), [tools](../Tools/README.md), and [profile documentation](../Docs/ARCHITECTURE.md).
+See the [quick start](QUICK_START.md), [tools](https://github.com/VBlackJack/WinForge/blob/main/Tools/README.md), and [profile documentation](../Docs/ARCHITECTURE.md).
