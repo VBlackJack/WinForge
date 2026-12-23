@@ -571,6 +571,7 @@
                                                VerticalAlignment="Center"/>
                                     <DatePicker Grid.Column="1"
                                                 SelectedDate="{Binding NewScheduledTime}"
+                                                SelectedDateFormat="Short"
                                                 AutomationProperties.Name="{loc:Loc ScheduledDeployment_Date}"
                                                 Margin="0,0,8,0"/>
                                     <StackPanel Grid.Column="2">

@@ -20,6 +20,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -330,12 +331,8 @@ public sealed class SettingsStatusMessageTests
                 TextBlock text = Named<TextBlock>(view, "StatusMessageText");
                 Assert.Equal("Result", text.Text);
                 Assert.True(IsShown(text) && text.ActualHeight > 0, $"Not shown in tab {index}");
-                for (DependencyObject? parent = VisualTreeHelper.GetParent(text);
-                    parent is not null;
-                    parent = VisualTreeHelper.GetParent(parent))
-                {
-                    Assert.IsNotType<TabControl>(parent);
-                }
+                Assert.All(SelfAndAncestors(VisualTreeHelper.GetParent(text)),
+                    parent => Assert.IsNotType<TabControl>(parent));
 
                 Rect bar = Bounds(Named<Border>(view, "StatusMessageBar"), view);
                 Assert.True(bar.Height > 0 && bar.Bottom <= ViewHeight + Tolerance, $"The bar ends at {bar.Bottom}");
@@ -407,16 +404,58 @@ public sealed class SettingsStatusMessageTests
             Wpf.Ui.Controls.Button button = Assert.Single(
                 Descendants(view).OfType<Wpf.Ui.Controls.Button>(),
                 candidate => ReferenceEquals(candidate.Command, viewModel.CreateScheduledDeploymentCommand));
-            DependencyObject parent = VisualTreeHelper.GetParent(button);
-            while (parent is not ScrollContentPresenter)
-            {
-                parent = VisualTreeHelper.GetParent(parent);
-            }
-
-            ScrollContentPresenter presenter = (ScrollContentPresenter)parent;
+            ScrollContentPresenter presenter = SelfAndAncestors(VisualTreeHelper.GetParent(button))
+                .OfType<ScrollContentPresenter>()
+                .First();
             Rect bounds = Bounds(button, presenter);
             Assert.True(bounds.Height > 0 && bounds.Bottom <= presenter.ActualHeight + Tolerance,
                 $"The button ends at {bounds.Bottom}, the tab has {presenter.ActualHeight}");
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    public void TheScheduleDate_IsShortAndWhole(string language)
+    {
+        RunInLanguage(language, culture =>
+        {
+            // A date picker writes its date in the regional format of the thread.
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture.Name == "fr" ? "fr-FR" : "en-US");
+            try
+            {
+                SettingsViewModel viewModel = Page();
+                viewModel.InitializeAsync().GetAwaiter().GetResult();
+                SettingsView view = new() { DataContext = viewModel };
+                Layout(view);
+                Tabs(view).SelectedIndex = ScheduleTabIndex;
+                Layout(view);
+                DateTime date = new(2026, 12, 28);
+                viewModel.NewScheduledTime = date;
+                Layout(view);
+
+                DatePicker picker = Assert.Single(Descendants(view).OfType<DatePicker>());
+                DatePickerTextBox field = Assert.Single(Descendants(picker).OfType<DatePickerTextBox>());
+                Assert.Equal(date.ToString("d", CultureInfo.CurrentCulture), field.Text);
+                TextBlock line = new()
+                {
+                    Text = field.Text,
+                    FontFamily = field.FontFamily,
+                    FontSize = field.FontSize,
+                    FontWeight = field.FontWeight,
+                };
+                line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Assert.True(field.ViewportWidth > 0 && line.DesiredSize.Width <= field.ViewportWidth + Tolerance,
+                    $"'{field.Text}' needs {line.DesiredSize.Width}, the field shows {field.ViewportWidth}");
+                double right = Bounds(field, picker).Right;
+                Assert.True(right <= picker.ActualWidth + Tolerance,
+                    $"The field ends at {right}, the picker has {picker.ActualWidth}");
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
         });
     }
 
@@ -619,17 +658,15 @@ public sealed class SettingsStatusMessageTests
         where T : FrameworkElement => Assert.IsType<T>(view.FindName(name));
 
     // IsVisible stays false without a window: read the Visibility of the element and of its parents.
-    private static bool IsShown(DependencyObject? element)
+    private static bool IsShown(DependencyObject? element) =>
+        SelfAndAncestors(element).OfType<UIElement>().All(item => item.Visibility == Visibility.Visible);
+
+    private static IEnumerable<DependencyObject> SelfAndAncestors(DependencyObject? element)
     {
         for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
         {
-            if (current is UIElement { Visibility: not Visibility.Visible })
-            {
-                return false;
-            }
+            yield return current;
         }
-
-        return true;
     }
 
     private static Rect Bounds(FrameworkElement element, Visual ancestor) =>

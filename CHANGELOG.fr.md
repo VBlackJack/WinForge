@@ -45,7 +45,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Dans une fenêtre étroite, les filtres du Catalogue et des Journaux, les boutons **Modifier**, **Dupliquer** et **Supprimer** du Catalogue et les boutons de profil d'Applications restent visibles, le badge de prérequis et les valeurs du tableau de bord sont entiers, les descriptions des pages ne sont plus coupées, et le message d'un Catalogue vide passe à la ligne au lieu d'être coupé des deux côtés.
 - Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.
 - La page Paramètres affiche le résultat de chaque action en bas de page, dans tous les onglets, et un lecteur d'écran le lit. La raison d'une planification refusée n'était souvent que dans l'onglet **À propos**, sur une seule ligne qui pouvait être coupée et avec une icône verte. Une erreur a maintenant une icône rouge et un long message est entier. Le message disparaît quand vous changez d'onglet ou de page. Quand les planifications ne peuvent pas être listées, la raison est au-dessus de la liste.
-- L'en-tête "Journaux" de la liste des applications est entier, et une date choisie dans les Journaux s'affiche en format court.
+- L'en-tête "Journaux" de la liste des applications est entier, et une date choisie dans les Journaux ou pour une planification s'affiche en format court.
 
 ## [2026122301] - 2026-12-23
 

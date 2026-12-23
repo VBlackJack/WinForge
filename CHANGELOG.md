@@ -45,7 +45,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - In a narrow window, the filters of App Catalog and Logs, the **Edit**, **Duplicate** and **Delete** buttons of App Catalog and the profile buttons of Applications stay visible, the prerequisite badge and the values of the Dashboard are whole, page descriptions are no longer cut, and the message of an empty App Catalog wraps instead of being cut on both sides.
 - In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
 - Settings shows the result of each action at the bottom of the page, in every tab, and a screen reader says it. The reason for a refused schedule was often only in the **About** tab, on one line that could be cut and with a green icon. An error now has a red icon and a long message is whole. The message goes when you change tab or page. When the schedules cannot be listed, the reason is above the list.
-- The French header "Journaux" of the application list is whole, and a date chosen in Logs is shown in its short form.
+- The French header "Journaux" of the application list is whole, and a date chosen in Logs or for a schedule is shown in its short form.
 
 ## [2026122301] - 2026-12-23
 

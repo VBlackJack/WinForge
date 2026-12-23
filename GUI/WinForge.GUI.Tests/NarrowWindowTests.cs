@@ -59,12 +59,8 @@ public sealed class NarrowWindowTests
             Layout(view);
 
             Wpf.Ui.Controls.TextBox search = Assert.Single(Descendants(view).OfType<Wpf.Ui.Controls.TextBox>());
-            for (DependencyObject? parent = VisualTreeHelper.GetParent(search);
-                parent is not null;
-                parent = VisualTreeHelper.GetParent(parent))
-            {
-                Assert.IsNotType<ScrollViewer>(parent);
-            }
+            Assert.All(SelfAndAncestors(VisualTreeHelper.GetParent(search)),
+                parent => Assert.IsNotType<ScrollViewer>(parent));
 
             Grid bar = (Grid)VisualTreeHelper.GetParent(search);
             FrameworkElement[] controls = bar.Children.OfType<FrameworkElement>().Skip(1).ToArray();
@@ -322,12 +318,8 @@ public sealed class NarrowWindowTests
 
             Assert.All(controls, control =>
             {
-                for (DependencyObject? parent = VisualTreeHelper.GetParent(control);
-                    parent is not null;
-                    parent = VisualTreeHelper.GetParent(parent))
-                {
-                    Assert.IsNotType<ScrollViewer>(parent);
-                }
+                Assert.All(SelfAndAncestors(VisualTreeHelper.GetParent(control)),
+                    parent => Assert.IsNotType<ScrollViewer>(parent));
 
                 Rect bounds = Bounds(control, view);
                 Assert.True(IsShown(control) && bounds.Width > 0, $"{control.GetType().Name} is not shown");
@@ -503,17 +495,15 @@ public sealed class NarrowWindowTests
         Descendants(parent).OfType<TextBlock>(), text => text.Text == value && IsShown(text));
 
     // IsVisible stays false without a window: read the Visibility of the element and of its parents.
-    private static bool IsShown(DependencyObject? element)
+    private static bool IsShown(DependencyObject? element) =>
+        SelfAndAncestors(element).OfType<UIElement>().All(item => item.Visibility == Visibility.Visible);
+
+    private static IEnumerable<DependencyObject> SelfAndAncestors(DependencyObject? element)
     {
         for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
         {
-            if (current is UIElement { Visibility: not Visibility.Visible })
-            {
-                return false;
-            }
+            yield return current;
         }
-
-        return true;
     }
 
     private static Rect Bounds(FrameworkElement element, Visual ancestor) =>
