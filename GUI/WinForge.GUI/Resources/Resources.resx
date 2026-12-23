@@ -4625,6 +4625,6 @@ This action cannot be undone.</value>
     <value>Could not open the project page: {0}</value>
   </data>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
-    <value>PowerShell 7 is not in Program Files. Applications still install and schedules still run, with Windows PowerShell. The -Parallel option of the command line needs it: use Install tools.</value>
+    <value>PowerShell 7 is not in Program Files. Applications still install and a new schedule still runs, with Windows PowerShell. The -Parallel option of the command line and the schedules created with PowerShell 7 need it: use Install tools.</value>
   </data>
 </root>
