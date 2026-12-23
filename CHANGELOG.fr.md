@@ -30,7 +30,7 @@ Puis vos planifications, qui gardent les profils et le catalogue du moment de le
 
 ### Sécurité
 
-- Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation (voir "Avant de mettre à jour").
+- Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation (voir "Avant de mettre à jour"). SYSTEM ne trouve pas WinGet : les applications proposées seulement par WinGet ou le Microsoft Store sont signalées en échec dans une planification, et l'exécution se termine avec le code 1.
 - La suppression d'une planification n'efface des fichiers que dans un dossier que les utilisateurs standard ne peuvent pas modifier.
 - Chocolatey n'est plus installé dans un dossier qu'un utilisateur standard a préparé ou peut modifier, et un réglage utilisateur ne peut plus choisir ce dossier.
 - Les fichiers d'un déploiement planifié appartiennent aux administrateurs, et la planification est refusée sinon.
