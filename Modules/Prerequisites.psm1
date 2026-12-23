@@ -99,6 +99,7 @@ if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinu
 }
 
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1')
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1')
 # Installers are prepared where only administrators can change them
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
 
@@ -125,6 +126,9 @@ $script:DownloadSourcesPath = Join-Path $script:RepositoryRoot 'Config\download-
 
 # Default location of PowerShell 7 below Program Files
 $script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
+# The installer of WinGet that goes to Program Files: from 7.7 the default is an MSIX package,
+# installed for one account only, which a schedule cannot use
+$script:PowerShell7InstallerType = 'wix'
 
 # Catalogue entries that describe the runtime base of a fresh PC
 $script:ApplicationDatabasePath = Join-Path $script:RepositoryRoot 'Apps\Database\applications.json'
@@ -313,6 +317,21 @@ function Test-CommandAvailable {
     )
 
     return $null -ne (Get-Command -Name $Name -ErrorAction SilentlyContinue)
+}
+
+function Test-WinGetByNameAllowed {
+    <#
+    .SYNOPSIS
+        Says whether winget may be started by its name.
+    .DESCRIPTION
+        Not as SYSTEM, which would run whatever PATH gives. The judged program is not used
+        here: the C++ runtime it needs is one of the things these installations bring.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    return (-not (Test-SystemAccount)) -and (Test-CommandAvailable -Name 'winget')
 }
 
 function Get-NativeVersionText {
@@ -560,36 +579,92 @@ function Write-PowerShell7RestartNotice {
     }
 }
 
+function Test-PowerShell7Session {
+    <# .SYNOPSIS Says whether this session itself runs PowerShell 7 or later. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    return $PSVersionTable.PSVersion.Major -ge 7
+}
+
+function Get-PowerShell7ProgramFilesPath {
+    <# .SYNOPSIS Returns where PowerShell 7 is when it is installed for all users. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    # Not the environment variable, which a user can set: an elevated session runs this file
+    return Join-Path -Path (Get-ProgramFilesDirectory) -ChildPath $script:PowerShell7RelativePath
+}
+
+function Test-PowerShell7InProgramFiles {
+    <# .SYNOPSIS Says whether PowerShell 7 is installed for all users. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    return Test-Path -LiteralPath (Get-PowerShell7ProgramFilesPath) -PathType Leaf
+}
+
+function Write-PowerShell7MissingMessage {
+    <# .SYNOPSIS Says that no source left PowerShell 7 where schedules need it. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][ValidateSet('Warning', 'Error')][string]$Level)
+
+    if (Test-PowerShell7InProgramFiles) { return }
+    Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed_machine' -DefaultValue 'PowerShell 7 is not in {Path} after every source was tried. Schedules need it there. Install the PowerShell 7 MSI package.' -Parameters @{ Path = Get-PowerShell7ProgramFilesPath }) -Level $Level
+}
+
+function Complete-PowerShell7Installation {
+    <#
+    .SYNOPSIS
+        Judges a source that says it succeeded, by what it left in Program Files.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$Source)
+
+    if (Test-PowerShell7InProgramFiles) {
+        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
+        Write-PowerShell7RestartNotice
+        return $true
+    }
+
+    Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.not_in_program_files' -DefaultValue '{Source} did not put PowerShell 7 in {Path}: the next source is tried' -Parameters @{ Source = $Source; Path = Get-PowerShell7ProgramFilesPath }) -Level 'Warning'
+    return $false
+}
+
 function Install-PowerShell7 {
     <#
     .SYNOPSIS
         Installs or upgrades to PowerShell 7.
     .DESCRIPTION
         Installs PowerShell 7 using a prioritized method chain: Winget first, then Chocolatey,
-        and finally a direct MSI download as a last resort. Skips installation if PowerShell 7+
-        is already running unless the Force switch is specified.
+        and finally a direct MSI download as a last resort. A source succeeds only when it says
+        so and PowerShell 7 is then in Program Files. Without the Force switch, skips
+        installation only when the session runs PowerShell 7+ and Program Files has it.
     #>
     [CmdletBinding()]
     param([switch]$Force)
 
-    $currentVersion = $PSVersionTable.PSVersion
-
-    if ($currentVersion.Major -ge 7 -and -not $Force) {
-        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.already_installed' -Parameters @{ Version = $currentVersion }) -Level 'Info'
+    # A session of the MSIX package or of a portable copy is version 7 too: only the copy of
+    # Program Files serves schedules
+    if (-not $Force -and (Test-PowerShell7Session) -and (Test-PowerShell7InProgramFiles)) {
+        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.already_installed' -Parameters @{ Version = $PSVersionTable.PSVersion }) -Level 'Info'
         return $true
     }
 
     Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.installing') -Level 'Info'
 
     # Try Winget first
-    if (Test-CommandAvailable -Name 'winget') {
+    if (Test-WinGetByNameAllowed) {
         try {
-            $arguments = @('install', '--id', 'Microsoft.PowerShell', '--silent', '--accept-package-agreements', '--accept-source-agreements')
+            $arguments = @('install', '--id', 'Microsoft.PowerShell', '--exact', '--source', 'winget',
+                '--installer-type', $script:PowerShell7InstallerType, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
-            if (Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -RefreshEnvironment) {
-                Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
-                Write-PowerShell7RestartNotice
+            if ((Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -RefreshEnvironment) -and (Complete-PowerShell7Installation -Source 'WinGet')) {
                 return $true
             }
         } catch {
@@ -604,9 +679,7 @@ function Install-PowerShell7 {
             $arguments = @('install', 'powershell-core', '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            if (Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment) {
-                Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
-                Write-PowerShell7RestartNotice
+            if ((Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment) -and (Complete-PowerShell7Installation -Source 'Chocolatey')) {
                 return $true
             }
         } catch {
@@ -641,19 +714,25 @@ function Install-PowerShell7 {
         }
 
         $arguments = @('/i', "`"$tempPath`"", '/qn', '/norestart', 'ADD_PATH=1', 'ENABLE_MU=1')
-        if (Invoke-ExternalProcess -FilePath 'msiexec.exe' -ArgumentList $arguments -RefreshEnvironment) {
-            Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
-            Write-PowerShell7RestartNotice
+        if ((Invoke-ExternalProcess -FilePath 'msiexec.exe' -ArgumentList $arguments -RefreshEnvironment) -and
+            (Complete-PowerShell7Installation -Source 'MSI')) {
             return $true
         }
     } catch {
         Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
+        # The error above is the one of this run: what it means for schedules is added to it
+        Write-PowerShell7MissingMessage -Level 'Warning'
         return $false
     } finally {
         Remove-ProtectedStagingDirectory -Path $stagingPath
     }
 
-    Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed_unknown') -Level 'Error'
+    if (Test-PowerShell7InProgramFiles) {
+        # An old copy is there: only the failure of this run is left to say
+        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed_unknown') -Level 'Error'
+    } else {
+        Write-PowerShell7MissingMessage -Level 'Error'
+    }
     return $false
 }
 
@@ -749,7 +828,7 @@ function Install-DotNetRuntime {
         $installed = $false
 
         # Try Winget first
-        if ($runtime.WingetId -and (Test-CommandAvailable -Name 'winget')) {
+        if ($runtime.WingetId -and (Test-WinGetByNameAllowed)) {
             $arguments = @('install', '--id', $runtime.WingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
@@ -823,7 +902,7 @@ function Install-VCRedist {
         }
 
         # Try Winget as fallback
-        if ((-not $installed) -and (Test-CommandAvailable -Name 'winget')) {
+        if ((-not $installed) -and (Test-WinGetByNameAllowed)) {
             $arguments = @('install', '--id', $vcRedist.WingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
@@ -874,7 +953,7 @@ function Install-JavaRuntime {
     $javaVersion = if ($javaConfig -and $javaConfig.version) { $javaConfig.version } else { '21' }
 
     # Try Winget first
-    if (Test-CommandAvailable -Name 'winget') {
+    if (Test-WinGetByNameAllowed) {
         $arguments = @('install', '--id', $javaWingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
         if ($Force) { $arguments += '--force' }
 
@@ -937,8 +1016,7 @@ function Get-PowerShell7ExecutablePath {
     [OutputType([string])]
     param()
 
-    # Not the environment variable, which a user can set: an elevated session runs this file
-    $defaultPath = Join-Path -Path (Get-ProgramFilesDirectory) -ChildPath $script:PowerShell7RelativePath
+    $defaultPath = Get-PowerShell7ProgramFilesPath
     if (Test-Path -Path $defaultPath -PathType Leaf) {
         return $defaultPath
     }
@@ -1001,10 +1079,12 @@ function Test-Prerequisites {
         'Not installed'
     }
 
-    $wingetInstalled = Test-CommandAvailable -Name 'winget'
-    $wingetVersion = if ($wingetInstalled) {
-        $text = Get-NativeVersionText -FilePath 'winget' -ArgumentList '--version'
+    $winget = Get-RunnableWinGet
+    $wingetVersion = if ($winget.Program) {
+        $text = Get-NativeVersionText -FilePath $winget.Program -ArgumentList '--version'
         if ($null -ne $text) { $text } else { 'Unknown' }
+    } elseif ($winget.Refusal) {
+        'Refused'
     } else {
         'Not installed'
     }
@@ -1030,7 +1110,8 @@ function Test-Prerequisites {
             ExecutablePath = $powerShell7Path
         }
         Winget = @{
-            Installed = $wingetInstalled
+            Installed = [bool]($winget.Program -or $winget.Refusal)
+            Refused = [bool]$winget.Refusal
             Version = $wingetVersion
         }
         DotNet = @{
