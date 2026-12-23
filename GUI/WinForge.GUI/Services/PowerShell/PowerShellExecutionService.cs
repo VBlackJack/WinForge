@@ -169,7 +169,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
             message += $", since PowerShell 7 was not found at {PowerShellHost.GetPowerShell7Path(ProgramFilesDirectory)}.";
 
             // Only that the alias is there: it is never started, read or resolved
-            if (File.Exists(Path.Combine(LocalApplicationDataDirectory, "Microsoft", "WindowsApps", "pwsh.exe")))
+            if (File.Exists(Path.Join(LocalApplicationDataDirectory, "Microsoft", "WindowsApps", "pwsh.exe")))
             {
                 message += " A PowerShell 7 installed as a package is present and is not started.";
             }
