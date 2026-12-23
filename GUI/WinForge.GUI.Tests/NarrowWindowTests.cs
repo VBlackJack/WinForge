@@ -39,6 +39,8 @@ public sealed class NarrowWindowTests
 {
     // Window width minus the 229 px of the navigation pane: a window of 900.
     private const int NarrowViewWidth = 671;
+    // A window of 1680.
+    private const int WideViewWidth = 1451;
     private const int PagePadding = 32;
     // What the page gets of a window of 640, its smallest height.
     private const int NarrowViewHeight = 579;
@@ -292,6 +294,117 @@ public sealed class NarrowWindowTests
         });
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    public void CatalogBar_StaysInsideThePage(string language)
+    {
+        const int BarInset = 16;
+        RunInLanguage(language, culture =>
+        {
+            AppCatalogViewModel viewModel = Catalog();
+            AppCatalogView view = new() { DataContext = viewModel };
+            viewModel.SelectedApplication = viewModel.Applications[0];
+            Layout(view);
+
+            List<FrameworkElement> controls =
+            [
+                Assert.Single(Descendants(view).OfType<Wpf.Ui.Controls.TextBox>()),
+                Assert.Single(Descendants(view).OfType<ComboBox>()),
+            ];
+            foreach (string key in new[] { "AppCatalog_Edit", "AppCatalog_Duplicate", "AppCatalog_Delete" })
+            {
+                string name = Resources.Resources.ResourceManager.GetString(key, culture)!;
+                controls.Add(Assert.Single(
+                    Descendants(view).OfType<Wpf.Ui.Controls.Button>(),
+                    button => System.Windows.Automation.AutomationProperties.GetName(button) == name));
+            }
+
+            Assert.All(controls, control =>
+            {
+                for (DependencyObject? parent = VisualTreeHelper.GetParent(control);
+                    parent is not null;
+                    parent = VisualTreeHelper.GetParent(parent))
+                {
+                    Assert.IsNotType<ScrollViewer>(parent);
+                }
+
+                Rect bounds = Bounds(control, view);
+                Assert.True(IsShown(control) && bounds.Width > 0, $"{control.GetType().Name} is not shown");
+                Assert.True(bounds.Right <= NarrowViewWidth - BarInset + Tolerance,
+                    $"{control.GetType().Name} ends at {bounds.Right}");
+            });
+        });
+    }
+
+    [Theory]
+    [InlineData(NarrowViewWidth)]
+    [InlineData(WideViewWidth)]
+    public void CatalogSelection_DoesNotMoveTheList(int width)
+    {
+        RunInLanguage("en", culture =>
+        {
+            AppCatalogViewModel viewModel = Catalog();
+            AppCatalogView view = new() { DataContext = viewModel };
+            Layout(view, width: width);
+            DataGrid grid = Assert.Single(Descendants(view).OfType<DataGrid>());
+            double withoutSelection = Bounds(grid, view).Top;
+
+            List<Wpf.Ui.Controls.Button> actions = [];
+            foreach (string key in new[] { "AppCatalog_Edit", "AppCatalog_Duplicate", "AppCatalog_Delete" })
+            {
+                string name = Resources.Resources.ResourceManager.GetString(key, culture)!;
+                actions.Add(Assert.Single(
+                    Descendants(view).OfType<Wpf.Ui.Controls.Button>(),
+                    button => System.Windows.Automation.AutomationProperties.GetName(button) == name));
+            }
+
+            Assert.All(actions, action => Assert.False(IsShown(action),
+                $"{System.Windows.Automation.AutomationProperties.GetName(action)} is shown without a selection"));
+
+            viewModel.SelectedApplication = viewModel.Applications[0];
+            Layout(view, width: width);
+
+            Assert.All(actions, action => Assert.True(IsShown(action),
+                $"{System.Windows.Automation.AutomationProperties.GetName(action)} is not shown with a selection"));
+            Assert.Equal(withoutSelection, Bounds(grid, view).Top, Tolerance);
+        });
+    }
+
+    [Fact]
+    public void CatalogSearch_DoesNotMoveTheListWhileTyping()
+    {
+        const int MediumViewWidth = 871;
+        RunInLanguage("fr", _ =>
+        {
+            // Without a view model the delayed search does not start.
+            AppCatalogView view = new();
+            Layout(view, width: MediumViewWidth);
+            DataGrid grid = Assert.Single(Descendants(view).OfType<DataGrid>());
+            double empty = Bounds(grid, view).Top;
+
+            Wpf.Ui.Controls.TextBox search = Assert.Single(Descendants(view).OfType<Wpf.Ui.Controls.TextBox>());
+            search.Text = new string('W', 60);
+            Layout(view, width: MediumViewWidth);
+
+            Assert.Equal(empty, Bounds(grid, view).Top, Tolerance);
+        });
+    }
+
+    private static AppCatalogViewModel Catalog()
+    {
+        AppCatalogViewModel viewModel = new(
+            new MockApplicationDatabaseService(),
+            new MockUndoService(),
+            new MockPackageVerificationService(),
+            new TestApplicationEditorDialogService(),
+            new TestDialogService(),
+            new TestFileDialogService());
+        viewModel.LoadApplicationsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Assert.NotEmpty(viewModel.Applications);
+        return viewModel;
+    }
+
     private static AppsViewModel Applications(TestWorkspace workspace)
     {
         Mock<IRepositoryPathService> paths = new();
@@ -362,12 +475,12 @@ public sealed class NarrowWindowTests
     private static Rect Bounds(FrameworkElement element, Visual ancestor) =>
         element.TransformToAncestor(ancestor).TransformBounds(new Rect(element.RenderSize));
 
-    private static void Layout(FrameworkElement view, int height = 2000)
+    private static void Layout(FrameworkElement view, int height = 2000, int width = NarrowViewWidth)
     {
         for (int pass = 0; pass < 2; pass++)
         {
-            view.Measure(new Size(NarrowViewWidth, height));
-            view.Arrange(new Rect(0, 0, NarrowViewWidth, height));
+            view.Measure(new Size(width, height));
+            view.Arrange(new Rect(0, 0, width, height));
             view.UpdateLayout();
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         }

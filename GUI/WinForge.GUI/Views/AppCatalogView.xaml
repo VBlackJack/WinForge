@@ -163,93 +163,85 @@
                 BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="16,12">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Disabled"
-                          CanContentScroll="False">
-                <Grid MinWidth="760">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" MinWidth="220"/>
-                        <ColumnDefinition Width="Auto" MinWidth="160"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Wraps so that the selection actions stay reachable in a narrow window. -->
+            <WrapPanel x:Name="CatalogFilterBar" Margin="0,0,0,-8">
+                <!-- Search Box -->
+                <ui:TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                            PlaceholderText="{loc:Loc AppCatalog_SearchHint}"
+                            Icon="{ui:SymbolIcon Search24}"
+                            Margin="0,0,16,8"
+                            Width="260"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="{loc:Loc A11y_AppPicker_Search}">
+                    <ui:TextBox.InputBindings>
+                        <KeyBinding Key="Escape" Command="{Binding ClearFiltersCommand}"/>
+                    </ui:TextBox.InputBindings>
+                </ui:TextBox>
 
-                    <!-- Search Box -->
-                    <ui:TextBox Grid.Column="0"
-                                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                PlaceholderText="{loc:Loc AppCatalog_SearchHint}"
-                                Icon="{ui:SymbolIcon Search24}"
-                                Margin="0,0,16,0"
-                                MinWidth="220"
-                                MaxWidth="340"
-                                VerticalAlignment="Center"
-                                AutomationProperties.Name="{loc:Loc A11y_AppPicker_Search}">
-                        <ui:TextBox.InputBindings>
-                            <KeyBinding Key="Escape" Command="{Binding ClearFiltersCommand}"/>
-                        </ui:TextBox.InputBindings>
-                    </ui:TextBox>
+                <!-- Category Filter -->
+                <ComboBox ItemsSource="{Binding Categories}"
+                          SelectedItem="{Binding SelectedCategory}"
+                          MinWidth="160"
+                          MaxWidth="220"
+                          VerticalAlignment="Center"
+                          Margin="0,0,16,8"
+                          AutomationProperties.Name="{loc:Loc A11y_AppPicker_Category}"/>
 
-                    <!-- Category Filter -->
-                    <ComboBox Grid.Column="1"
-                              ItemsSource="{Binding Categories}"
-                              SelectedItem="{Binding SelectedCategory}"
-                              MinWidth="160"
-                              MaxWidth="220"
-                              VerticalAlignment="Center"
-                              Margin="0,0,16,0"
-                              AutomationProperties.Name="{loc:Loc A11y_AppPicker_Category}"/>
-
-                    <!-- Spacer -->
-                    <Grid Grid.Column="2"/>
-
-                    <!-- Selection Actions -->
-                    <StackPanel Grid.Column="3"
-                                Orientation="Horizontal"
-                                Visibility="{Binding SelectedApplication, Converter={StaticResource NullableToVisibilityConverter}}">
-                        <ui:Button Style="{StaticResource SecondaryButton}"
-                                   Command="{Binding EditCommand}"
-                                   ToolTip="{loc:Loc AppCatalog_EditTooltip}"
-                                   AutomationProperties.Name="{loc:Loc AppCatalog_Edit}"
-                                   Margin="0,0,8,0"
-                                   MinWidth="80">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Edit24"
-                                               Width="16" Height="16"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,6,0"/>
-                                <TextBlock Text="{loc:Loc AppCatalog_Edit}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ui:Button>
-                        <ui:Button Style="{StaticResource SecondaryButton}"
-                                   Command="{Binding DuplicateCommand}"
-                                   ToolTip="{loc:Loc AppCatalog_DuplicateTooltip}"
-                                   AutomationProperties.Name="{loc:Loc AppCatalog_Duplicate}"
-                                   Margin="0,0,8,0"
-                                   MinWidth="80">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Copy24"
-                                               Width="16" Height="16"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,6,0"/>
-                                <TextBlock Text="{loc:Loc AppCatalog_Duplicate}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ui:Button>
-                        <ui:Button Style="{StaticResource DestructiveSolidButton}"
-                                   Command="{Binding DeleteCommand}"
-                                   ToolTip="{loc:Loc AppCatalog_DeleteTooltip}"
-                                   AutomationProperties.Name="{loc:Loc AppCatalog_Delete}"
-                                   MinWidth="80">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Delete24"
-                                               Width="16" Height="16"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,6,0"/>
-                                <TextBlock Text="{loc:Loc AppCatalog_Delete}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ui:Button>
-                    </StackPanel>
-                </Grid>
-            </ScrollViewer>
+                <!-- Selection Actions -->
+                <StackPanel Orientation="Horizontal" Margin="{StaticResource MarginSmallBottom}">
+                    <StackPanel.Style>
+                        <!-- Hidden, not collapsed: a bar that grew on selection would move the list under the pointer. -->
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedApplication}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Hidden"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <ui:Button Style="{StaticResource SecondaryButton}"
+                               Command="{Binding EditCommand}"
+                               ToolTip="{loc:Loc AppCatalog_EditTooltip}"
+                               AutomationProperties.Name="{loc:Loc AppCatalog_Edit}"
+                               Margin="0,0,8,0"
+                               MinWidth="80">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Edit24"
+                                           Width="16" Height="16"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                            <TextBlock Text="{loc:Loc AppCatalog_Edit}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource SecondaryButton}"
+                               Command="{Binding DuplicateCommand}"
+                               ToolTip="{loc:Loc AppCatalog_DuplicateTooltip}"
+                               AutomationProperties.Name="{loc:Loc AppCatalog_Duplicate}"
+                               Margin="0,0,8,0"
+                               MinWidth="80">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Copy24"
+                                           Width="16" Height="16"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                            <TextBlock Text="{loc:Loc AppCatalog_Duplicate}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource DestructiveSolidButton}"
+                               Command="{Binding DeleteCommand}"
+                               ToolTip="{loc:Loc AppCatalog_DeleteTooltip}"
+                               AutomationProperties.Name="{loc:Loc AppCatalog_Delete}"
+                               MinWidth="80">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Delete24"
+                                           Width="16" Height="16"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+                            <TextBlock Text="{loc:Loc AppCatalog_Delete}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ui:Button>
+                </StackPanel>
+            </WrapPanel>
         </Border>
 
         <!-- Data Grid -->

@@ -21,7 +21,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The console menu writes a valid profile when you choose one application or none.
 - Messages show the number 0, and a value that contains `$` is no longer altered.
 - The numbers of applications and profiles on the Dashboard follow a change in App Catalog and a saved profile, without a restart.
-- In a narrow window, the filters of Logs and the profile buttons of Applications stay visible, the prerequisite badge and the values of the Dashboard are whole, and page descriptions are no longer cut.
+- In a narrow window, the filters of App Catalog and Logs, the **Edit**, **Duplicate** and **Delete** buttons of App Catalog and the profile buttons of Applications stay visible, the prerequisite badge and the values of the Dashboard are whole, and page descriptions are no longer cut.
 - In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
 - The French header "Journaux" of the application list is whole, and a date chosen in Logs is shown in its short form.
 

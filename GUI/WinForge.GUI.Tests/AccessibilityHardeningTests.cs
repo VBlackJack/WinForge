@@ -537,7 +537,6 @@ public class AccessibilityHardeningTests
         XElement selectionActions = xaml.Descendants()
             .Single(element =>
                 element.Name.LocalName == "StackPanel"
-                && string.Equals(element.Attribute("Grid.Column")?.Value, "3", StringComparison.Ordinal)
                 && element.Descendants().Any(child =>
                     child.Name.LocalName == "Button"
                     && string.Equals(child.Attribute("Command")?.Value, "{Binding EditCommand}", StringComparison.Ordinal))
@@ -548,9 +547,17 @@ public class AccessibilityHardeningTests
                     child.Name.LocalName == "Button"
                     && string.Equals(child.Attribute("Command")?.Value, "{Binding DeleteCommand}", StringComparison.Ordinal)));
 
-        Assert.Equal(
-            "{Binding SelectedApplication, Converter={StaticResource NullableToVisibilityConverter}}",
-            selectionActions.Attribute("Visibility")?.Value);
+        // A local value would win over the style that hides the actions.
+        Assert.Null(selectionActions.Attribute("Visibility"));
+        XElement trigger = selectionActions.Elements()
+            .Single(element => element.Name.LocalName == "StackPanel.Style")
+            .Descendants()
+            .Single(element => element.Name.LocalName == "DataTrigger"
+                && string.Equals(element.Attribute("Binding")?.Value, "{Binding SelectedApplication}", StringComparison.Ordinal)
+                && string.Equals(element.Attribute("Value")?.Value, "{x:Null}", StringComparison.Ordinal));
+        Assert.Contains(trigger.Elements(), setter =>
+            string.Equals(setter.Attribute("Property")?.Value, "Visibility", StringComparison.Ordinal)
+            && string.Equals(setter.Attribute("Value")?.Value, "Hidden", StringComparison.Ordinal));
     }
 
     [Fact]

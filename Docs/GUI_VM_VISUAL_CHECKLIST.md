@@ -65,7 +65,7 @@ For each page:
 Expected:
 - No truncated critical actions.
 - No control overlap.
-- Any horizontal scroll only where intentionally enabled; Applications filters and actions wrap at narrow widths.
+- Any horizontal scroll only where intentionally enabled; Applications and App Catalog filters and actions wrap at narrow widths.
 
 ## Page-Specific Checks
 
@@ -103,6 +103,10 @@ Expected:
 - Touch-size icon buttons are still properly aligned.
 - Pause/Resume are visible only for pause-aware batches.
 - Profile update and save actions remain distinct and readable.
+
+### App Catalog
+1. At the minimum window width, select an application: `Edit`, `Duplicate` and `Delete` are visible, and the list does not move.
+2. Double-click a row and confirm that the editor opens on that application.
 
 ### Logs
 1. Check filter row at narrow width.
