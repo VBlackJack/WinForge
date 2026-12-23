@@ -794,6 +794,22 @@ public sealed class AppsListHonestyTests
     }
 
     [Fact]
+    public async Task FailedCheck_TheWordInstalledDoesNotReplaceTheKnownVersion()
+    {
+        ScriptedScan scans = new ScriptedScan(
+            apps => SetInstalled(apps, Resources.Resources.Status_Installed),
+            new AppScanResult(1, 1, 0, WasCancelled: false) { UpdateCheckFailed = true });
+        AppsViewModel viewModel = Create(scans: scans);
+        await viewModel.InitializeAsync();
+        MakeOutdated(App(viewModel, Git));
+
+        await viewModel.ScanCommand.ExecuteAsync(null);
+
+        Assert.Equal(ApplicationStatus.UpdateAvailable, App(viewModel, Git).Status);
+        Assert.Equal("1.0", App(viewModel, Git).CurrentVersion);
+    }
+
+    [Fact]
     public async Task OneFailedCheck_RestoresOnlyItsOwnApplication()
     {
         ScriptedScan scans = new ScriptedScan(

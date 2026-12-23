@@ -78,6 +78,7 @@ $script:RequiredFunctions = @(
     'Test-DetectionArgumentAllowed'
     'Test-RegistryPathAllowed'
     'Write-Status'
+    'Resolve-ElevatedCommand'
 )
 $script:MissingFunctions = @($script:RequiredFunctions | Where-Object {
         -not (Get-Command -Name $_ -CommandType Function -ErrorAction SilentlyContinue)
@@ -95,6 +96,12 @@ $script:SuccessExitCode = 0
 # The column right after the exact id of a winget list, without the bound winget may
 # write before it. Without a digit it is no version: Unknown, or the source name.
 $script:WingetListVersionPattern = '(?im)\s{0}[ \t]+(?:[<>][ \t]*)?(\S*\d\S*)'
+
+# Judged by their own rule at each detection, never read from the command cache.
+$script:ChocolateyRuleNames = @('choco', 'choco.exe')
+
+# Applications already said to count as not installed for want of a proof: one line for each
+$script:ReportedUnproved = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
 # Trailing character that turns an AppX package name into a prefix.
 $script:PrefixWildcard = '*'
@@ -1203,6 +1210,56 @@ function Test-ApplicationByName {
     return $false
 }
 
+function Test-UnrunCommandProves {
+    <#
+    .SYNOPSIS
+        Tells whether a command that is not run proves its application installed.
+    .PARAMETER Judged
+        The answer of Resolve-ElevatedCommand, Present or Undecided.
+    .PARAMETER ExpectedText
+        What the output of the command must hold. The text read from the file must begin with it.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][object]$Judged,
+        [AllowNull()][AllowEmptyString()][string]$ExpectedText
+    )
+
+    if ($Judged.State -ne 'Present') { return $false }
+    if (-not $ExpectedText) { return $true }
+    return [bool]($Judged.Text -and $Judged.Text.StartsWith($ExpectedText, [System.StringComparison]::OrdinalIgnoreCase))
+}
+
+function Get-UnrunCommandVersion {
+    <# .SYNOPSIS Reads the version of a command that is not run from the text of its file. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][object]$Judged,
+        [AllowNull()][AllowEmptyString()][string]$VersionRegex
+    )
+
+    if ($VersionRegex -and $Judged.Text -and $Judged.Text -match $VersionRegex) {
+        if ($matches.ContainsKey(1)) { return $matches[1] }
+        return $matches[0]
+    }
+    return $Judged.LeadingVersion
+}
+
+function Write-UnprovedApplication {
+    <#
+    .SYNOPSIS
+        Says once that an application counts as not installed although a program of it was not run.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Name)
+
+    if ($script:ReportedUnproved.Add($Name)) {
+        Write-Status -Message (Get-LogString -Key 'detect.security.not_proved' -DefaultValue '{Name} counts as not installed: a program found for it is not run in an elevated session, and nothing else shows the application.' -Parameters @{ Name = $Name }) -Level 'Warning'
+    }
+}
+
 function Test-ApplicationInstalled {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -1235,6 +1292,8 @@ function Test-ApplicationInstalled {
 
     $winget = $null
     $detected = $false
+    # A program not run or passed over left the rule undecided
+    $unproved = $false
     if ($ruleEvaluated) {
         $method = $Application.Detection.Method
         $detected = $false
@@ -1268,8 +1327,14 @@ function Test-ApplicationInstalled {
                     }
                     # A rule that runs choco gets the judged program; a refused one is
                     # there, so it must not read as "not installed"
-                    elseif (($target = Resolve-DetectionProgram -FilePath $executable).Refusal) {
+                    elseif (($target = Resolve-ElevatedCommand -Command $executable).State -eq 'Refused') {
                         $detected = $true
+                    }
+                    # Not run: the file answers, and what it cannot prove is left undecided
+                    elseif ($target.State -in 'Present', 'Undecided') {
+                        $expectedPattern = if ($Application.Detection.PSObject.Properties['Arguments']) { $Application.Detection.Arguments } else { $null }
+                        $detected = Test-UnrunCommandProves -Judged $target -ExpectedText $expectedPattern
+                        if (-not $detected) { $ruleEvaluated = $false; $unproved = $true }
                     }
                     # Validate executable exists
                     elseif ($target.Program -and (Get-Command -Name $target.Program -ErrorAction SilentlyContinue)) {
@@ -1290,6 +1355,8 @@ function Test-ApplicationInstalled {
                             # Start-Process would open a script such as codex.ps1 in its editor.
                             $detected = (Invoke-NativeCommandUtf8 -FilePath $target.Program -ArgumentList $argArray).ExitCode -eq $script:SuccessExitCode
                         }
+                        # A program passed over may be the application: this "no" proves nothing
+                        if (-not $detected -and $target.Refusal) { $ruleEvaluated = $false; $unproved = $true }
                     }
                 } catch {
                     $ruleEvaluated = $false
@@ -1349,7 +1416,20 @@ function Test-ApplicationInstalled {
             Write-Verbose "Winget list unavailable for $appName : $($_.Exception.Message)"
         }
     }
-    if (Find-ApplicationIdentifier -Application $Application -WingetList $wingetList) { return $true }
+    # A program that was not run proves nothing: the Store edition is then asked for by name
+    $appxPackages = @{}
+    if ($unproved) {
+        foreach ($packageName in @(Get-DetectionStorePackageNames -Application $Application)) {
+            try {
+                foreach ($package in @(Get-AppxPackage -Name $packageName -ErrorAction Stop)) {
+                    if ($package) { $appxPackages[$package.Name] = $package }
+                }
+            } catch {
+                Write-Verbose "AppX lookup failed for $packageName : $($_.Exception.Message)"
+            }
+        }
+    }
+    if (Find-ApplicationIdentifier -Application $Application -WingetList $wingetList -AppxPackages $appxPackages) { return $true }
 
     # Winget-based fallback detection if primary method failed
     $wingetId = Get-SourceId -Application $Application -Source 'Winget'
@@ -1379,7 +1459,9 @@ function Test-ApplicationInstalled {
         if (Get-RegistryInstalledApp -AppName $alias) { return $true }
     }
 
-    return Test-ApplicationByName -Name $appName
+    $named = Test-ApplicationByName -Name $appName
+    if (-not $named -and $unproved) { Write-UnprovedApplication -Name $appName }
+    return $named
 }
 
 # === CACHE-BASED FAST DETECTION ===
@@ -1478,11 +1560,12 @@ function Get-InstalledApplicationsCache {
     # 4. Pre-cache common command outputs (for Command detection method)
     $commandOutputs = @{}
     $commandExitCodes = @{}
+    # Outputs of a program before which another one of that name was passed over
+    $commandPassedOver = @{}
 
     $commandCacheDefinitions = @(
         @{ Name = 'dotnet'; Commands = @(
-            @{ Key = 'dotnet --list-runtimes'; Args = @('--list-runtimes') },
-            @{ Key = 'dotnet --version'; Args = @('--version') }
+            @{ Key = 'dotnet --list-runtimes'; Args = @('--list-runtimes') }
         ) },
         @{ Name = 'java'; Commands = @(
             @{ Key = 'java -version'; Args = @('-version') }
@@ -1500,13 +1583,16 @@ function Get-InstalledApplicationsCache {
 
     foreach ($definition in $commandCacheDefinitions) {
         $executable = [string]$definition.Name
-        if (-not (Get-Command -Name $executable -ErrorAction SilentlyContinue)) {
+        # An elevated session runs the judged program only; the rule answers for any other
+        $target = Resolve-ElevatedCommand -Command $executable
+        if ($target.State -ne 'Trusted' -or -not (Get-Command -Name $target.Program -ErrorAction SilentlyContinue)) {
             continue
         }
 
         foreach ($command in $definition.Commands) {
             try {
-                $commandResult = Invoke-NativeCommandUtf8 -FilePath $executable -ArgumentList @($command.Args)
+                $commandResult = Invoke-NativeCommandUtf8 -FilePath $target.Program -ArgumentList @($command.Args)
+                if ($target.Refusal) { $commandPassedOver[$command.Key] = $true }
                 $commandOutputs[$command.Key] = $commandResult.Output
                 $commandExitCodes[$command.Key] = $commandResult.ExitCode
             } catch {
@@ -1526,6 +1612,7 @@ function Get-InstalledApplicationsCache {
         AppxPackages    = $appxPackages
         CommandOutputs  = $commandOutputs
         CommandExitCodes = $commandExitCodes
+        CommandPassedOver = $commandPassedOver
         CacheBuiltAt    = [DateTime]::Now
     }
 }
@@ -1561,6 +1648,8 @@ function Test-ApplicationInstalledFast {
     $appName = $Application.Name
     $detected = $false
     $version = $null
+    # A program not run or passed over left the rule undecided
+    $unproved = $false
 
     $ruleEvaluated = Test-DetectionRuleEvaluable -Application $Application
 
@@ -1645,19 +1734,37 @@ function Test-ApplicationInstalledFast {
                         # metacharacters, because an allowlisted interpreter needs none.
                         Write-Status -Message (Get-LogString -Key 'detect.security.dangerous_arguments' -Parameters @{ Executable = $executable }) -Level 'Warning'
                         $detected = $false
-                    } elseif (($target = Resolve-DetectionProgram -FilePath $executable).Refusal) {
-                        # There, but its version is unknown
-                        $detected = $true
-                    } elseif (-not $target.Program) {
-                        $detected = $false
                     } else {
                         # Check if this command output is cached
                         $output = $null
                         if ($Cache.CommandOutputs -and $Cache.CommandOutputs.ContainsKey($fullCommand)) {
                             $output = $Cache.CommandOutputs[$fullCommand]
                         }
+                        # A cached output comes from a program the builder judged; choco is asked each time
+                        $target = $null
+                        if (-not $output -or $exeBaseName -in $script:ChocolateyRuleNames) {
+                            $target = Resolve-ElevatedCommand -Command $executable
+                        }
+                        $passedOver = if ($target) {
+                            [bool]$target.Refusal
+                        } else {
+                            $Cache.PSObject.Properties['CommandPassedOver'] -and $Cache.CommandPassedOver.ContainsKey($fullCommand)
+                        }
 
-                        if ($output) {
+                        if ($target -and $target.State -eq 'Refused') {
+                            # There, but its version is unknown
+                            $detected = $true
+                        } elseif ($target -and $target.State -in 'Present', 'Undecided') {
+                            $detected = Test-UnrunCommandProves -Judged $target -ExpectedText $expectedPattern
+                            if ($detected) {
+                                $configuredRegex = if ($Application.Detection.PSObject.Properties['VersionRegex']) { $versionRegex } else { $null }
+                                $version = Get-UnrunCommandVersion -Judged $target -VersionRegex $configuredRegex
+                            } else {
+                                $ruleEvaluated = $false
+                            }
+                        } elseif ($target -and -not $target.Program) {
+                            $detected = $false
+                        } elseif ($output) {
                             # Use cached output
                             $versionOutput = if ($expectedPattern) {
                                 (($output -join "`n") -split '\r?\n' | Where-Object { $_ -match [regex]::Escape($expectedPattern) }) -join "`n"
@@ -1700,6 +1807,8 @@ function Test-ApplicationInstalledFast {
                                 $version = $matches[1]
                             }
                         }
+                        # A program passed over may be the application: this "no" proves nothing
+                        if (-not $detected -and $passedOver) { $ruleEvaluated = $false; $unproved = $true }
                     }
                 } catch {
                     $ruleEvaluated = $false
@@ -1748,6 +1857,8 @@ function Test-ApplicationInstalledFast {
             $detected = @($names | Where-Object { Test-WingetListName -WingetList $wingetList -Name $_ }).Count -gt 0
         }
     }
+
+    if (-not $detected -and $unproved) { Write-UnprovedApplication -Name $appName }
 
     return [PSCustomObject]@{
         IsInstalled = $detected

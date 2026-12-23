@@ -307,10 +307,17 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
 
     private static bool ApplyUpdateInfo(ApplicationModel app, UpdateInfo updateInfo)
     {
-        string currentVersion = !string.IsNullOrEmpty(app.CurrentVersion)
+        // A text without digits, such as "Installed", is no version and is never compared: the
+        // installed version of the same answer replaces it, when it gives one.
+        string currentVersion = VersionServiceImpl.IsVersion(app.CurrentVersion)
             ? app.CurrentVersion
             : updateInfo.CurrentVersion;
+        if (!VersionServiceImpl.IsVersion(currentVersion))
+        {
+            return false;
+        }
 
+        app.CurrentVersion = currentVersion;
         if (string.IsNullOrEmpty(updateInfo.NewVersion) ||
             VersionServiceImpl.CompareVersions(currentVersion, updateInfo.NewVersion) >= 0)
         {
@@ -318,7 +325,6 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         }
 
         app.Status = ApplicationStatus.UpdateAvailable;
-        app.CurrentVersion = currentVersion;
         app.AvailableVersion = updateInfo.NewVersion;
         app.StatusMessage = Resources.Resources.Status_UpdateAvailable;
         return true;

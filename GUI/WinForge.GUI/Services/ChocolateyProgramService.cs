@@ -66,7 +66,7 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
 
     private const string ProgramName = "choco";
     private const string ProgramFileName = "choco.exe";
-    private const string PathVariable = "PATH";
+    internal const string PathVariable = "PATH";
     private static readonly Regex AmbiguousPath = new(@"[ .]\\|:", RegexOptions.CultureInvariant);
 
     private readonly ILoggingService _logger;
@@ -134,9 +134,7 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         // extension either: a .cmd would go through cmd.exe, which runs commands the user can register.
         // Only full paths are followed: a relative one leads elsewhere from another folder.
         // Quoted and padded entries are skipped too. The engine does the same.
-        foreach (string folder in (host.ReadVariable(PathVariable) ?? string.Empty)
-            .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Where(entry => entry == entry.Trim() && IsFullPath(entry)))
+        foreach (string folder in ReadPathFolders(host))
         {
             try
             {
@@ -145,10 +143,7 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
                 // False for a folder of that name.
                 if (!File.Exists(candidate)) continue;
 
-                // Windows drops a space or dot that ends a path, so "good \" would be judged as
-                // "good"; a colon after the drive names a stream or a device.
-                string program = System.IO.Path.GetFullPath(candidate);
-                if (!AmbiguousPath.IsMatch(program[2..])) return program;
+                if (ReadProgramPath(candidate) is string program) return program;
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
             {
@@ -159,8 +154,23 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         return null;
     }
 
+    /// <summary>The entries of PATH that are full paths, neither quoted nor padded.</summary>
+    internal static IEnumerable<string> ReadPathFolders(ChocolateyHost host)
+        => (host.ReadVariable(PathVariable) ?? string.Empty)
+            .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(entry => entry == entry.Trim() && IsFullPath(entry));
+
+    /// <summary>The full path of a program, or null when Windows would read it differently.</summary>
+    internal static string? ReadProgramPath(string candidate)
+    {
+        // Windows drops a space or dot that ends a path, so "good \" would be judged as
+        // "good"; a colon after the drive names a stream or a device.
+        string program = System.IO.Path.GetFullPath(candidate);
+        return AmbiguousPath.IsMatch(program[2..]) ? null : program;
+    }
+
     // "X:" and a separator, or two separators: a share is found, then refused when judged.
-    private static bool IsFullPath(string folder)
+    internal static bool IsFullPath(string folder)
     {
         static bool IsSeparator(char value) => value is '\\' or '/';
 
@@ -168,12 +178,19 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
             (folder.Length > 1 && IsSeparator(folder[0]) && IsSeparator(folder[1]));
     }
 
-    private string? Judge(string program)
+    /// <summary>
+    /// Whether the reasons of <see cref="Judge"/> only state the fact, for a command that is not
+    /// Chocolatey: nothing has to be repaired where it is.
+    /// </summary>
+    internal bool StatesTheFactOnly { get; init; }
+
+    /// <summary>Why an elevated process must not run this program, or null. Any program, not choco only.</summary>
+    internal string? Judge(string program)
     {
         // A share or a stick can show any access list it likes.
         if (!IsOnFixedDrive(program))
         {
-            return Format(Loc.Chocolatey_Refused_NotLocal, program);
+            return Format(StatesTheFactOnly ? Loc.Command_NotRun_NotLocal : Loc.Chocolatey_Refused_NotLocal, program);
         }
 
         DirectoryInfo folder = new FileInfo(program).Directory!;
@@ -212,7 +229,9 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         item.Refresh();
         if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
         {
-            return Format(Loc.Chocolatey_Refused_Link, item.FullName, folder);
+            return StatesTheFactOnly
+                ? Format(Loc.Command_NotRun_Link, item.FullName)
+                : Format(Loc.Chocolatey_Refused_Link, item.FullName, folder);
         }
 
         const AccessControlSections Sections = AccessControlSections.Access | AccessControlSections.Owner;
@@ -238,6 +257,8 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         if (violations.Count == 0) return null;
 
         string accounts = string.Join(", ", violations.Select(GetAccountName));
+        if (StatesTheFactOnly) return Format(Loc.Command_NotRun_Changeable, item.FullName, accounts);
+
         return Format(
             above ? Loc.Chocolatey_Refused_Parent : Loc.Chocolatey_Refused_Changeable,
             item.FullName, accounts, folder);

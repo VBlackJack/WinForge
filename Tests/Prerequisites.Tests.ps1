@@ -479,6 +479,7 @@ try {
         function script:Install-Chocolatey { $true }
         function script:Install-PowerShell7 { $true }
     }
+    foreach ($module in Get-Module ChocolateyTrust -All) { & $module { function script:Test-ElevatedProcess { $false } } } # Said not elevated: the stubs are scripts, which an elevated session never runs
 
     # PATH is looked up at each call, also after the session failed to find a command
     $missingFirst = -not (Get-Command winforge-late -ErrorAction SilentlyContinue)

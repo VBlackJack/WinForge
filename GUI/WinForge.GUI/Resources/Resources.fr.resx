@@ -3595,4 +3595,31 @@ Cette action est irréversible.</value>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
     <value>PowerShell 7 est absent de Program Files. Les applications s'installent et une nouvelle planification s'exécute quand même, avec Windows PowerShell. Les planifications créées avec PowerShell 7 et l'option -Parallel de la ligne de commande en ont besoin : utilisez Installer les outils.</value>
   </data>
+  <data name="Command_NotRun" xml:space="preserve">
+    <value>{0} n'est pas exécuté dans une session élevée : {1}</value>
+  </data>
+  <data name="Command_NotRun_Script" xml:space="preserve">
+    <value>un script lance des programmes qui ne sont pas vérifiés.</value>
+  </data>
+  <data name="Command_NotRun_Alias" xml:space="preserve">
+    <value>c'est un alias ou un fichier vide.</value>
+  </data>
+  <data name="Command_NotRun_Changeable" xml:space="preserve">
+    <value>{0} peut être modifié par {1}, qui pourraient remplacer le programme.</value>
+  </data>
+  <data name="Command_NotRun_Link" xml:space="preserve">
+    <value>{0} est un lien ou une jonction : ce vers quoi il mène peut changer.</value>
+  </data>
+  <data name="Command_NotRun_NotLocal" xml:space="preserve">
+    <value>{0} n'est pas sur un disque fixe de ce PC.</value>
+  </data>
+  <data name="Command_NotRun_Characters" xml:space="preserve">
+    <value>son chemin contient un crochet ou un accent grave, que PowerShell peut lire comme un autre chemin.</value>
+  </data>
+  <data name="Command_NotRun_Relative" xml:space="preserve">
+    <value>ce n'est pas un chemin complet.</value>
+  </data>
+  <data name="Command_NotVerified" xml:space="preserve">
+    <value>Mise à jour non vérifiée : {0} n'est pas exécuté dans une session élevée.</value>
+  </data>
 </root>

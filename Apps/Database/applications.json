@@ -1383,6 +1383,13 @@
         "Aliases": [
           "Python.Python.3.13",
           "Python.Python.3.14"
+        ],
+        "StorePackageNames": [
+          "PythonSoftwareFoundation.Python.3.10",
+          "PythonSoftwareFoundation.Python.3.11",
+          "PythonSoftwareFoundation.Python.3.12",
+          "PythonSoftwareFoundation.Python.3.13",
+          "PythonSoftwareFoundation.Python.3.14"
         ]
       },
       "DefaultPriority": 96,
