@@ -610,6 +610,7 @@ function Invoke-PowerShell7Restart {
         [string]$Path,
 
         [Parameter(Mandatory)]
+        [AllowEmptyString()]
         [string[]]$ArgumentList
     )
 
@@ -617,7 +618,8 @@ function Invoke-PowerShell7Restart {
     function ConvertTo-NativeArgument {
         param([string]$Argument)
 
-        if ($Argument -notmatch '[\s"]') {
+        # An empty argument needs its quotes too, or the next one takes its place
+        if ($Argument -and $Argument -notmatch '[\s"]') {
             return $Argument
         }
 

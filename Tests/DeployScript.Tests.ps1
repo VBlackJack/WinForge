@@ -647,7 +647,7 @@ exit 3
         $received = Join-Path $folder 'received.txt'
         Set-Content -LiteralPath $child -Encoding UTF8 -Value '[System.IO.File]::WriteAllLines($args[0], [string[]]@($args | Select-Object -Skip 1))'
         $accented = 'Poste ' + [char]0xE9 + 'l' + [char]0xE8 + 've'
-        $sent = 'My profile', $accented, 'say "hi"', 'quote"only', 'C:\Win Forge\', 'C:\WinForge\', 'back\\"slash'
+        $sent = 'My profile', $accented, '', 'say "hi"', 'quote"only', 'C:\Win Forge\', 'C:\WinForge\', 'back\\"slash'
 
         $code = Invoke-PowerShell7Restart -Path $script:HostPath -ArgumentList ($script:ChildSwitches + @($child, $received) + $sent)
 
