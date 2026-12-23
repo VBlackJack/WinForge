@@ -243,9 +243,18 @@ public sealed class NarrowWindowTests
                 return;
             }
 
-            (UserControl view, string key, string firstButton) = page == "Logs"
-                ? ((UserControl)new LogsView(), "Logs_Subtitle", "Logs_Refresh")
-                : (new PrerequisitesView(), "Prerequisites_PageDescription", "Prerequisites_Check");
+            UserControl view;
+            string key;
+            string firstButton;
+            if (page == "Logs")
+            {
+                (view, key, firstButton) = (new LogsView(), "Logs_Subtitle", "Logs_Refresh");
+            }
+            else
+            {
+                (view, key, firstButton) = (new PrerequisitesView(), "Prerequisites_PageDescription", "Prerequisites_Check");
+            }
+
             Layout(view);
             TextBlock subtitle = Text(view, Resources.Resources.ResourceManager.GetString(key, culture)!);
             string label = Resources.Resources.ResourceManager.GetString(firstButton, culture)!;
@@ -296,7 +305,7 @@ public sealed class NarrowWindowTests
         Mock<IRepositoryPathService> paths = new();
         paths.SetupGet(x => x.RepositoryRoot).Returns(workspace.RootPath);
         paths.Setup(x => x.GetUserDataPath(It.IsAny<string[]>()))
-            .Returns((string[] parts) => Path.Combine([workspace.RootPath, .. parts]));
+            .Returns((string[] parts) => Path.Join([workspace.RootPath, .. parts]));
         AppsViewModel viewModel = new(
             new MockPowerShellBridge(),
             new MockAppSettingsService(),

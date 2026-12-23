@@ -16,6 +16,8 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -337,7 +339,7 @@ public partial class DashboardViewModel : ViewModelBase
         if (catalogRefresher is not null)
         {
             // Not Changed: the old catalogue is still served then, until a running operation ends
-            catalogRefresher.Invalidated += (_, _) => RefreshCountsAsync().SafeFireAndForget();
+            catalogRefresher.Invalidated += (_, _) => RefreshCountsAsync().SafeFireAndForget(onException: LogCountsFailure);
         }
     }
 
@@ -549,12 +551,15 @@ public partial class DashboardViewModel : ViewModelBase
         {
             await LoadCountsAsync();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             // The last known numbers stay
-            _logger.LogError("The numbers of profiles and applications could not be read", ex);
+            LogCountsFailure(ex);
         }
     }
+
+    private void LogCountsFailure(Exception ex) =>
+        _logger.LogError("The numbers of profiles and applications could not be read", ex);
 
     private async Task LoadCountsAsync()
     {
