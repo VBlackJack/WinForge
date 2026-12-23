@@ -1141,6 +1141,10 @@ public class Resources
     public static string Command_NotRun => ResourceManager.GetString("Command_NotRun", resourceCulture);
     public static string Command_NotRun_Script => ResourceManager.GetString("Command_NotRun_Script", resourceCulture);
     public static string Command_NotRun_Alias => ResourceManager.GetString("Command_NotRun_Alias", resourceCulture);
+    public static string Command_NotRun_Changeable => ResourceManager.GetString("Command_NotRun_Changeable", resourceCulture);
+    public static string Command_NotRun_Link => ResourceManager.GetString("Command_NotRun_Link", resourceCulture);
+    public static string Command_NotRun_NotLocal => ResourceManager.GetString("Command_NotRun_NotLocal", resourceCulture);
+    public static string Command_NotRun_Characters => ResourceManager.GetString("Command_NotRun_Characters", resourceCulture);
     public static string Command_NotRun_Relative => ResourceManager.GetString("Command_NotRun_Relative", resourceCulture);
     public static string Command_NotVerified => ResourceManager.GetString("Command_NotVerified", resourceCulture);
 }

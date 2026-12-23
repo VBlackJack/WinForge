@@ -75,6 +75,9 @@ internal sealed class ElevatedCommandResolver(ChocolateyHost host, ILoggingServi
     private const string ProgramExtension = ".exe";
     private const char Quote = '"';
 
+    // PowerShell can read a path that holds one of these as a pattern that leads elsewhere.
+    private static readonly char[] PatternCharacters = ['[', ']', '`'];
+
     // In the order they are searched. Only the first can be run; the others are scripts.
     // PATHEXT is not read: the user controls it.
     private static readonly string[] SearchedExtensions = [ProgramExtension, ".cmd", ".bat", ".ps1"];
@@ -85,7 +88,10 @@ internal sealed class ElevatedCommandResolver(ChocolateyHost host, ILoggingServi
     // One line for each program and session.
     private static readonly ConcurrentDictionary<string, byte> LoggedPrograms = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly ChocolateyProgramService _judge = new(null, host);
+    // Unlike for Chocolatey, an administrator account that owns a file is not trusted for it:
+    // its programs without elevation could rewrite the access list.
+    private readonly ChocolateyProgramService _judge =
+        new(null, host with { ReadAdministrators = _ => [] }) { StatesTheFactOnly = true };
 
     /// <summary>
     /// Looks for the command through PATH, then in the known places, and judges what is found.
@@ -168,10 +174,13 @@ internal sealed class ElevatedCommandResolver(ChocolateyHost host, ILoggingServi
                     continue;
                 }
 
-                string? reason = program.EndsWith(ProgramExtension, StringComparison.OrdinalIgnoreCase)
-                    ? JudgeProgram(program)
+                string? reason =
                     // A script starts programs that nobody judged.
-                    : Loc.Command_NotRun_Script;
+                    !program.EndsWith(ProgramExtension, StringComparison.OrdinalIgnoreCase)
+                        ? Loc.Command_NotRun_Script
+                        : program.IndexOfAny(PatternCharacters) >= 0
+                            ? Loc.Command_NotRun_Characters
+                            : JudgeProgram(program);
                 if (reason is null)
                 {
                     return new ElevatedCommand(

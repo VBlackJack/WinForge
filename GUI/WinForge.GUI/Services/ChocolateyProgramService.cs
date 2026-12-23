@@ -178,13 +178,19 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
             (folder.Length > 1 && IsSeparator(folder[0]) && IsSeparator(folder[1]));
     }
 
+    /// <summary>
+    /// Whether the reasons of <see cref="Judge"/> only state the fact, for a command that is not
+    /// Chocolatey: nothing has to be repaired where it is.
+    /// </summary>
+    internal bool StatesTheFactOnly { get; init; }
+
     /// <summary>Why an elevated process must not run this program, or null. Any program, not choco only.</summary>
     internal string? Judge(string program)
     {
         // A share or a stick can show any access list it likes.
         if (!IsOnFixedDrive(program))
         {
-            return Format(Loc.Chocolatey_Refused_NotLocal, program);
+            return Format(StatesTheFactOnly ? Loc.Command_NotRun_NotLocal : Loc.Chocolatey_Refused_NotLocal, program);
         }
 
         DirectoryInfo folder = new FileInfo(program).Directory!;
@@ -223,7 +229,9 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         item.Refresh();
         if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
         {
-            return Format(Loc.Chocolatey_Refused_Link, item.FullName, folder);
+            return StatesTheFactOnly
+                ? Format(Loc.Command_NotRun_Link, item.FullName)
+                : Format(Loc.Chocolatey_Refused_Link, item.FullName, folder);
         }
 
         const AccessControlSections Sections = AccessControlSections.Access | AccessControlSections.Owner;
@@ -249,6 +257,8 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         if (violations.Count == 0) return null;
 
         string accounts = string.Join(", ", violations.Select(GetAccountName));
+        if (StatesTheFactOnly) return Format(Loc.Command_NotRun_Changeable, item.FullName, accounts);
+
         return Format(
             above ? Loc.Chocolatey_Refused_Parent : Loc.Chocolatey_Refused_Changeable,
             item.FullName, accounts, folder);

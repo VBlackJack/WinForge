@@ -90,10 +90,8 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
         // JAVA_HOME is not read: PATH alone is searched.
         (ElevatedCommand? dotnet, ElevatedCommand? java) = await Task.Run(() =>
         {
-            if (!CommandHost.IsElevated()) return ((ElevatedCommand?)null, (ElevatedCommand?)null);
-
-            ElevatedCommandResolver resolver = new(CommandHost, _logger);
-            return (resolver.Resolve("dotnet"), resolver.Resolve("java"));
+            ElevatedCommandResolver? resolver = CommandHost.IsElevated() ? new(CommandHost, _logger) : null;
+            return (resolver?.Resolve("dotnet"), resolver?.Resolve("java"));
         });
 
         string script = @"

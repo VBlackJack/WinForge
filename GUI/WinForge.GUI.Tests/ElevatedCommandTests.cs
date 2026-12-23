@@ -17,6 +17,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Moq;
@@ -319,6 +321,166 @@ public sealed class ElevatedCommandTests : IDisposable
     }
 
     [Fact]
+    public void ARelativeCommand_IsUndecided()
+    {
+        ElevatedCommand found = Resolve(@"open\code.cmd");
+
+        Assert.Equal(ElevatedCommandState.Undecided, found.State);
+        Assert.Contains(Loc.Command_NotRun_Relative, found.Refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAdministratorAsOwner_IsNotEnoughForACommandButIsForChocolatey()
+    {
+        string program = Program("tools", "go.exe", trusted: true);
+        string folder = Folder("tools");
+        _path = folder;
+        // The account of the test owns the folder and only reads it; the host names it an
+        // administrator and leaves it out of the trusted accounts.
+        ChocolateyHost host = Host(elevated: true) with
+        {
+            TrustedSids = ChocolateyTestFiles.TrustedSids
+                .Where(sid => sid != ChocolateyTestFiles.CurrentUser)
+                .ToArray(),
+            ReadAdministrators = _ => [ChocolateyTestFiles.CurrentUser]
+        };
+        SetRightsOfTheTest(folder, FileSystemRights.ReadAndExecute);
+        try
+        {
+            ElevatedCommand found = new ElevatedCommandResolver(host, Mock.Of<ILoggingService>()).Resolve("go");
+            string? chocolatey = new ChocolateyProgramService(null, host).Judge(program);
+
+            string account = AccountName(ChocolateyTestFiles.CurrentUser);
+            Assert.Equal(ElevatedCommandState.Present, found.State);
+            Assert.Equal(
+                Refusal(program, Format(Loc.Command_NotRun_Changeable, folder, account)), found.Refusal);
+            // Chocolatey accepts the folder and goes on to the one above.
+            Assert.StartsWith(
+                Format(Loc.Chocolatey_Refused_Parent, _root, "|", folder).Split('|')[0],
+                chocolatey,
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            SetRightsOfTheTest(folder, FileSystemRights.FullControl);
+        }
+    }
+
+    [Fact]
+    public void AProgramThatOthersCanChange_HasAReasonThatOnlyStatesTheFact()
+    {
+        string program = Program("open", "go.exe", trusted: false);
+        _path = Folder("open");
+
+        ElevatedCommand found = Resolve("go");
+
+        string everyone = AccountName(ChocolateyTestFiles.EveryoneSid);
+        Assert.Equal(
+            Refusal(program, Format(Loc.Command_NotRun_Changeable, Folder("open"), everyone)), found.Refusal);
+    }
+
+    [Fact]
+    public void AProgramBehindALink_HasAReasonThatOnlyStatesTheFact()
+    {
+        Program("tools", "go.exe", trusted: true);
+        string link = Folder("link");
+        using (Process mklink = Process.Start(new ProcessStartInfo(
+            "cmd.exe", $"/c mklink /J \"{link}\" \"{Folder("tools")}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        })!)
+        {
+            mklink.WaitForExit();
+        }
+
+        _path = link;
+        try
+        {
+            ElevatedCommand found = Resolve("go");
+
+            Assert.Equal(
+                Refusal(Path.Join(link, "go.exe"), Format(Loc.Command_NotRun_Link, link)), found.Refusal);
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
+    public void AProgramThatIsNotLocal_HasAReasonThatOnlyStatesTheFact()
+    {
+        string program = Program("tools", "go.exe", trusted: true);
+        _path = Folder("tools");
+        ChocolateyHost host = Host(elevated: true) with { ReadDriveType = _ => DriveType.Network };
+
+        ElevatedCommand found = new ElevatedCommandResolver(host, Mock.Of<ILoggingService>()).Resolve("go");
+
+        Assert.Equal(Refusal(program, Format(Loc.Command_NotRun_NotLocal, program)), found.Refusal);
+    }
+
+    [Theory]
+    [InlineData("a[b")]
+    [InlineData("a]b")]
+    [InlineData("a`b")]
+    public void AProgramWhosePathPowerShellCanReadAsAnother_IsNotRun(string folder)
+    {
+        string program = Program(folder, "go.exe", trusted: true);
+        _path = Folder(folder);
+
+        ElevatedCommand found = Resolve("go");
+
+        Assert.Equal(ElevatedCommandState.Present, found.State);
+        Assert.Equal(Refusal(program, Loc.Command_NotRun_Characters), found.Refusal);
+    }
+
+    [Fact]
+    public async Task ThePythonOfTheStore_IsInstalledThroughItsPackageName()
+    {
+        const string PackageName = "PythonSoftwareFoundation.Python.3.13";
+        using JsonDocument database = JsonDocument.Parse(File.ReadAllText(
+            new RepositoryPathService().GetPath("Apps", "Database", "applications.json")));
+        JsonElement entry = database.RootElement.GetProperty("Applications").GetProperty("Python3");
+        JsonElement rule = entry.GetProperty("Detection");
+        string alias = Program("apps", "python.exe", trusted: true);
+        File.WriteAllBytes(alias, []);
+        _path = Folder("apps");
+
+        DetectionProbeResult probe = await new DetectionProbe(null, new RepositoryPathService(), null, _runner)
+        {
+            CommandHost = Host(elevated: true)
+        }.ProbeAsync(
+            new DetectionConfiguration
+            {
+                Method = rule.GetProperty("Method").GetString()!,
+                Command = rule.GetProperty("Command").GetString(),
+                Arguments = rule.GetProperty("Arguments").GetString()
+            },
+            PathValidationPolicy.Strict);
+        BatchDetectionResult scan = new()
+        {
+            Packages = new Dictionary<string, InstalledPackageInfo>
+            {
+                [PackageName] = new()
+                {
+                    Id = PackageName,
+                    Name = PackageName,
+                    InstalledVersion = "3.13.1",
+                    Source = DetectionSource.AppX
+                }
+            }
+        };
+
+        // The rule is not evaluated: only the package list can say the application is there.
+        Assert.True(probe.IsRefused);
+        Assert.NotNull(PackageMatcher.FindDetectedPackage(
+            new ApplicationModel { AppId = "Python3", Name = entry.GetProperty("Name").GetString()! },
+            scan,
+            CatalogueIdentity.FromJson(entry)));
+    }
+
+    [Fact]
     public async Task Nothing_IsAbsent()
     {
         _path = _root;
@@ -480,6 +642,38 @@ public sealed class ElevatedCommandTests : IDisposable
         };
 
         return (await service.CheckPrerequisitesAsync(), script);
+    }
+
+    private static string Format(string text, params object[] values) =>
+        string.Format(CultureInfo.CurrentCulture, text, values);
+
+    private static string Refusal(string program, string reason) => Format(Loc.Command_NotRun, program, reason);
+
+    private static string AccountName(string sid) =>
+        new SecurityIdentifier(sid).Translate(typeof(NTAccount)).Value;
+
+    // The owner stays: it may always write the access list, and only that is written here.
+    // Reading and running is no violation, so the owner is then what differs.
+    private static void SetRightsOfTheTest(string folder, FileSystemRights ofTheTest)
+    {
+        DirectorySecurity security = new();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach ((string sid, FileSystemRights rights) in new[]
+        {
+            ("S-1-5-18", FileSystemRights.FullControl),
+            ("S-1-5-32-544", FileSystemRights.FullControl),
+            (ChocolateyTestFiles.CurrentUser, ofTheTest)
+        })
+        {
+            security.AddAccessRule(new FileSystemAccessRule(
+                new SecurityIdentifier(sid),
+                rights,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+        }
+
+        new DirectoryInfo(folder).SetAccessControl(security);
     }
 
     private ElevatedCommand Resolve(string command) =>

@@ -4633,6 +4633,18 @@ This action cannot be undone.</value>
   <data name="Command_NotRun_Alias" xml:space="preserve">
     <value>it is an alias or an empty file.</value>
   </data>
+  <data name="Command_NotRun_Changeable" xml:space="preserve">
+    <value>{0} can be changed by {1}, who could replace the program.</value>
+  </data>
+  <data name="Command_NotRun_Link" xml:space="preserve">
+    <value>{0} is a link or junction, so what it leads to can change.</value>
+  </data>
+  <data name="Command_NotRun_NotLocal" xml:space="preserve">
+    <value>{0} is not on a fixed drive of this PC.</value>
+  </data>
+  <data name="Command_NotRun_Characters" xml:space="preserve">
+    <value>its path holds a square bracket or a backtick, which PowerShell can read as another path.</value>
+  </data>
   <data name="Command_NotRun_Relative" xml:space="preserve">
     <value>it is not a full path.</value>
   </data>

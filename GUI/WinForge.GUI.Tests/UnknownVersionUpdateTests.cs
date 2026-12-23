@@ -58,6 +58,7 @@ public sealed class UnknownVersionUpdateTests
     [InlineData(true)]
     public async Task ABatchScanThatWinGetCannotAnswer_LeavesItInstalled(bool fails)
     {
+        // Holds a behaviour that was already right.
         ApplicationModel app = new() { AppId = "Vendor.Tool", Name = "Tool" };
         AppScanCoordinator coordinator = Coordinator(update: null, fails);
 
