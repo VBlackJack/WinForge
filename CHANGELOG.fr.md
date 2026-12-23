@@ -25,6 +25,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Sécurité
 
+- Dans une session élevée, les outils qui détectent les applications (git, python, node, dotnet, java et d'autres) ne sont lancés que si ce sont des programmes que seuls les administrateurs peuvent modifier. Les autres, et tous les scripts, ne sont pas lancés : WinForge lit le fichier du programme quand il y en a un, donc une application peut s'afficher comme installée sans version, ou compter comme non installée quand rien d'autre ne la montre ([détails](Docs/USER_GUIDE.fr.md#limites-de-sécurité)). Quand un `java` est présent et n'est pas lancé, les prérequis d'un déploiement n'installent pas Java, et le résumé affiche `[NOT RUN]`.
 - Une planification n'exécute WinGet que depuis le dossier de son paquet, après un contrôle de son propriétaire et de ses droits, de sa signature, de sa version, du runtime Visual C++ et du dossier temporaire.
 - Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
 - Dans l'application, une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
@@ -36,6 +37,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Une application du Microsoft Store dans une planification échoue aussitôt avec la raison, au lieu d'ouvrir une page du Store que personne ne voit.
 - Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
+- Une application dont la version est inconnue ne reçoit plus une proposition de mise à jour pour cette seule raison.
 - Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
 - Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement.
 - Quand un profil ne peut pas être chargé, la ligne de commande donne la raison au lieu de toujours dire qu'il est introuvable.

@@ -4624,4 +4624,31 @@ This action cannot be undone.</value>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
     <value>PowerShell 7 is not in Program Files. Applications still install, with Windows PowerShell. Scheduled deployments and the -Parallel option of the command line need it: use Install tools.</value>
   </data>
+  <data name="Command_NotRun" xml:space="preserve">
+    <value>{0} is not run in an elevated session: {1}</value>
+  </data>
+  <data name="Command_NotRun_Script" xml:space="preserve">
+    <value>a script starts programs that are not checked.</value>
+  </data>
+  <data name="Command_NotRun_Alias" xml:space="preserve">
+    <value>it is an alias or an empty file.</value>
+  </data>
+  <data name="Command_NotRun_Changeable" xml:space="preserve">
+    <value>{0} can be changed by {1}, who could replace the program.</value>
+  </data>
+  <data name="Command_NotRun_Link" xml:space="preserve">
+    <value>{0} is a link or junction, so what it leads to can change.</value>
+  </data>
+  <data name="Command_NotRun_NotLocal" xml:space="preserve">
+    <value>{0} is not on a fixed drive of this PC.</value>
+  </data>
+  <data name="Command_NotRun_Characters" xml:space="preserve">
+    <value>its path holds a square bracket or a backtick, which PowerShell can read as another path.</value>
+  </data>
+  <data name="Command_NotRun_Relative" xml:space="preserve">
+    <value>it is not a full path.</value>
+  </data>
+  <data name="Command_NotVerified" xml:space="preserve">
+    <value>Update not verified: {0} is not run in an elevated session.</value>
+  </data>
 </root>

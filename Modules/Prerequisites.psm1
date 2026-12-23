@@ -371,6 +371,43 @@ function Get-NativeVersionText {
     return $result.Output.Trim()
 }
 
+function Get-RuntimeVersionText {
+    <#
+    .SYNOPSIS
+        Says whether dotnet or java is there and what it says about its version.
+    .DESCRIPTION
+        An elevated session runs the judged program only. One that is there and is not run, or
+        that was passed over before one answering no, counts as installed and not run: the text
+        then comes from its file, and may be empty.
+    .PARAMETER UnrunText
+        What of the file of a program not run is returned.
+    .OUTPUTS
+        [pscustomobject] Installed, NotRun, Text, and Refusal which says why a program is not run.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        [Parameter(Mandatory)][ValidateSet('Text', 'LeadingVersion')][string]$UnrunText
+    )
+
+    $result = [pscustomobject]@{ Installed = $false; NotRun = $false; Text = $null; Refusal = $null }
+    $target = Resolve-ElevatedCommand -Command $Name
+    if ($target.State -eq 'Absent') { return $result }
+    $result.Refusal = $target.Refusal
+    if ($target.State -eq 'Trusted') {
+        $result.Text = Get-NativeVersionText -FilePath $target.Program -ArgumentList $ArgumentList
+        $result.Installed = $null -ne $result.Text
+        if ($result.Installed -or -not $target.Refusal) { return $result }
+    } else {
+        $result.Text = $target.$UnrunText
+    }
+    $result.Installed = $true
+    $result.NotRun = $true
+    return $result
+}
+
 function Invoke-ExternalProcess {
     <#
     .SYNOPSIS
@@ -994,6 +1031,15 @@ function Install-VCRedist {
 
 # === JAVA RUNTIME INSTALLATION ===
 
+function Get-JavaHomeValue {
+    <# .SYNOPSIS Returns JAVA_HOME as one scope of the registry holds it. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][ValidateSet('Machine', 'User')][string]$Scope)
+
+    return [System.Environment]::GetEnvironmentVariable('JAVA_HOME', $Scope)
+}
+
 function Install-JavaRuntime {
     <#
     .SYNOPSIS
@@ -1008,10 +1054,14 @@ function Install-JavaRuntime {
     param([switch]$Force)
 
     # Check if Java is already installed
-    $detected = Get-NativeVersionText -FilePath 'java' -ArgumentList '-version'
-    if ($null -ne $detected -and -not $Force) {
-        Write-Status -Message (Get-LogString -Key 'prerequisites.java.already_installed') -Level 'Info'
-        Write-Verbose "Detected: $detected"
+    $detected = Get-RuntimeVersionText -Name 'java' -ArgumentList '-version' -UnrunText 'Text'
+    if ($detected.Installed -and -not $Force) {
+        if ($detected.NotRun) {
+            Write-Status -Message (Get-LogString -Key 'prerequisites.java.present_not_run' -Parameters @{ Refusal = $detected.Refusal }) -Level 'Warning'
+        } else {
+            Write-Status -Message (Get-LogString -Key 'prerequisites.java.already_installed') -Level 'Info'
+            Write-Verbose "Detected: $($detected.Text)"
+        }
         return $true
     }
 
@@ -1047,9 +1097,10 @@ function Install-JavaRuntime {
         Invoke-EnvironmentRefresh
 
         # Explicitly add JAVA_HOME\bin to PATH if JAVA_HOME is set
-        $javaHome = [System.Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')
-        if (-not $javaHome) {
-            $javaHome = [System.Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+        $javaHome = Get-JavaHomeValue -Scope 'Machine'
+        # In an elevated session, the value of the user adds no folder to PATH
+        if (-not $javaHome -and -not (Test-ProgramJudgementRequired)) {
+            $javaHome = Get-JavaHomeValue -Scope 'User'
         }
 
         if ($javaHome -and (Test-Path $javaHome)) {
@@ -1064,8 +1115,13 @@ function Install-JavaRuntime {
         }
 
         # Verify installation
-        if ($null -ne (Get-NativeVersionText -FilePath 'java' -ArgumentList '-version')) {
-            Write-Status -Message (Get-LogString -Key 'prerequisites.java.installed_verified') -Level 'Success'
+        $verified = Get-RuntimeVersionText -Name 'java' -ArgumentList '-version' -UnrunText 'Text'
+        if ($verified.Installed) {
+            if ($verified.NotRun) {
+                Write-Status -Message (Get-LogString -Key 'prerequisites.java.installed_not_run' -Parameters @{ Refusal = $verified.Refusal }) -Level 'Warning'
+            } else {
+                Write-Status -Message (Get-LogString -Key 'prerequisites.java.installed_verified') -Level 'Success'
+            }
             return $true
         }
     }
@@ -1192,6 +1248,7 @@ function Test-Prerequisites {
         }
         DotNet = @{
             Installed = $false
+            NotRun = $false
             Version = 'Not found'
         }
         DotNetFramework = @{
@@ -1200,6 +1257,7 @@ function Test-Prerequisites {
         }
         Java = @{
             Installed = $false
+            NotRun = $false
             Version = 'Not found'
         }
         VCRedist = @{
@@ -1209,10 +1267,11 @@ function Test-Prerequisites {
     }
 
     # Check .NET Core
-    $dotnetInfo = Get-NativeVersionText -FilePath 'dotnet' -ArgumentList '--list-runtimes'
-    if ($null -ne $dotnetInfo) {
+    $dotnetInfo = Get-RuntimeVersionText -Name 'dotnet' -ArgumentList '--list-runtimes' -UnrunText 'LeadingVersion'
+    if ($dotnetInfo.Installed) {
         $results['DotNet'].Installed = $true
-        $results['DotNet'].Version = $dotnetInfo
+        $results['DotNet'].NotRun = $dotnetInfo.NotRun
+        $results['DotNet'].Version = if ($dotnetInfo.NotRun -and -not $dotnetInfo.Text) { 'Unknown' } else { $dotnetInfo.Text }
     }
 
     # Check .NET Framework
@@ -1227,10 +1286,11 @@ function Test-Prerequisites {
     }
 
     # Check Java
-    $javaVersion = Get-NativeVersionText -FilePath 'java' -ArgumentList '-version'
-    if ($null -ne $javaVersion) {
+    $javaInfo = Get-RuntimeVersionText -Name 'java' -ArgumentList '-version' -UnrunText 'Text'
+    if ($javaInfo.Installed) {
         $results['Java'].Installed = $true
-        $results['Java'].Version = @($javaVersion -split '\r?\n')[0].TrimEnd()
+        $results['Java'].NotRun = $javaInfo.NotRun
+        $results['Java'].Version = if ($javaInfo.NotRun -and -not $javaInfo.Text) { 'Unknown' } else { @($javaInfo.Text -split '\r?\n')[0].TrimEnd() }
     }
 
     # Check VC++ Redist
@@ -1336,8 +1396,9 @@ function Start-PrerequisitesInstallation {
         foreach ($key in $results.Keys) {
             if ($reportedKeys -and $reportedKeys -notcontains $key) { continue }
             $refused = [bool]$results[$key]['Refused']
-            $status = if ($refused) { '[REFUSED]' } elseif ($results[$key].Installed) { '[OK]' } else { '[MISSING]' }
-            $statusLevel = if ($results[$key].Installed -and -not $refused) { 'Success' } else { 'Warning' }
+            $notRun = [bool]$results[$key]['NotRun']
+            $status = if ($refused) { '[REFUSED]' } elseif ($notRun) { '[NOT RUN]' } elseif ($results[$key].Installed) { '[OK]' } else { '[MISSING]' }
+            $statusLevel = if ($results[$key].Installed -and -not ($refused -or $notRun)) { 'Success' } else { 'Warning' }
             $line = "$status $key : $($results[$key].Version)"
             if ($key -eq 'PowerShell7' -and $results[$key].Installed -and $PSVersionTable.PSVersion.Major -lt 7) {
                 $line += ' ' + (Get-LogString -Key 'prerequisites.powershell.host_is_older' -Parameters @{ Version = $PSVersionTable.PSVersion.ToString() })

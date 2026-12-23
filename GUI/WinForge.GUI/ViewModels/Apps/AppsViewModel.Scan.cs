@@ -65,10 +65,12 @@ public partial class AppsViewModel
                 continue;
             }
 
-            string currentVersion = string.IsNullOrEmpty(known.App.CurrentVersion)
-                ? known.CurrentVersion
-                : known.App.CurrentVersion;
-            if (!string.IsNullOrEmpty(currentVersion) && !string.IsNullOrEmpty(known.AvailableVersion) &&
+            // "Installed" in the place of a version does not take the place of a known one.
+            string currentVersion = VersionServiceImpl.IsVersion(known.App.CurrentVersion) ||
+                !VersionServiceImpl.IsVersion(known.CurrentVersion)
+                    ? known.App.CurrentVersion
+                    : known.CurrentVersion;
+            if (VersionServiceImpl.IsVersion(currentVersion) && !string.IsNullOrEmpty(known.AvailableVersion) &&
                 VersionServiceImpl.CompareVersions(currentVersion, known.AvailableVersion) >= 0)
             {
                 continue;
