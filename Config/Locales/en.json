@@ -361,6 +361,8 @@
       "already_installed": "Java runtime is already installed",
       "installing": "Installing Java runtime (Temurin JRE 21)...",
       "installed_verified": "Java runtime installed and verified successfully",
+      "present_not_run": "Java was not installed: a java is already there, and this session does not run it. {Refusal} If you need Java, install it from the Prerequisites page of the application.",
+      "installed_not_run": "Java was installed, but the java found through PATH is not run in this session, so its version is not checked. {Refusal}",
       "install_failed": "Java runtime installation failed or could not be verified"
     },
     "workflow": {
@@ -1148,6 +1150,7 @@
       "command_not_run_script": "a script starts programs that are not checked.",
       "command_not_run_alias": "it is an alias or an empty file.",
       "command_not_run_relative": "it is not a full path.",
+      "not_proved": "{Name} counts as not installed: a program found for it is not run in an elevated session, and nothing else shows the application.",
       "command_not_allowed": "Command detection blocked: '{Executable}' not in allowed executables list",
       "dangerous_arguments": "Command detection blocked: arguments contain dangerous characters for '{Executable}'"
     },

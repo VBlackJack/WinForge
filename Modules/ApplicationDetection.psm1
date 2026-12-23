@@ -96,6 +96,9 @@ $script:SuccessExitCode = 0
 # Judged by their own rule at each detection, never read from the command cache.
 $script:ChocolateyRuleNames = @('choco', 'choco.exe')
 
+# Applications already said to count as not installed for want of a proof: one line for each
+$script:ReportedUnproved = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
 # Trailing character that turns an AppX package name into a prefix.
 $script:PrefixWildcard = '*'
 
@@ -1245,6 +1248,19 @@ function Get-UnrunCommandVersion {
     return $Judged.LeadingVersion
 }
 
+function Write-UnprovedApplication {
+    <#
+    .SYNOPSIS
+        Says once that an application counts as not installed although a program of it was not run.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Name)
+
+    if ($script:ReportedUnproved.Add($Name)) {
+        Write-Status -Message (Get-LogString -Key 'detect.security.not_proved' -DefaultValue '{Name} counts as not installed: a program found for it is not run in an elevated session, and nothing else shows the application.' -Parameters @{ Name = $Name }) -Level 'Warning'
+    }
+}
+
 function Test-ApplicationInstalled {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -1277,6 +1293,8 @@ function Test-ApplicationInstalled {
 
     $winget = $null
     $detected = $false
+    # A program not run or passed over left the rule undecided
+    $unproved = $false
     if ($ruleEvaluated) {
         $method = $Application.Detection.Method
         $detected = $false
@@ -1317,7 +1335,7 @@ function Test-ApplicationInstalled {
                     elseif ($target.State -in 'Present', 'Undecided') {
                         $expectedPattern = if ($Application.Detection.PSObject.Properties['Arguments']) { $Application.Detection.Arguments } else { $null }
                         $detected = Test-UnrunCommandProves -Judged $target -ExpectedText $expectedPattern
-                        if (-not $detected) { $ruleEvaluated = $false }
+                        if (-not $detected) { $ruleEvaluated = $false; $unproved = $true }
                     }
                     # Validate executable exists
                     elseif ($target.Program -and (Get-Command -Name $target.Program -ErrorAction SilentlyContinue)) {
@@ -1339,7 +1357,7 @@ function Test-ApplicationInstalled {
                             $detected = (Invoke-NativeCommandUtf8 -FilePath $target.Program -ArgumentList $argArray).ExitCode -eq $script:SuccessExitCode
                         }
                         # A program passed over may be the application: this "no" proves nothing
-                        if (-not $detected -and $target.Refusal) { $ruleEvaluated = $false }
+                        if (-not $detected -and $target.Refusal) { $ruleEvaluated = $false; $unproved = $true }
                     }
                 } catch {
                     $ruleEvaluated = $false
@@ -1429,7 +1447,9 @@ function Test-ApplicationInstalled {
         if (Get-RegistryInstalledApp -AppName $alias) { return $true }
     }
 
-    return Test-ApplicationByName -Name $appName
+    $named = Test-ApplicationByName -Name $appName
+    if (-not $named -and $unproved) { Write-UnprovedApplication -Name $appName }
+    return $named
 }
 
 # === CACHE-BASED FAST DETECTION ===
@@ -1616,6 +1636,8 @@ function Test-ApplicationInstalledFast {
     $appName = $Application.Name
     $detected = $false
     $version = $null
+    # A program not run or passed over left the rule undecided
+    $unproved = $false
 
     $ruleEvaluated = Test-DetectionRuleEvaluable -Application $Application
 
@@ -1774,7 +1796,7 @@ function Test-ApplicationInstalledFast {
                             }
                         }
                         # A program passed over may be the application: this "no" proves nothing
-                        if (-not $detected -and $passedOver) { $ruleEvaluated = $false }
+                        if (-not $detected -and $passedOver) { $ruleEvaluated = $false; $unproved = $true }
                     }
                 } catch {
                     $ruleEvaluated = $false
@@ -1823,6 +1845,8 @@ function Test-ApplicationInstalledFast {
             $detected = @($names | Where-Object { Test-WingetListName -WingetList $wingetList -Name $_ }).Count -gt 0
         }
     }
+
+    if (-not $detected -and $unproved) { Write-UnprovedApplication -Name $appName }
 
     return [PSCustomObject]@{
         IsInstalled = $detected

@@ -68,7 +68,8 @@ $script:AmbiguousPathPattern = '[ .]\\|:'
 $script:ChocolateyCommandNames = @('choco', 'choco.exe')
 $script:ChocolateyInstallVariable = 'ChocolateyInstall'
 $script:ProgramExtension = '.exe'
-$script:ScriptExtension = '.cmd'
+# What a command name may be: only the program is ever run, the others are scripts
+$script:CommandExtensions = @('.exe', '.cmd', '.bat', '.ps1')
 # Its aliases are placeholders that only open the Store
 $script:PlaceholderFolderName = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe'
 $script:LeadingVersionPattern = '^[0-9]+(\.[0-9]+)*'
@@ -467,22 +468,32 @@ function Test-StorePlaceholder {
 function Get-CommandCandidate {
     <#
     .SYNOPSIS
-        Returns where a command name is looked for: <name>.exe then <name>.cmd in each folder.
+        Returns where a command is looked for.
     .DESCRIPTION
-        PATH is read as for choco: full paths, neither quoted nor padded, and no PATHEXT.
+        A name is looked for as <name>.exe, .cmd, .bat then .ps1 in each full path entry of PATH,
+        or as it is when it ends with one of them. Spaces around an entry, then one pair of
+        quotation marks around it, are not part of the folder. A full path without one of these
+        extensions is tried as it is, then with each. PATHEXT is not read.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)][string]$Name)
 
-    $extension = [System.IO.Path]::GetExtension($Name)
-    $names = if ($extension -eq $script:ProgramExtension -or $extension -eq $script:ScriptExtension) {
+    $names = if ($script:CommandExtensions -contains [System.IO.Path]::GetExtension($Name)) {
         @($Name)
     } else {
-        @(($Name + $script:ProgramExtension), ($Name + $script:ScriptExtension))
+        @($script:CommandExtensions | ForEach-Object { $Name + $_ })
     }
-    foreach ($folder in (([string]$env:PATH) -split ';')) {
-        if (-not $folder -or $folder -cne $folder.Trim() -or $folder -notmatch $script:FullPathPattern) { continue }
+    if ($Name -cne [System.IO.Path]::GetFileName($Name)) {
+        if ($names[0] -cne $Name) { $Name }
+        return $names
+    }
+    foreach ($entry in (([string]$env:PATH) -split ';')) {
+        $folder = $entry.Trim()
+        if ($folder.Length -ge 2 -and $folder.StartsWith('"') -and $folder.EndsWith('"')) {
+            $folder = $folder.Substring(1, $folder.Length - 2)
+        }
+        if ($folder -notmatch $script:FullPathPattern) { continue }
         foreach ($file in $names) {
             try {
                 [System.IO.Path]::Combine($folder, $file)
@@ -573,10 +584,8 @@ function Resolve-ElevatedCommand {
             $result.Refusal = Write-CommandRefusal -Program $Command -Reason $reason
             return $result
         }
-        $candidates = @($Command)
-    } else {
-        $candidates = @(Get-CommandCandidate -Name $Command)
     }
+    $candidates = @(Get-CommandCandidate -Name $Command)
 
     $present = $null
     $presentRefusal = $null

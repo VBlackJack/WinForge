@@ -303,6 +303,48 @@ Describe 'What an elevated session does with a command' {
             $fast.Version | Should -Be $expected
         }
 
+        It 'a <Extension> script is found by its name and not run' -ForEach @(
+            @{ Extension = '.cmd' }
+            @{ Extension = '.bat' }
+            @{ Extension = '.ps1' }
+        ) {
+            $folder = script:New-CommandFolder 'tools'
+            $path = script:New-Script $folder "go$Extension"
+            $env:PATH = $folder
+
+            $answer = script:Resolve-Command 'go'
+
+            $answer.State | Should -Be 'Present'
+            $answer.Refusal | Should -BeLike "$path is not run*a script starts*"
+        }
+
+        It 'a full path without extension is tried as it is, then with each (<File>)' -ForEach @(
+            @{ File = 'go' }
+            @{ File = 'go.cmd' }
+            @{ File = 'go.bat' }
+            @{ File = 'go.ps1' }
+        ) {
+            $folder = script:New-CommandFolder 'tools'
+            $path = script:New-Script $folder $File
+            $env:PATH = $script:Root
+
+            $answer = script:Resolve-Command (Join-Path $folder 'go')
+
+            $answer.State | Should -Be 'Present'
+            $answer.Refusal | Should -BeLike "$path is not run*"
+        }
+
+        It 'a full path without extension runs the trusted program of that name' {
+            $folder = script:New-CommandFolder 'tools'
+            $program = script:New-Program $folder 'go.exe'
+            $env:PATH = $script:Root
+
+            $answer = script:Resolve-Command (Join-Path $folder 'go')
+
+            $answer.State | Should -Be 'Trusted'
+            $answer.Program | Should -Be $program
+        }
+
         It 'a full path in a rule is judged as it is' {
             $folder = script:New-CommandFolder 'open' -Changeable
             $path = script:New-Script $folder 'code.cmd'
@@ -354,24 +396,66 @@ Describe 'What an elevated session does with a command' {
     }
 
     Context 'the lookup' {
-        It 'padded, relative and quoted entries are not read (<Entry>)' -ForEach @(
+        It 'spaces and one pair of quotes around an entry are not part of the folder (<Entry>)' -ForEach @(
             @{ Entry = '"{0}"' }
             @{ Entry = ' {0}' }
             @{ Entry = '{0} ' }
+            @{ Entry = ' "{0}" ' }
+        ) {
+            Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
+                $script:Programs.Add($FilePath)
+                [PSCustomObject]@{ Output = 'go 1.0'; ExitCode = 0 }
+            }
+            $folder = script:New-CommandFolder 'tools'
+            $program = script:New-Program $folder 'go.exe'
+            $env:PATH = $Entry -f $folder
+
+            $installed = Test-ApplicationInstalled -Application (script:New-RuleApp 'go')
+
+            $installed | Should -BeTrue
+            $script:Programs | Should -Be @($program)
+        }
+
+        It 'a relative entry is not read (<Entry>)' -ForEach @(
             @{ Entry = 'tools' }
+            @{ Entry = '"tools"' }
         ) {
             $folder = script:New-CommandFolder 'tools'
             $null = script:New-Program $folder 'go.exe'
-            $env:PATH = $Entry -f $folder
+            $env:PATH = $Entry
 
-            Push-Location -LiteralPath $script:Root
+            # File.Exists follows the folder of the process, not the location of PowerShell
+            $current = [Environment]::CurrentDirectory
             try {
+                [Environment]::CurrentDirectory = $script:Root
                 $answer = script:Resolve-Command 'go'
             } finally {
-                Pop-Location
+                [Environment]::CurrentDirectory = $current
             }
 
             $answer.State | Should -Be 'Absent'
+        }
+
+        It 'a name is looked for with each extension, in this order' {
+            $env:PATH = $script:Root
+
+            $names = InModuleScope ChocolateyTrust { Get-CommandCandidate -Name 'go' }
+            $named = InModuleScope ChocolateyTrust { Get-CommandCandidate -Name 'go.ps1' }
+
+            $names | Should -Be @('go.exe', 'go.cmd', 'go.bat', 'go.ps1' | ForEach-Object { Join-Path $script:Root $_ })
+            $named | Should -Be (Join-Path $script:Root 'go.ps1')
+        }
+
+        It 'the module loader knows where <Name> is' -ForEach @(
+            @{ Name = 'Resolve-ElevatedCommand' }
+            @{ Name = 'Test-ProgramJudgementRequired' }
+        ) {
+            Import-Module (Join-Path $script:RepositoryRoot 'Core\ModuleLoader.psm1')
+
+            InModuleScope ModuleLoader -Parameters @{ Name = $Name } {
+                param($Name)
+                $script:CommandToModuleMap[$Name]
+            } | Should -Be 'Core\ChocolateyTrust.psm1'
         }
 
         It 'an alias is undecided unless it is the placeholder of the App Installer (<Package>: <State>)' -ForEach @(
@@ -405,6 +489,67 @@ Describe 'What an elevated session does with a command' {
 
             (Test-ApplicationInstalled -Application $app) | Should -BeTrue
             (Test-ApplicationInstalledFast -Application $app -Cache (script:New-Cache)).IsInstalled | Should -BeTrue
+        }
+    }
+
+    Context 'an application left without a proof' {
+        BeforeEach {
+            Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
+                [PSCustomObject]@{ Output = 'no'; ExitCode = 1 }
+            }
+            Mock Write-Status {} -ModuleName ApplicationDetection
+            InModuleScope ApplicationDetection { $script:ReportedUnproved.Clear() }
+            $script:Unproved = 'Winforge Elevated Fixture counts as not installed: a program found for it is not run in an elevated session, and nothing else shows the application.'
+            $first = script:New-CommandFolder 'first' -Changeable
+            $null = script:New-Program $first 'go.exe'
+            $second = script:New-CommandFolder 'second'
+            $null = script:New-Program $second 'go.exe'
+            $script:Paths = @{ 'passed over' = "$first;$second"; 'not run' = $first; 'nothing unrun' = $second }
+        }
+
+        It 'is said once, by the sequential detection (<Case>: <Times>)' -ForEach @(
+            @{ Case = 'passed over'; Times = 1 }
+            @{ Case = 'not run'; Times = 1 }
+            @{ Case = 'nothing unrun'; Times = 0 }
+        ) {
+            $env:PATH = $script:Paths[$Case]
+            $app = script:New-RuleApp 'go' -Expected 'not printed'
+
+            Test-ApplicationInstalled -Application $app | Should -BeFalse
+            Test-ApplicationInstalled -Application $app | Should -BeFalse
+
+            Should -Invoke Write-Status -ModuleName ApplicationDetection -Times $Times -Exactly -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -eq $script:Unproved
+            }
+        }
+
+        It 'is said once, by the fast detection (<Case>: <Times>)' -ForEach @(
+            @{ Case = 'passed over'; Times = 1 }
+            @{ Case = 'not run'; Times = 1 }
+            @{ Case = 'nothing unrun'; Times = 0 }
+        ) {
+            $env:PATH = $script:Paths[$Case]
+            $app = script:New-RuleApp 'go' -Expected 'not printed'
+
+            (Test-ApplicationInstalledFast -Application $app -Cache (script:New-Cache)).IsInstalled | Should -BeFalse
+            (Test-ApplicationInstalledFast -Application $app -Cache (script:New-Cache)).IsInstalled | Should -BeFalse
+
+            Should -Invoke Write-Status -ModuleName ApplicationDetection -Times $Times -Exactly -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -eq $script:Unproved
+            }
+        }
+
+        It 'is not said when something else shows the application' {
+            $env:PATH = $script:Paths['not run']
+            $app = script:New-RuleApp 'go' -Expected 'not printed'
+            Mock Test-ApplicationByName { $true } -ModuleName ApplicationDetection
+
+            Test-ApplicationInstalled -Application $app | Should -BeTrue
+            (Test-ApplicationInstalledFast -Application $app -Cache (script:New-Cache -Registered)).IsInstalled | Should -BeTrue
+
+            Should -Invoke Write-Status -ModuleName ApplicationDetection -Times 0 -Exactly -ParameterFilter {
+                $Message -eq $script:Unproved
+            }
         }
     }
 
@@ -473,6 +618,65 @@ Describe 'What an elevated session does with a command' {
             Test-Path -LiteralPath $script:Witness | Should -BeFalse
             $installed | Should -BeTrue
             $status.Java.Installed | Should -BeTrue
+            $status.Java.NotRun | Should -BeTrue
+            $status.Java.Version | Should -Be 'Unknown'
+        }
+
+        It 'says that Java was not installed because a java there is not run' {
+            $folder = script:New-CommandFolder 'open' -Changeable
+            $path = script:New-Script $folder 'java.cmd'
+            $env:PATH = $folder
+
+            $installed = Install-JavaRuntime
+
+            $installed | Should -BeTrue
+            Should -Invoke Write-Status -ModuleName Prerequisites -Times 1 -Exactly
+            Should -Invoke Write-Status -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -eq "Java was not installed: a java is already there, and this session does not run it. $path is not run in an elevated session: a script starts programs that are not checked. If you need Java, install it from the Prerequisites page of the application."
+            }
+        }
+
+        It 'says installed and verified after an installation only when a java was run (run: <Run>)' -ForEach @(
+            @{ Run = $true }
+            @{ Run = $false }
+        ) {
+            Mock Test-WinGetByNameAllowed { $true } -ModuleName Prerequisites
+            Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
+            Mock Get-JavaHomeValue {} -ModuleName Prerequisites
+            Mock Invoke-NativeCommandUtf8 -ModuleName Prerequisites { [PSCustomObject]@{ Output = 'openjdk'; ExitCode = 0 } }
+            $folder = script:New-CommandFolder 'tools' -Changeable:(-not $Run)
+            $java = script:New-Program $folder 'java.exe'
+            $env:PATH = $folder
+
+            $installed = Install-JavaRuntime -Force
+
+            $installed | Should -BeTrue
+            Should -Invoke Write-Status -ModuleName Prerequisites -Times ([int]$Run) -Exactly -ParameterFilter {
+                $Level -eq 'Success' -and $Message -eq 'Java runtime installed and verified successfully'
+            }
+            Should -Invoke Write-Status -ModuleName Prerequisites -Times ([int](-not $Run)) -Exactly -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -like "Java was installed, but the java found through PATH is not run in this session, so its version is not checked. $java is not run*"
+            }
+        }
+
+        It 'reports <Key> there and not run in the summary' -ForEach @(
+            @{ Key = 'Java'; File = 'java.cmd' }
+            @{ Key = 'DotNet'; File = 'dotnet.cmd' }
+        ) {
+            foreach ($name in 'Install-Chocolatey', 'Install-PowerShell7', 'Install-DotNetRuntime', 'Install-VCRedist', 'Install-JavaRuntime') {
+                Mock $name { $true } -ModuleName Prerequisites
+            }
+            $folder = script:New-CommandFolder 'open' -Changeable
+            $null = script:New-Script $folder $File
+            $env:PATH = $folder
+
+            $results = Start-PrerequisitesInstallation
+
+            $results[$Key].NotRun | Should -BeTrue
+            $results[$Key].Version | Should -Be 'Unknown'
+            Should -Invoke Write-Status -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -eq "[NOT RUN] $Key : Unknown"
+            }
         }
 
         It 'runs no java.exe nor dotnet.exe of a folder that the user can change' {
@@ -492,6 +696,8 @@ Describe 'What an elevated session does with a command' {
             $script:Programs | Should -BeNullOrEmpty
             $installed | Should -BeTrue
             $status.Java.Version | Should -Be "$($information.ProductName) $($information.ProductVersion)"
+            $status.Java.NotRun | Should -BeTrue
+            $status.DotNet.NotRun | Should -BeTrue
             $status.DotNet.Installed | Should -BeTrue
             $status.DotNet.Version | Should -Be ([regex]::Match($information.ProductVersion, '^[0-9]+(\.[0-9]+)*').Value)
         }
@@ -515,6 +721,8 @@ Describe 'What an elevated session does with a command' {
 
             $script:Programs | Should -Be @($dotnet, $java)
             $status.Java.Installed | Should -Be $PassedOver
+            $status.Java.NotRun | Should -Be $PassedOver
+            $status.Java.Version | Should -Be @{ $true = 'Unknown'; $false = 'Not found' }[$PassedOver]
             $status.DotNet.Installed | Should -BeFalse
         }
 
@@ -525,7 +733,7 @@ Describe 'What an elevated session does with a command' {
             Mock Test-ElevatedProcess { $Elevated } -ModuleName ChocolateyTrust
             Mock Test-CommandAvailable { $true } -ModuleName Prerequisites
             Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
-            Mock Get-RuntimeVersionText {} -ModuleName Prerequisites
+            Mock Get-RuntimeVersionText { [pscustomobject]@{ Installed = $false; NotRun = $false; Text = $null; Refusal = $null } } -ModuleName Prerequisites
             $folder = script:New-CommandFolder 'jdk'
             $bin = script:New-CommandFolder 'jdk\bin'
             $script:UserJavaHome = $folder

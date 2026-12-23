@@ -361,6 +361,8 @@
       "already_installed": "Le runtime Java est déjà installé",
       "installing": "Installation du runtime Java (Temurin JRE 21)...",
       "installed_verified": "Runtime Java installé et vérifié avec succès",
+      "present_not_run": "Java n'a pas été installé : un java est déjà présent, et cette session ne l'exécute pas. {Refusal} Si vous avez besoin de Java, installez-le depuis la page Prérequis de l'application.",
+      "installed_not_run": "Java a été installé, mais le java trouvé via PATH n'est pas exécuté dans cette session : sa version n'est pas vérifiée. {Refusal}",
       "install_failed": "Échec de l'installation ou de la vérification du runtime Java"
     },
     "workflow": {
@@ -1148,6 +1150,7 @@
       "command_not_run_script": "un script lance des programmes qui ne sont pas vérifiés.",
       "command_not_run_alias": "c'est un alias ou un fichier vide.",
       "command_not_run_relative": "ce n'est pas un chemin complet.",
+      "not_proved": "{Name} compte comme non installé : un programme trouvé pour cette application n'est pas exécuté dans une session élevée, et rien d'autre ne montre l'application.",
       "command_not_allowed": "Détection de commande bloquée : '{Executable}' n'est pas dans la liste des exécutables autorisés",
       "dangerous_arguments": "Détection de commande bloquée : les arguments contiennent des caractères dangereux pour '{Executable}'"
     },

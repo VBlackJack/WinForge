@@ -66,6 +66,8 @@ $script:CommandToModuleMap = @{
     'Assert-ChocolateyItemTrusted'          = 'Core\ChocolateyTrust.psm1'
     'Test-ChocolateyInstalled'              = 'Core\ChocolateyTrust.psm1'
     'Get-ChocolateyLibraryPath'             = 'Core\ChocolateyTrust.psm1'
+    'Resolve-ElevatedCommand'               = 'Core\ChocolateyTrust.psm1'
+    'Test-ProgramJudgementRequired'         = 'Core\ChocolateyTrust.psm1'
 
     # PackagedProgramTrust.psm1 exports
     'Test-SystemAccount'         = 'Core\PackagedProgramTrust.psm1'
