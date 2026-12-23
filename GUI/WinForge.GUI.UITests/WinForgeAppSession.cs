@@ -27,6 +27,9 @@ namespace WinForge.GUI.UITests;
 internal sealed class WinForgeAppSession : IDisposable
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
+    // The packaged single file executable unpacks itself before its first window
+    private static readonly TimeSpan PackageStartupTimeout = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(30);
     private readonly Process _process;
 
     private WinForgeAppSession(Process process, AutomationElement mainWindow, string artifactDirectory)
@@ -40,30 +43,53 @@ internal sealed class WinForgeAppSession : IDisposable
 
     public string ArtifactDirectory { get; }
 
-    public static WinForgeAppSession Launch()
+    /// <summary>
+    /// Starts the application: the packaged executable when <see cref="PackageMode"/> is set,
+    /// else the build output.
+    /// </summary>
+    /// <param name="writeSettings">In package mode, write the default test settings before the start.</param>
+    /// <param name="openDashboard">Invoke the dashboard navigation item once the window is there.</param>
+    public static WinForgeAppSession Launch(bool writeSettings = true, bool openDashboard = true)
     {
-        string appAssemblyPath = ResolveAppAssemblyPath();
+        string? packagedExe = PackageMode.ExecutablePath;
+        if (packagedExe is not null && writeSettings)
+        {
+            // A first run shows the welcome dialog, which covers the pages
+            AppUserData.WriteSettings(AppUserData.DefaultSettings());
+        }
+
+        TimeSpan startupTimeout = packagedExe is null ? DefaultTimeout : PackageStartupTimeout;
+        string appPath = packagedExe ?? ResolveAppAssemblyPath();
         string artifactDirectory = ResolveArtifactDirectory();
         Directory.CreateDirectory(artifactDirectory);
 
         Process process = Process.Start(new ProcessStartInfo
         {
-            FileName = "dotnet",
-            Arguments = $"\"{appAssemblyPath}\"",
-            WorkingDirectory = Path.GetDirectoryName(appAssemblyPath)!,
+            // The packaged executable requires elevation: the test process is elevated already
+            FileName = packagedExe ?? "dotnet",
+            Arguments = packagedExe is null ? $"\"{appPath}\"" : string.Empty,
+            WorkingDirectory = Path.GetDirectoryName(appPath)!,
             UseShellExecute = false
-        }) ?? throw new InvalidOperationException($"Failed to launch {appAssemblyPath}.");
+        }) ?? throw new InvalidOperationException($"Failed to launch {appPath}.");
 
         try
         {
             WinForgeAppSession session = new WinForgeAppSession(
                 process,
-                WaitForMainWindow(process, DefaultTimeout),
+                WaitForMainWindow(process, startupTimeout),
                 artifactDirectory);
 
             session.BringMainWindowToFront();
-            session.WaitForElementByAutomationId("NavDashboard", DefaultTimeout);
-            session.NavigateByAutomationId("NavDashboard");
+            session.WaitForElementByAutomationId("NavDashboard", startupTimeout);
+            if (openDashboard)
+            {
+                session.NavigateByAutomationId("NavDashboard");
+            }
+            else
+            {
+                // The splash window is gone once the main window has the navigation
+                session.BringMainWindowToFront();
+            }
             return session;
         }
         catch
@@ -141,6 +167,56 @@ internal sealed class WinForgeAppSession : IDisposable
             $"Timed out waiting for element named '{name}'.");
     }
 
+    /// <summary>For a name that a label shares with its control.</summary>
+    public AutomationElement WaitForElementByName(string name, ControlType controlType, TimeSpan timeout)
+    {
+        AndCondition condition = new(
+            new PropertyCondition(AutomationElement.NameProperty, name),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, controlType));
+        return WaitUntil(
+            () =>
+            {
+                RefreshMainWindow();
+                return MainWindow.FindFirst(TreeScope.Descendants, condition);
+            },
+            timeout,
+            $"Timed out waiting for the {controlType.ProgrammaticName} named '{name}'.");
+    }
+
+    public int ProcessId => _process.Id;
+
+    /// <summary>Sends real key presses to the application window, which must be in front.</summary>
+    public void SendKeys(params ushort[] virtualKeys)
+    {
+        BringMainWindowToFront();
+        PressKeys(virtualKeys);
+    }
+
+    /// <summary>Like <see cref="SendKeys"/>, but leaves the focus where it is.</summary>
+    public void PressKeys(params ushort[] virtualKeys)
+    {
+        _process.Refresh();
+        KeyboardInput.Press(_process.Id, _process.MainWindowHandle, virtualKeys);
+        WaitForIdle();
+    }
+
+    public bool HasElement(AutomationProperty property, string value)
+    {
+        RefreshMainWindow();
+        return MainWindow.FindFirst(TreeScope.Descendants, new PropertyCondition(property, value)) is not null;
+    }
+
+    /// <summary>Closes the window as a user does and waits for the process to end.</summary>
+    public void Close()
+    {
+        _process.Refresh();
+        _process.CloseMainWindow();
+        if (!_process.WaitForExit((int)CloseTimeout.TotalMilliseconds))
+        {
+            throw new TimeoutException("The application did not exit after its window was closed.");
+        }
+    }
+
     public void NavigateByAutomationId(string automationId)
     {
         AutomationElement element = WaitForElementByAutomationId(automationId, DefaultTimeout);
@@ -216,6 +292,7 @@ internal sealed class WinForgeAppSession : IDisposable
 
     public void Dispose()
     {
+        // A second Dispose, or one after Close, finds nothing to stop
         if (_process.HasExited)
         {
             _process.Dispose();
