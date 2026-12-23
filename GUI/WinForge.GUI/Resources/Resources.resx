@@ -4577,4 +4577,19 @@ This action cannot be undone.</value>
   <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
     <value>{0} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.</value>
   </data>
+  <data name="Preflight_NoHistory" xml:space="preserve">
+    <value>There is no execution record to show. Records of completed executions are kept for {0} days.</value>
+  </data>
+  <data name="Preflight_Running" xml:space="preserve">
+    <value>Preparing the preview...</value>
+  </data>
+  <data name="ScheduledDeployment_OneTime" xml:space="preserve">
+    <value>Once</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Daily" xml:space="preserve">
+    <value>Daily</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
+    <value>Weekly</value>
+  </data>
 </root>

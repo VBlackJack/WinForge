@@ -402,11 +402,11 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         _selectedStatusFilter = (StatusFilterOption)Math.Clamp(
             settings.AppsLastStatusFilter, 0, Enum.GetValues<StatusFilterOption>().Length - 1);
         _showFavoritesColumn = settings.AppsShowFavoritesColumn;
-        _showVersionColumn = settings.AppsShowVersionColumn;
+        _showVersionColumn = settings.AppsVersionColumnVisible;
         _showStatusColumn = settings.AppsShowStatusColumn;
         _showCategoryColumn = settings.AppsShowCategoryColumn;
-        _showSourcesColumn = settings.AppsShowSourcesColumn;
-        _showLogsColumn = settings.AppsShowLogsColumn;
+        _showSourcesColumn = settings.AppsSourcesColumnVisible;
+        _showLogsColumn = settings.AppsLogsColumnVisible;
         // Note: _selectedCategory is restored in InitializeAsync after categories are loaded
 
         // Register for filter messages from Dashboard

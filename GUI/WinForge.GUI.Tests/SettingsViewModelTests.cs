@@ -520,6 +520,8 @@ internal class MockAppSettingsService : IAppSettingsService
     public bool SaveShouldSucceed { get; set; } = true;
     public int LoadSettingsCallCount { get; private set; }
 
+    public int SaveSettingsCallCount { get; private set; }
+
     public AppSettings LoadSettings()
     {
         LoadSettingsCallCount++;
@@ -531,12 +533,14 @@ internal class MockAppSettingsService : IAppSettingsService
 
     public bool SaveSettings(AppSettings settings)
     {
+        SaveSettingsCallCount++;
         LastSavedSettings = settings;
         return SaveShouldSucceed;
     }
 
     public Task<bool> SaveSettingsAsync(AppSettings settings, CancellationToken cancellationToken = default)
     {
+        SaveSettingsCallCount++;
         LastSavedSettings = settings;
         return Task.FromResult(SaveShouldSucceed);
     }

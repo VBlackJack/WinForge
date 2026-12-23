@@ -548,8 +548,11 @@
                                                FontSize="{StaticResource FontSizeBody}"
                                                VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1"
+                                              x:Name="TriggerTypeBox"
                                               ItemsSource="{Binding AvailableTriggerTypes}"
-                                              SelectedItem="{Binding NewScheduledTriggerType}"
+                                              DisplayMemberPath="Text"
+                                              SelectedValuePath="Value"
+                                              SelectedValue="{Binding NewScheduledTriggerType}"
                                               AutomationProperties.Name="{loc:Loc ScheduledDeployment_TriggerType}"/>
                                 </Grid>
 

@@ -53,7 +53,7 @@ if (-not (Get-Command -Name New-InstallationException -ErrorAction SilentlyConti
 # Use centralized module loader for core dependencies
 $script:ModuleLoaderPath = Join-Path $script:RepositoryRoot 'Core\ModuleLoader.psm1'
 if (Test-Path -Path $script:ModuleLoaderPath) {
-    Import-Module -Name $script:ModuleLoaderPath -Force
+    Import-Module -Name $script:ModuleLoaderPath
     $null = Initialize-WinForgeModule
 } else {
     # Fallback: direct import if ModuleLoader not available
@@ -99,6 +99,8 @@ if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinu
 }
 
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1')
+# Installers are prepared where only administrators can change them
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
 
 # Accounts granted read and run on the install folder
 $script:UsersSid = 'S-1-5-32-545'
@@ -168,13 +170,18 @@ function Get-DownloadSources {
 
 # === ENVIRONMENT REFRESH ===
 
+# Name a folder an elevated process installs to, or runs code from: never the user's value
+$script:MachineOnlyVariables = @(
+    'ChocolateyInstall', 'ProgramFiles', 'ProgramFiles(x86)', 'CommonProgramFiles', 'PSModulePath'
+)
+
 function Select-EnvironmentValue {
     <#
     .SYNOPSIS
         Chooses between the machine and the user value of an environment variable.
     .DESCRIPTION
-        The user value wins, except for ChocolateyInstall: a standard user must not choose
-        the folder an elevated process installs to, or runs from.
+        The user value wins, except for the variables that name a folder an elevated process
+        installs to, or runs code from: a standard user must not choose it.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -184,7 +191,7 @@ function Select-EnvironmentValue {
         [AllowNull()][AllowEmptyString()][string]$UserValue
     )
 
-    if ($UserValue -and $Name -ne 'ChocolateyInstall') { return $UserValue }
+    if ($UserValue -and $script:MachineOnlyVariables -notcontains $Name) { return $UserValue }
     return $MachineValue
 }
 
@@ -330,6 +337,11 @@ function Invoke-ExternalProcess {
     )
 
     try {
+        # By its bare name, Start-Process would look for it through PATH before System32
+        if ($FilePath -eq 'msiexec.exe') {
+            $FilePath = [System.IO.Path]::Combine([Environment]::SystemDirectory, 'msiexec.exe')
+        }
+
         $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -Wait -NoNewWindow -PassThru
 
         if ($RefreshEnvironment) {
@@ -363,7 +375,7 @@ function Get-ChocolateyInstallFolder {
     )
 
     if ($MachineValue) { return [System.IO.Path]::GetFullPath($MachineValue) }
-    return Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'chocolatey'
+    return Join-Path (Get-ProgramDataDirectory) 'chocolatey'
 }
 
 function New-ChocolateyDirectory {
@@ -378,20 +390,7 @@ function New-ChocolateyDirectory {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
 
-    $security = [System.Security.AccessControl.DirectorySecurity]::new()
-    $security.SetAccessRuleProtection($true, $false)
-    $security.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
-    $rights = @{ 'S-1-5-18' = 'FullControl'; 'S-1-5-32-544' = 'FullControl'; $script:UsersSid = 'ReadAndExecute' }
-    foreach ($sidText in $rights.Keys) {
-        $sid = [System.Security.Principal.SecurityIdentifier]::new($sidText)
-        $security.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid, $rights[$sidText], 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
-    }
-    if ($PSVersionTable.PSEdition -eq 'Core') {
-        [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($Path), $security)
-    }
-    else {
-        $null = [System.IO.Directory]::CreateDirectory($Path, $security)
-    }
+    New-ProtectedDirectory -Path $Path -ReadAndExecuteSid $script:UsersSid
 }
 
 function Install-Chocolatey {
@@ -434,10 +433,8 @@ function Install-Chocolatey {
         # Refuse a prepared folder before anything is downloaded. Also with -Force: choco may come
         # from elsewhere than the folder about to be used.
         Assert-ChocolateyDirectoryTrusted -Path $chocoInstallPath
-        $chocoTempPath = Join-Path (Get-ShellFolder -FolderType 'Temp') "chocolatey-install-$(Get-Date -Format 'yyyyMMddHHmmss')"
-
-        # Create temp directory
-        New-Item -ItemType Directory -Path $chocoTempPath -Force | Out-Null
+        # The setup script runs from there: nobody else may change it after its check
+        $chocoTempPath = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp')
 
         try {
             # Download latest Chocolatey nupkg
@@ -503,10 +500,7 @@ function Install-Chocolatey {
             $env:Path = "$env:Path;$chocoBinPath"
 
         } finally {
-            # Clean up temp directory
-            if (Test-Path $chocoTempPath) {
-                Remove-Item $chocoTempPath -Recurse -Force -ErrorAction SilentlyContinue
-            }
+            Remove-ProtectedStagingDirectory -Path $chocoTempPath
         }
 
         # Refresh environment after installation
@@ -583,6 +577,7 @@ function Install-PowerShell7 {
     }
 
     # Direct download as last resort
+    $stagingPath = $null
     try {
         Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.direct_download') -Level 'Info'
 
@@ -590,7 +585,8 @@ function Install-PowerShell7 {
         $downloadUrl = $sources.prerequisites.powershell7.downloadUrl
         $expectedHash = $sources.prerequisites.powershell7.sha256
         $fileName = [System.IO.Path]::GetFileName($downloadUrl)
-        $tempPath = Join-Path -Path (Get-ShellFolder -FolderType 'Temp') -ChildPath $fileName
+        $stagingPath = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp')
+        $tempPath = Join-Path -Path $stagingPath -ChildPath $fileName
 
         Invoke-WebRequest -Uri $downloadUrl -OutFile $tempPath -UseBasicParsing
 
@@ -599,8 +595,6 @@ function Install-PowerShell7 {
             Write-Status -Message (Get-LogString -Key 'download.validating_checksum') -Level 'Info'
             if (-not (Assert-FileChecksum -Path $tempPath -ExpectedSHA256 $expectedHash)) {
                 $actualHash = (Get-FileHash -Path $tempPath -Algorithm SHA256).Hash
-                Write-Status -Message (Get-LogString -Key 'download.checksum_failed' -Parameters @{ Expected = $expectedHash; Got = $actualHash }) -Level 'Error'
-                Remove-Item -Path $tempPath -Force -ErrorAction SilentlyContinue
                 throw (New-InstallationException -Message (Get-LogString -Key 'download.checksum_failed' -Parameters @{ Expected = $expectedHash; Got = $actualHash }) -AppName 'PowerShell 7')
             }
 
@@ -610,15 +604,15 @@ function Install-PowerShell7 {
 
         $arguments = @('/i', "`"$tempPath`"", '/qn', '/norestart', 'ADD_PATH=1', 'ENABLE_MU=1')
         if (Invoke-ExternalProcess -FilePath 'msiexec.exe' -ArgumentList $arguments -RefreshEnvironment) {
-            Remove-Item -Path $tempPath -Force -ErrorAction SilentlyContinue
             Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
             Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.restart_required') -Level 'Warning'
             return $true
         }
-
-        Remove-Item -Path $tempPath -Force -ErrorAction SilentlyContinue
     } catch {
-        Write-Verbose "Direct download failed: $($_.Exception.Message)"
+        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
+        return $false
+    } finally {
+        Remove-ProtectedStagingDirectory -Path $stagingPath
     }
 
     Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed_unknown') -Level 'Error'
@@ -908,11 +902,10 @@ function Get-PowerShell7ExecutablePath {
     [OutputType([string])]
     param()
 
-    if ($env:ProgramFiles) {
-        $defaultPath = Join-Path -Path $env:ProgramFiles -ChildPath $script:PowerShell7RelativePath
-        if (Test-Path -Path $defaultPath -PathType Leaf) {
-            return $defaultPath
-        }
+    # Not the environment variable, which a user can set: an elevated session runs this file
+    $defaultPath = Join-Path -Path (Get-ProgramFilesDirectory) -ChildPath $script:PowerShell7RelativePath
+    if (Test-Path -Path $defaultPath -PathType Leaf) {
+        return $defaultPath
     }
 
     $command = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction SilentlyContinue |

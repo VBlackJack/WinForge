@@ -44,14 +44,14 @@ $script:ConfigPath = Join-Path $script:RepositoryRoot 'Config\plugins-settings.j
 $script:LocalizationPath = Join-Path $script:ModuleRoot 'Localization.psm1'
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationPath) {
-        Import-Module -Name $script:LocalizationPath -Force
+        Import-Module -Name $script:LocalizationPath
     }
 }
 
 # Import Core module for logging
 if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:CoreModulePath) {
-        Import-Module -Name $script:CoreModulePath -Force
+        Import-Module -Name $script:CoreModulePath
     }
 }
 
@@ -60,7 +60,7 @@ $script:PluginSandboxPath = Join-Path $script:ModuleRoot 'PluginSandbox.psm1'
 $script:SandboxingEnabled = $false
 if (Test-Path -Path $script:PluginSandboxPath) {
     try {
-        Import-Module -Name $script:PluginSandboxPath -Force -ErrorAction Stop
+        Import-Module -Name $script:PluginSandboxPath -ErrorAction Stop
         $script:SandboxingEnabled = $true
     } catch {
         Write-Verbose "Plugin sandboxing not available: $($_.Exception.Message)"
@@ -70,7 +70,7 @@ if (Test-Path -Path $script:PluginSandboxPath) {
 # Import FeatureFlags module
 $script:FeatureFlagsPath = Join-Path $script:ModuleRoot 'FeatureFlags.psm1'
 if (Test-Path -Path $script:FeatureFlagsPath) {
-    Import-Module -Name $script:FeatureFlagsPath -Force -ErrorAction SilentlyContinue
+    Import-Module -Name $script:FeatureFlagsPath -ErrorAction SilentlyContinue
 }
 
 # === PLUGIN STATE ===

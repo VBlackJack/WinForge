@@ -156,7 +156,7 @@ public sealed class ApplicationEditorDialogXamlTests
     private static double Right(FrameworkElement element, UIElement root)
         => element.TranslatePoint(new Point(element.ActualWidth, 0), root).X;
 
-    private static ResourceDictionary LoadApplicationResources()
+    internal static ResourceDictionary LoadApplicationResources()
     {
         XElement application = LoadMarkup("App.xaml");
         XElement dictionary = application

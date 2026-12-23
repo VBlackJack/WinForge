@@ -1122,4 +1122,9 @@ public class Resources
     public static string Settings_Reloaded => ResourceManager.GetString("Settings_Reloaded", resourceCulture);
     public static string Settings_RestartFailed => ResourceManager.GetString("Settings_RestartFailed", resourceCulture);
     public static string Settings_RestartSaveFailed => ResourceManager.GetString("Settings_RestartSaveFailed", resourceCulture);
+    public static string Preflight_NoHistory => ResourceManager.GetString("Preflight_NoHistory", resourceCulture);
+    public static string Preflight_Running => ResourceManager.GetString("Preflight_Running", resourceCulture);
+    public static string ScheduledDeployment_OneTime => ResourceManager.GetString("ScheduledDeployment_OneTime", resourceCulture);
+    public static string ScheduledDeployment_Type_Daily => ResourceManager.GetString("ScheduledDeployment_Type_Daily", resourceCulture);
+    public static string ScheduledDeployment_Type_Weekly => ResourceManager.GetString("ScheduledDeployment_Type_Weekly", resourceCulture);
 }
