@@ -2117,7 +2117,7 @@ Cette action est irréversible.</value>
     <value>Nom du package (ex: googlechrome)</value>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>ID de l'application Store (12 caractères)</value>
+    <value>ID de l'application Store (12 caractères, ou XP et 12 caractères)</value>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
     <value>Téléchargement direct</value>
@@ -2232,7 +2232,7 @@ Cette action est irréversible.</value>
     <value>Vérifier que le package existe dans le dépôt</value>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format : 12 caractères alphanumériques (ex: 9NBLGGH4NNS1)</value>
+    <value>Format : 12 caractères alphanumériques, avec un préfixe XP facultatif (ex: 9NBLGGH4NNS1)</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
     <value>Type d'installéur</value>

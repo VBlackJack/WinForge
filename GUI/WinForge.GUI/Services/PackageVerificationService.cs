@@ -22,6 +22,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using WinForge.GUI.Configuration;
+using WinForge.GUI.Models;
 using WinForge.GUI.Services.Implementations;
 using Loc = WinForge.GUI.Resources.Resources;
 
@@ -74,9 +75,9 @@ public partial class PackageVerificationService : IPackageVerificationService
     };
 
     /// <summary>
-    /// Compiled regex for validating Microsoft Store ID format (9-12 alphanumeric characters).
+    /// Compiled regex for validating Microsoft Store ID format, the one of the model.
     /// </summary>
-    [GeneratedRegex(@"^[A-Za-z0-9]{9,12}$")]
+    [GeneratedRegex(ApplicationSourcesModel.StoreIdPattern)]
     private static partial Regex StoreIdPattern();
 
     /// <summary>
@@ -299,7 +300,7 @@ public partial class PackageVerificationService : IPackageVerificationService
             return PackageVerificationResult.Error(storeId, PackageSource.Store, "Store ID is required");
         }
 
-        // Validate Store ID format (typically 12 alphanumeric characters)
+        // Validate Store ID format
         if (!StoreIdPattern().IsMatch(storeId))
         {
             return PackageVerificationResult.Error(storeId, PackageSource.Store, "Invalid Store ID format");
@@ -334,6 +335,12 @@ public partial class PackageVerificationService : IPackageVerificationService
         catch (OperationCanceledException)
         {
             return SourceFailed(storeId, PackageSource.Store, Loc.SourceEditor_UrlTestTimeout);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
+        {
+            // No HTTP answer: nothing was learned about the source.
+            _logger.LogError("Store verification HTTP error.", ex);
+            return SourceFailed(storeId, PackageSource.Store, ex.Message);
         }
         catch (HttpRequestException ex)
         {
@@ -404,6 +411,12 @@ public partial class PackageVerificationService : IPackageVerificationService
         catch (OperationCanceledException)
         {
             return SourceFailed(url, PackageSource.DirectUrl, Loc.SourceEditor_UrlTestTimeout);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
+        {
+            // No HTTP answer: nothing was learned about the source.
+            _logger.LogError($"Direct URL verification HTTP error: {ex.GetType().Name}");
+            return SourceFailed(url, PackageSource.DirectUrl, ex.Message);
         }
         catch (HttpRequestException ex)
         {

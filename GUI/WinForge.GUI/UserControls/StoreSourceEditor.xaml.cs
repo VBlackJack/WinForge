@@ -20,6 +20,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using WinForge.GUI.Models;
 using Wpf.Ui.Controls;
 
 namespace WinForge.GUI.UserControls;
@@ -29,7 +30,7 @@ namespace WinForge.GUI.UserControls;
 /// </summary>
 public partial class StoreSourceEditor : UserControl
 {
-    private static readonly Regex StoreIdPattern = new(@"^[A-Za-z0-9]{12}$", RegexOptions.Compiled);
+    private static readonly Regex StoreIdPattern = new(ApplicationSourcesModel.StoreIdPattern, RegexOptions.Compiled);
 
     #region Dependency Properties
 

@@ -204,9 +204,17 @@ public partial class ApplicationSourcesModel : ObservableValidator
     [StringLength(256, ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Chocolatey_MaxLength), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string? _chocolatey;
 
+    /// <summary>
+    /// A Store id: 12 characters, or "XP" and 12 characters. The editor and the verification use it too.
+    /// </summary>
+    public const string StoreIdPattern = @"^(XP)?[A-Za-z0-9]{12}$";
+
+    /// <summary>The longest id the pattern accepts.</summary>
+    public const int StoreIdMaxLength = 14;
+
     /// <summary>Microsoft Store app ID (e.g., "9NBLGGH4NNS1").</summary>
     [ObservableProperty]
-    [RegularExpression(@"^(XP)?[A-Za-z0-9]{12}$", ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Store_Pattern), ErrorMessageResourceType = typeof(Resources.Resources))]
+    [RegularExpression(StoreIdPattern, ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Store_Pattern), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string? _store;
 
     /// <summary>Direct download URL for the installer.</summary>
