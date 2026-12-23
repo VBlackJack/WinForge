@@ -13,6 +13,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 ### Ajouté
 
 - Une planification installe les applications proposées seulement par WinGet ; les applications du Store seulement, proposées pour un seul compte ou livrées en fichier ZIP restent signalées en échec ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
+- Une planification n'a plus besoin de PowerShell 7 : sans lui, elle démarre dans Windows PowerShell, installe PowerShell 7 et continue dedans.
 
 ### Modifié
 
@@ -32,7 +33,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Corrigé
 
-- Un déploiement en ligne de commande et **Installer les outils** installent de nouveau PowerShell 7 pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11. L'entrée PowerShell 7 du catalogue installe encore ce que WinGet choisit : avant de créer une planification, utilisez plutôt **Installer les outils**.
+- Un déploiement en ligne de commande et **Installer les outils** installent de nouveau PowerShell 7 pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11. L'entrée PowerShell 7 du catalogue installe encore ce que WinGet choisit : utilisez plutôt **Installer les outils**.
+- La liste des planifications indique quand le PowerShell d'une planification n'est plus sur le PC. Une telle planification ne démarrait jamais, sans rien dire.
+- Les accents d'un profil sont bien lus par l'application, Windows PowerShell et PowerShell 7, que le fichier soit en UTF-8 ou dans l'ancien encodage de Windows. Un profil parent avec un accent dans son nom était ignoré, ou refusé dans une planification. Enregistrer depuis l'application un profil dans l'ancien encodage abîmait ses accents.
+- Le message d'une installation réussie donne la version de l'application, souvent absente avant.
 - Une application du Microsoft Store dans une planification échoue aussitôt avec la raison, au lieu d'ouvrir une page du Store que personne ne voit.
 - Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.

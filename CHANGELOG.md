@@ -13,6 +13,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 ### Added
 
 - A schedule installs applications that only WinGet offers; applications of the Store only, offered for one account or delivered as a ZIP file are still reported as failed ([details](Docs/USER_GUIDE.md#scheduled-deployments)).
+- A schedule no longer needs PowerShell 7: without it, the schedule starts in Windows PowerShell, installs PowerShell 7 and continues in it.
 
 ### Changed
 
@@ -32,7 +33,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Fixed
 
-- A command-line deployment and **Install tools** install PowerShell 7 for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11. The PowerShell 7 entry of App Catalog still installs what WinGet chooses: before you create a schedule, use **Install tools** instead.
+- A command-line deployment and **Install tools** install PowerShell 7 for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11. The PowerShell 7 entry of App Catalog still installs what WinGet chooses: use **Install tools** instead.
+- The list of schedules says when the PowerShell of a schedule is no longer on the PC. Such a schedule never started, without a word.
+- Accents in a profile are read right by the application, Windows PowerShell and PowerShell 7, whether the file is in UTF-8 or in the old Windows encoding. A parent profile with an accent in its name was ignored, or refused in a schedule. Saving a profile of the old encoding from the application damaged its accents.
+- The message of a successful installation gives the version of the application, which was often left out.
 - A Microsoft Store application in a schedule fails at once with the reason, instead of opening a Store page that nobody sees.
 - A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.

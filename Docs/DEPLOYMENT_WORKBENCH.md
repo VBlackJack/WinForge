@@ -149,9 +149,10 @@ opt-in prototype, not a replacement for the deployment engine.
 
 ## Runtime requirements
 
-Scheduled SYSTEM deployments require the machine-wide PowerShell 7 MSI installation.
-A user MSIX installation is not a substitute for this prerequisite. Scheduled tasks
-use the absolute executable path and fail explicitly when it is unavailable. Native
+A scheduled SYSTEM deployment uses the PowerShell 7 of Program Files when it is there at
+the creation of the schedule, else the Windows PowerShell of the system folder. A user
+MSIX installation of PowerShell 7 is never used. The task holds the absolute path of the
+executable. Native
 commands with timeouts also support Windows PowerShell 5.1, including quoted arguments.
 
 Use `Get-ApplicationsInstallationStatus -Refresh` when comparing state immediately

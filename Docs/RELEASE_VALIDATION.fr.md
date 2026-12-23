@@ -17,7 +17,7 @@ Dans le déploiement planifié, SYSTEM n'a pas trouvé WinGet : LocalSend, que s
 
 Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10 et 11. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
 
-Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, chacun sur une machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
+Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, moteur et application. Le travail du moteur s'exécute deux fois, la seconde sans PowerShell 7. Chaque exécution a sa propre machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
 
 Chaque travail n'accepte le paquet que si tout ceci est vrai :
 
@@ -40,6 +40,10 @@ Chaque travail note dans ses résultats l'exécution, le commit, la version et l
 Ensuite, `Tools/Test-GuestAcceptance.ps1` exécute quatre scénarios avec les modules du paquet : installation d'un 7-Zip plus ancien, sa mise à jour, un retour arrière partiel (une fonctionnalité Windows reste), et une tâche planifiée exécutée en SYSTEM depuis la copie protégée. Dans ce dernier scénario, un script de substitution remplace le script de déploiement et note le compte et le profil reçus.
 
 - Déploiement planifié : `Tools/Test-ScheduledAcceptance.ps1` planifie 7-Zip, LocalSend (seul WinGet le fournit) et FluentCleaner (téléchargement direct avec son SHA256) avec le paquet, puis exécute la tâche en SYSTEM jusqu'à sa fin, sans rien remplacer. Il note ce que dit le journal, ce que montre la machine, si SYSTEM trouve WinGet et quel WinGet le moteur utilise. Les trois applications doivent être installées pour tous les utilisateurs, LocalSend comprise, sans copie réservée à SYSTEM, le résultat de la tâche doit être 0 et aucun réglage ne doit changer. Il supprime ensuite la planification.
+
+### Moteur sans PowerShell 7
+
+La seconde exécution du travail du moteur retire 7-Zip, PowerShell 7 et Chocolatey de la machine, puis exécute le même déploiement planifié avec `-WindowsPowerShell`. La tâche doit démarrer dans Windows PowerShell, installer PowerShell 7 et continuer dedans. La même planification s'exécute ensuite une seconde fois : elle doit continuer dans PowerShell 7 sans l'installer de nouveau.
 
 ### Application
 
@@ -104,7 +108,9 @@ le paquet publié du candidat non publié.
   et toutes les combinaisons physiques de moniteurs/DPI ne sont pas certifiées.
 - L'interruption du processus ne rend pas les installateurs tiers transactionnels ;
   leur procédure de réparation peut rester nécessaire.
-- Les tâches SYSTEM nécessitent PowerShell 7 installé pour toute la machine.
+- Une planification SYSTEM utilise le PowerShell 7 de Program Files, ou Windows PowerShell
+  s'il était absent à la création de la planification. Un paquet MSIX d'un utilisateur n'est
+  jamais utilisé.
 
 
 ## Applications de virtualisation et recette en VM

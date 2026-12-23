@@ -75,7 +75,9 @@ WinForge s'exécute en administrateur, et un déploiement planifié s'exécute e
 - `GUI/WinForge.GUI/Services/DesktopOpener.cs` ouvre les liens, les journaux et les dossiers. Il accepte une adresse http ou https, ou un chemin complet existant. Le shell de l'utilisateur du bureau l'ouvre sans droits administrateur. Quand le shell appartient à un autre compte, l'application l'ouvre elle-même. Quand le compte ne peut pas être établi, l'ouverture est refusée plutôt que faite avec élévation.
 - Une installation reprise ou relancée n'utilise sa définition enregistrée que tant qu'elle est égale à l'entrée du catalogue (`AppInstallationCoordinator`). Pour une telle installation, le catalogue décide ; l'enregistrement ne fait que le confirmer.
 
-`Modules/ScheduledDeployment.psm1` copie le moteur, le catalogue et les profils dans `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Seuls Administrateurs et SYSTEM peuvent posséder ou modifier ce dossier. Un dossier qui ne respecte pas cette règle est refusé, jamais réparé.
+`Modules/ScheduledDeployment.psm1` copie le moteur, le catalogue et les profils dans `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Seuls Administrateurs et SYSTEM peuvent posséder ou modifier ce dossier. Un dossier qui ne respecte pas cette règle est refusé, jamais réparé. Le PowerShell de la tâche est choisi à la création de la planification : le PowerShell 7 de Program Files, sinon le Windows PowerShell du dossier système. PATH n'est pas utilisé. Une exécution démarrée dans Windows PowerShell continue dans PowerShell 7 de la même façon qu'un déploiement en ligne de commande.
+
+Un profil est lu par `Read-ProfileText` (`Core/Core.psm1`) partout dans le moteur : UTF-8 d'abord, puis la page de code ANSI de Windows quand les octets ne sont pas de l'UTF-8 valide. Les deux versions de PowerShell ne lisent pas de la même façon un fichier sans marque d'ordre des octets : aucun autre lecteur ne doit être ajouté. L'application suit la même règle avec `ProfileTextReader` (`GUI/WinForge.GUI/Helpers`).
 
 ## Validation et dépendance
 

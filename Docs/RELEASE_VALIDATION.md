@@ -17,7 +17,7 @@ In the scheduled deployment, SYSTEM did not find WinGet: LocalSend, which only W
 
 Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10 and 11. The command line was tested with `-ExecutionPolicy Bypass`.
 
-The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, each on a disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
+The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, engine and application. The engine job runs twice, the second time without PowerShell 7. Each run has its own disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
 
 Each job accepts the package only if all of this is true:
 
@@ -40,6 +40,10 @@ Each job records the run, the commit, the version and the SHA256 of the ZIP in i
 Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of the package: installation of an older 7-Zip, its update, a partial rollback (a Windows feature stays), and a scheduled task run as SYSTEM from the protected copy. In that last scenario, a stand-in script replaces the deployment script and records the account and the profile it received.
 
 - Scheduled deployment: `Tools/Test-ScheduledAcceptance.ps1` schedules 7-Zip, LocalSend (only WinGet provides it) and FluentCleaner (direct download with its SHA256) with the package, then runs the task as SYSTEM to its end, with nothing replaced. It records what the log says, what the machine shows, whether SYSTEM finds WinGet and which WinGet the engine uses. The three applications must be installed for all users, LocalSend included, with no copy that only SYSTEM has, the task result must be 0 and no setting may change. Then it removes the schedule.
+
+### Engine without PowerShell 7
+
+The second run of the engine job removes 7-Zip, PowerShell 7 and Chocolatey from the machine, then runs the same scheduled deployment with `-WindowsPowerShell`. The task must start in Windows PowerShell, install PowerShell 7 and continue in it. The same schedule then runs a second time: it must continue in PowerShell 7 without installing it again.
 
 ### Application
 
@@ -105,8 +109,8 @@ validation. It distinguishes the published package from the unpublished candidat
   screen-reader output and every physical monitor/DPI combination are not certified.
 - Interrupting a deployment worker cannot make arbitrary vendor installers
   transactional; their own repair procedures may still be required.
-- SYSTEM scheduling requires a machine-wide PowerShell 7 installation. User MSIX
-  registration alone is insufficient for the scheduled execution contract.
+- A SYSTEM schedule uses the PowerShell 7 of Program Files, or Windows PowerShell when it
+  was absent at the creation of the schedule. A user MSIX registration is never used.
 
 
 ## Virtualization applications and VM acceptance
