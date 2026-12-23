@@ -13,7 +13,7 @@ Version **2026122301** · Windows 10/11 · Français et anglais · Apache 2.0
 Il faut Windows 10 21H2 ou ultérieur en 64 bits, ou Windows 11, un compte administrateur et une connexion Internet.
 
 1. Ouvrez la [dernière release](https://github.com/VBlackJack/WinForge/releases/latest).
-2. Dans **Assets**, téléchargez `WinForge_v2026122301.zip` et son fichier `.zip.sha256`. Ne prenez pas les archives **Source code** de GitHub.
+2. Dans **Assets**, téléchargez `WinForge_v2026122301.zip` et son fichier `.zip.sha256`. Si la dernière release porte un autre numéro, prenez le ZIP et le `.zip.sha256` de cette release. Ne prenez pas les archives **Source code** de GitHub.
 3. [Vérifiez le téléchargement](#vérifier-le-téléchargement).
 4. Extrayez tout le ZIP dans un nouveau dossier que seuls les administrateurs peuvent modifier, par exemple `C:\Program Files\WinForge` ([pourquoi](Docs/USER_GUIDE.fr.md#limites-de-sécurité)).
 5. Ouvrez ce dossier et double-cliquez sur **WinForge.cmd**. Conservez les fichiers fournis ensemble.
