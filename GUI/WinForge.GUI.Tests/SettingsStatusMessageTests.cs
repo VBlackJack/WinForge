@@ -63,7 +63,8 @@ public sealed class SettingsStatusMessageTests
         }
         else if (refusal == "service returns nothing")
         {
-            SetupCreation(scheduler).ReturnsAsync((string?)null);
+            string? noId = null;
+            SetupCreation(scheduler).ReturnsAsync(noId);
         }
 
         SettingsViewModel viewModel = Page(scheduler: scheduler.Object);
@@ -620,9 +621,9 @@ public sealed class SettingsStatusMessageTests
     // IsVisible stays false without a window: read the Visibility of the element and of its parents.
     private static bool IsShown(DependencyObject? element)
     {
-        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
         {
-            if (element is UIElement { Visibility: not Visibility.Visible })
+            if (current is UIElement { Visibility: not Visibility.Visible })
             {
                 return false;
             }

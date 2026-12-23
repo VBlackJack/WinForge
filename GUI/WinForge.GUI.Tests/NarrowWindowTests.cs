@@ -391,6 +391,50 @@ public sealed class NarrowWindowTests
         });
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    public void CatalogEmptyList_ShowsItsWholeSentence(string language)
+    {
+        RunInLanguage(language, _ =>
+        {
+            AppCatalogViewModel viewModel = Catalog();
+            AppCatalogView view = new() { DataContext = viewModel };
+            // A category that no application has: the list is empty with a filter on.
+            viewModel.SelectedCategory = "NoSuchCategory";
+            AssertWholeSentence(view, viewModel.EmptyStateMessage);
+
+            // The sentence of a database without any application.
+            viewModel.TotalCount = 0;
+            AssertWholeSentence(view, viewModel.EmptyStateMessage);
+        });
+    }
+
+    private static void AssertWholeSentence(AppCatalogView view, string sentence)
+    {
+        Layout(view, NarrowViewHeight);
+        DataGrid grid = Assert.Single(Descendants(view).OfType<DataGrid>());
+        TextBlock text = Text(view, sentence);
+        Rect list = Bounds(grid, view);
+        Rect bounds = Bounds(text, view);
+        Assert.True(bounds.Left >= list.Left - Tolerance && bounds.Right <= list.Right + Tolerance,
+            $"The sentence goes from {bounds.Left} to {bounds.Right}, the list from {list.Left} to {list.Right}");
+
+        // A cut line keeps the height of one line: compare with the room the sentence needs on one line.
+        TextBlock line = new()
+        {
+            Text = sentence,
+            FontFamily = text.FontFamily,
+            FontSize = text.FontSize,
+            FontWeight = text.FontWeight,
+        };
+        line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(
+            line.DesiredSize.Width <= text.ActualWidth + Tolerance
+                || text.ActualHeight >= (2 * line.DesiredSize.Height) - Tolerance,
+            $"A sentence of {line.DesiredSize.Width} in {text.ActualWidth}, {text.ActualHeight} high");
+    }
+
     private static AppCatalogViewModel Catalog()
     {
         AppCatalogViewModel viewModel = new(
@@ -461,9 +505,9 @@ public sealed class NarrowWindowTests
     // IsVisible stays false without a window: read the Visibility of the element and of its parents.
     private static bool IsShown(DependencyObject? element)
     {
-        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
         {
-            if (element is UIElement { Visibility: not Visibility.Visible })
+            if (current is UIElement { Visibility: not Visibility.Visible })
             {
                 return false;
             }

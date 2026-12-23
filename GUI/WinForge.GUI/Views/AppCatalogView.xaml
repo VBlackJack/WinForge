@@ -419,7 +419,8 @@
 
                 <!-- Empty State -->
                 <StackPanel HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
+                            VerticalAlignment="Center"
+                            Margin="{StaticResource MarginNormal}">
                     <StackPanel.Visibility>
                         <MultiBinding Converter="{StaticResource AndZeroToVisibilityConverter}">
                             <Binding Path="IsLoading"/>
@@ -437,7 +438,8 @@
                                FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center"
-                               TextAlignment="Center"/>
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <!-- Load Error State -->
