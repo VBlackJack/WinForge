@@ -34,6 +34,8 @@ validated from one checkout.
 - `GUI/WinForge.GUI.Tests/`: unit and static-analysis tests for GUI behavior, accessibility, localization, and services.
 - `GUI/WinForge.GUI.UITests/`: opt-in desktop smoke tests.
 - `Tools/`: validation and maintenance scripts.
+- `Schemas/`: JSON schemas for configuration files, profiles, the catalogue and API requests.
+- `Plugins/`: plugins discovered at run time. The repository holds a template only, and the release package does not contain this folder.
 
 ## GUI Architecture
 
@@ -42,6 +44,8 @@ The GUI follows MVVM with service-backed ViewModels:
 - ViewModels expose commands and observable state.
 - Services own filesystem, PowerShell, dialogs, settings, profile, catalogue, and deployment concerns.
 - Batch app operations are delegated to coordinators for scanning, installation, update, and uninstall workflows.
+- `OperationGate` allows one operation on the PC at a time, across all pages. Take it before starting one, and release it afterwards.
+- WinForge opens once per Windows session: a second start shows the window of the first one. Applications started from WinForge go through the desktop shell and do not run as administrator.
 - User-facing strings are localized through `Resources.resx` and `Resources.fr.resx`.
 - Visual tokens live in `App.xaml` and theme bridge resources rather than inline view literals.
 
@@ -55,6 +59,8 @@ Profiles are JSON documents with:
 - `Inherits`
 - `Applications`
 - optional `SystemConfig`
+
+A deployment installs the applications only. `SystemConfig` is applied only with `-ApplySystemConfig` of `Deploy-Win11Environment.ps1`, which also organizes the Start menu. A setting that a child inherits is merged key by key.
 
 The GUI migrates bundled profiles into the user data profile directory on first run. The Applications page can:
 
@@ -105,14 +111,50 @@ verification in the application-management service, and the PowerShell detection
 
 Both live in `Config/detection-allowlist.json` and load fail-closed: a missing, unreadable
 or malformed file denies every Command detection rather than permitting arbitrary ones.
-That trade-off makes installed applications look "not installed", so the failure is logged
-loudly.
+The failure is logged loudly, because the PowerShell engine then reports these applications as
+not installed, unless winget lists them. The GUI keeps them apart: a rule that was refused,
+failed or ran out of time leaves the state undetermined.
 
 The second list is not redundant. The executable list has to permit interpreters
 (`python`, `node`, `pwsh`, `ruby`, `perl`, `php`) because they are what several entries
 probe, and an interpreter takes code as an argument. Filtering shell metacharacters does
 not help there - `pwsh -Command Start-Process calc` contains none. Detection only ever
 needs to ask a program for its version, so the arguments are allowlisted as well.
+
+Registry rules follow `Config/detection-registry-policy.json` in the same way: a key is read
+only when it matches `allowedPatterns` and no entry of `blockedPatterns`. These two detection
+files have no schema and are not covered by the check described below.
+
+## Trust in folders and in Chocolatey
+
+WinForge runs as administrator, and a scheduled deployment runs as SYSTEM. What they run must
+not come from a place that a standard user can change.
+
+- `Core/DirectoryTrust.psm1` tells who can change a folder. `Get-DirectoryTrustViolation`
+  returns the accounts, other than the trusted ones, that own or can change it.
+  `Find-ReparsePointInPath` returns the first junction or symbolic link of a path.
+- `New-ProtectedStagingDirectory`, in the same module, creates the folder where a downloaded
+  installer is prepared: direct downloads, the Chocolatey package, the PowerShell 7 MSI and
+  the extraction of a WinForge update (its ZIP stays in the user's data folder). In an elevated session it is a new folder
+  `<Program Files>\WinForge-staging\WinForge-staging-<guid>` that only Administrators and SYSTEM
+  can change, and nothing is run when it cannot be created. It is not below ProgramData, where
+  every user can create folders. For a direct download, the installer also gets its `TEMP`
+  folder there. `Remove-ProtectedStagingDirectory` deletes the folder afterwards; a later run
+  removes a folder that an interrupted run left more than a day before.
+  In a session that is not elevated, the folder is in the temporary folder of the user.
+- `Core/ChocolateyTrust.psm1` is the only way the engine and the tools run Chocolatey.
+  `Get-RunnableChocolatey` looks for `choco.exe` through PATH. In an elevated session it judges,
+  before each run, the program, its folder, the parents of that folder, and the main `choco.exe`
+  that `bin\choco.exe` starts. It returns `Program`, the path to run, or `Refusal`, the reason
+  why a program that is there is not run. Both are empty when Chocolatey is absent.
+- `Resolve-DetectionProgram` applies the same rule to a detection command that names `choco`.
+  A refused Chocolatey counts as installed, with an unknown version.
+- `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs` and `ChocolateyProgramService.cs` apply
+  the same rules in the GUI. Change both sides together.
+
+`Modules/ScheduledDeployment.psm1` copies the engine and the profiles into
+`%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Only Administrators and SYSTEM may
+own or change that folder. A folder that does not meet this rule is refused, never repaired.
 
 ## Configuration validation
 
@@ -122,6 +164,8 @@ convention and validates it. This matters because the runtime loaders read confi
 field by field with fallbacks: without schema validation a misspelled key is silently
 ignored and the setting simply never applies. The check runs through
 `Invoke-JsonSchemaValidation` and as a section of `Tools/Validate-Framework.ps1`.
+A required schema that is missing is a failure. A configuration file for which no schema is
+required is skipped when it has none.
 
 ## Reproducible dependency
 
@@ -130,12 +174,14 @@ Run the resolver before building locally. Explicit MSBuild source overrides are 
 
 ## Validation
 
-Common validation commands:
+These commands need the source repository: the release package does not contain the `GUI/`
+sources, `Tests/` or most of `Tools/`.
 
 ```powershell
-dotnet build GUI/WinForge.GUI/WinForge.GUI.csproj -c Release
-dotnet test GUI/WinForge.GUI.Tests/WinForge.GUI.Tests.csproj
-dotnet test GUI/WinForge.GUI.UITests/WinForge.GUI.UITests.csproj --no-restore
+.\Tools\Resolve-ThemeForge.ps1
+dotnet build GUI/WinForge.slnx -c Release
+dotnet test GUI/WinForge.GUI.Tests/WinForge.GUI.Tests.csproj -c Release --no-build
+dotnet test GUI/WinForge.GUI.UITests/WinForge.GUI.UITests.csproj -c Release --no-build
 ```
 
-Additional PowerShell and catalogue validation tools are documented in [`../Tools/README.md`](../Tools/README.md) and [`../Tests/README.md`](../Tests/README.md).
+Additional PowerShell and catalogue validation tools are documented in [`Tools/README.md`](https://github.com/VBlackJack/WinForge/blob/main/Tools/README.md) and [`Tests/README.md`](https://github.com/VBlackJack/WinForge/blob/main/Tests/README.md).

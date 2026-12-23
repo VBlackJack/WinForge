@@ -10,7 +10,7 @@
 .\Tools\System-Audit.ps1 -MonitorProcessId 1234 -AuditName 'ProcessAudit' -GenerateReport
 .\Tools\System-Audit.ps1 -MonitorProcessName 'msiexec' -GenerateReport
 .\Tools\System-Audit.ps1 -MonitorLogFile 'C:\Logs\install.log' -LogCompletionMarkers 'SUCCESS|COMPLETED' -GenerateReport
-.\Tools\System-Audit.ps1 -MonitorLogPath '.\Logs' -GenerateReport
+.\Tools\System-Audit.ps1 -MonitorLogPath "$env:LOCALAPPDATA\WinForge\Logs" -LogCompletionMarkers 'Deployment completed' -GenerateReport
 .\Tools\System-Audit.ps1 -Duration 30 -SampleInterval 5 -GenerateReport
 ```
 

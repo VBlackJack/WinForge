@@ -9,8 +9,9 @@ Run PowerShell commands from the repository root. Tool parameters are documented
 | Tool | Purpose |
 |---|---|
 | `ProfileCreator.html` | Local browser wizard for profile metadata, inheritance, bundled applications, custom sources, system configuration, and JSON export |
-| `applications-data.js` | Standalone wizard catalog; separate from the runtime catalog |
-| `Launch-StartupManager.ps1`, `StartupManager.html` | Review startup entries and export a blacklist for `Config/startup-blacklist.json` |
+| `applications-data.js` | Application list of the wizard, generated from `Apps/Database/applications.json`. Do not edit it by hand |
+| `Update-WizardCatalogue.ps1` | Generates `applications-data.js` again. Run it after every catalog change: a test compares both files |
+| `Launch-StartupManager.ps1`, `StartupManager.html` | Review startup entries and export a blacklist for `Config/startup-blacklist.json`. A deployment applies it only with `-ApplyStartupBlacklist` |
 | `Launch-AsTrustedInstaller.bat`, `Launch-TrustedInstallerGUI.ps1` | Launch selected administrative tools with TrustedInstaller privileges after explicit confirmation |
 
 The TrustedInstaller launcher requires `NtObjectManager`. Review its requested operation before elevation. See the [profile wizard guide](ProfileCreator_Features.md).
@@ -44,13 +45,37 @@ For remote package-source checks:
 
 `Search-ApplicationSources.ps1` helps find package identifiers. Consult its help for the available source filters.
 
+## Maintenance
+
+| Script | Purpose |
+|---|---|
+| `Test-CatalogFreshness.ps1` | Reports broken or suspect sources of the catalog. Run every Monday in CI |
+| `lint-fr-diacritics.ps1` | Checks the accents of the French interface texts. Run in CI |
+| `Test-PackagesLockRidNeutrality.ps1` | Checks that the NuGet lock files name no runtime identifier. Run in CI |
+| `Generate-ModuleManifests.ps1` | Creates the missing PowerShell module manifests |
+| `Get-DirectDownloadPublishers.ps1` | Reports the publisher that signs each direct download |
+| `Set-DirectDownloadExpectedPublishers.ps1` | Writes to the catalog the verified publishers listed in the script. It changes nothing without `-Apply` |
+| `Get-WinForgeVersion.ps1` | Reads the version from `Config/version.json` |
+| `Update-CalendarVersion.ps1`, `Update-ManifestVersions.ps1` | Update the version metadata for a release |
+| `Open-TelemetryDashboard.ps1` | Exports the telemetry data and opens the dashboard |
+| `Deployment-Workbench.ps1`, `Test-WinGetConfiguration.ps1` | See the [deployment workbench](../Docs/DEPLOYMENT_WORKBENCH.md) |
+
 ## Package verification
 
 ```powershell
 .\Tools\Test-ReleasePackage.ps1 -ArchivePath '<release.zip>'
 ```
 
-The check compares required schema and entry-document content against this checkout without executing the archive. `Build-Release.ps1` includes `Schemas/`, English and French README/changelog files, and runs this gate before writing the archive checksum. Package creation changes version metadata; use the release workflow deliberately.
+The check compares the required schemas, entry documents, scripts and the application database with this checkout, and requires a GUI executable that is not empty. It does not execute the archive. `Build-Release.ps1` includes `Schemas/`, English and French README/changelog files, and runs this gate before writing the archive checksum. Package creation changes version metadata; use the release workflow deliberately.
+
+## Release acceptance
+
+The workflow "Release acceptance" tests the package built by a CI run, on disposable GitHub machines.
+
+1. Note the run id of the CI run that built the package (the number at the end of its address, not the `#` number shown in the list), and the name of its package artifact (`WinForge_v<version>`).
+2. In GitHub Actions, start "Release acceptance" by hand with these two values.
+
+It is defined in `.github/workflows/release-acceptance.yml` and runs `Test-ReleaseAcceptance.ps1`. `Test-GuestAcceptance.ps1` installs and removes software: it accepts only a VMware guest or a GitHub-hosted machine.
 
 ## Desktop checks
 
@@ -66,7 +91,7 @@ This opt-in check builds and launches the real GUI, drives navigation, and saves
 
 ```powershell
 .\Tools\System-Audit.ps1 -MonitorProcessName 'msiexec' -GenerateReport -AuditName 'ManualInstall'
-.\Tools\System-Audit.ps1 -MonitorLogPath '.\Logs' -GenerateReport
+.\Tools\System-Audit.ps1 -MonitorLogPath "$env:LOCALAPPDATA\WinForge\Logs" -LogCompletionMarkers 'Deployment completed' -GenerateReport
 .\Tools\System-Audit.ps1 -Duration 30 -SampleInterval 5 -GenerateReport
 ```
 

@@ -2,11 +2,11 @@
 
 [Français](ProfileCreator_Features.fr.md)
 
-Open `Tools/ProfileCreator.html` in a browser. The wizard runs locally without a web server and reads its standalone application bundle from `applications-data.js`.
+Open `Tools/ProfileCreator.html` in a browser. The wizard runs locally without a web server and reads its standalone application bundle from `applications-data.js`. Its screens are in French only.
 
 ## Workflow
 
-1. Enter the profile name, description, and version.
+1. Enter the profile name and description. The version field has no effect: the exported file always says `2.4.0`. Change `Version` in the JSON when you need another one.
 2. Choose an optional parent profile, such as Base or Office.
 3. Select bundled applications by category.
 4. Add custom applications with a name, category, at least one installation source, and optional installation arguments.
@@ -19,11 +19,13 @@ Custom sources can use Winget, Chocolatey, Microsoft Store, or a direct URL. Rem
 
 For Postman, enter `Postman.Postman` as the Winget ID, `postman` as the Chocolatey package, and `Development` as the category. Verify identifiers against their sources before deployment.
 
-Profiles contain `Name`, `Description`, `Version`, `Inherits`, `Applications`, and optional `SystemConfig`. The wizard can emit inline application definitions; the runtime catalog also supports ID references.
+Profiles contain `Name`, `Description`, `Version`, `Inherits`, `Applications`, and optional `SystemConfig`. The wizard writes a catalog application as its ID, and a custom application as an inline definition. A new profile always contains `SystemConfig`, with the default choices of step 5 when you did not open it, for example the DNS servers `9.9.9.9` and `1.1.1.1`. Review them before you deploy with `-ApplySystemConfig`.
 
 ## Validate and deploy
 
 Place the downloaded JSON under `Profiles/` using a distinct filename. Review custom detection and download-verification fields against the shipped schemas. Browser field validation does not prove installer authenticity or successful runtime detection.
+
+Run these commands in PowerShell as administrator:
 
 ```powershell
 Import-Module .\Modules\JsonSchemaValidation.psm1 -Force
@@ -31,6 +33,6 @@ Test-JsonAgainstSchema -JsonPath 'Profiles/MyProfile.json' -SchemaPath 'Schemas/
 .\Deploy-Win11Environment.ps1 -ProfileName 'MyProfile' -TestMode
 ```
 
-Inspect the result before running a real deployment without `-TestMode`. Current security controls reject arbitrary command detection and direct downloads without the required trust metadata.
+Inspect the result, then run the command again without `-TestMode`. This installs the applications only. To apply the Windows settings of step 5 as well, add `-ApplySystemConfig`: every change is listed first, and there is no automatic way back. This switch also organizes the Start menu and its pins, for new accounts too. `-TestMode` lists the changes and makes none. Current security controls reject arbitrary command detection and direct downloads without the required trust metadata.
 
-The wizard stores its working selection locally in the browser session; download the file to retain a profile. Its bundled catalog may differ from the main application database. See the [catalog reference](../Apps/README.md) and [user guide](../Docs/USER_GUIDE.md).
+The wizard saves nothing: reloading or closing the page loses your choices. Download the file to keep the profile. To change it later, open it with the button **Charger un profil existant** (load an existing profile). Its application list is generated from the main application database of the same version. See the [catalog reference](../Apps/README.md) and [user guide](../Docs/USER_GUIDE.md).

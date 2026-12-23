@@ -1,14 +1,42 @@
-# Validation de release : 2026090801
+# Validation de release
 
-Les corrections de lisibilité, DPI, annonces vocales et vérification du retour arrière sont incluses dans cette version. La [recette du 2026-09-08](Validation/20260908/README.fr.md) conserve les identités des candidats et les résultats exacts : 40 combinaisons visuelles, 10 contrôles ciblés des thèmes clairs et parcours NVDA enregistrés. La suite locale sur la version finale compte 790 tests .NET réussis ; la campagne PowerShell précédente compte 2 006 réussis et six ignorés. La CI réexécute ses contrôles sur les révisions de livraison.
+[English](RELEASE_VALIDATION.md)
+
+## Prochaine release : recette sur une machine jetable
+
+Résultat : `RESULT_TO_FILL`
+
+Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, chacun sur une machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail compare l'archive à son fichier `.sha256`, l'extrait et marque chaque fichier comme téléchargé d'Internet.
+
+### Moteur
+
+`Tools/Test-ReleaseAcceptance.ps1` lance le script de déploiement du paquet depuis Windows PowerShell 5.1, avec `-ExecutionPolicy Bypass` :
+
+- Mode test : il liste les trois applications, n'installe rien et ne change aucun réglage.
+- Trois installations réelles, une par source : Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (téléchargement direct avec son SHA256). Le programme, son entrée de désinstallation et sa source sont contrôlés sans WinForge, puis avec la détection du paquet. .NET Desktop 10, Visual C++ et Java doivent être présents.
+- Seconde exécution : elle ne lance aucune installation, dit que les trois applications et Java sont déjà installés, et ne fait pas revenir un fichier supprimé exprès.
+- Réglages : les serveurs DNS, les services listés et l'affichage des extensions de fichiers ne changent pas, alors que le profil de test demande à les modifier sans `-ApplySystemConfig`.
+- Sont aussi contrôlés : le code de sortie 1 pour un profil absent, `-ValidateSources` en mode test, aucun dossier de téléchargement restant, et l'impossibilité pour Users de modifier `%ProgramFiles%\WinForge-staging`.
+
+Ensuite, `Tools/Test-GuestAcceptance.ps1` exécute quatre scénarios avec les modules du paquet : installation d'un 7-Zip plus ancien, sa mise à jour, un retour arrière partiel (une fonctionnalité Windows reste), et une tâche planifiée exécutée en SYSTEM depuis la copie protégée. Dans ce dernier scénario, un script de substitution remplace le script de déploiement et note le compte et le profil reçus.
+
+### Application
+
+`GUI/WinForge.GUI.UITests` pilote `WinForge.GUI.exe` du paquet :
+
+- F1 et Ctrl+1 à Ctrl+7 avant l'ouverture de tout dialogue.
+- Mise à niveau depuis v2026090801 : le test écrit des réglages et un profil personnel comme cette version les écrit ; l'ancienne version n'est pas installée. La langue, le thème, la taille de fenêtre, les installations parallèles, la colonne masquée et le profil sont conservés.
+- Captures des sept pages, en anglais et en français, à deux largeurs (par défaut et 900). Le test prouve que chaque page s'ouvre ; les images sont relues par une personne.
+
+## Référence historique : v2026090801
+
+Les corrections de lisibilité, DPI, annonces vocales et vérification du retour arrière sont incluses dans v2026090801. La [recette du 2026-09-08](Validation/20260908/README.fr.md) conserve les identités des candidats et les résultats exacts : 40 combinaisons visuelles, 10 contrôles ciblés des thèmes clairs et parcours NVDA enregistrés. La suite locale sur la version finale compte 790 tests .NET réussis ; la campagne PowerShell précédente compte 2 006 réussis et six ignorés. La CI réexécute ses contrôles sur les révisions de livraison.
 
 Le premier lot catalogue est clos avec 21 essais et 20 versions détectées. La détection VLC reste incomplète ; les 195 applications et leurs sources alternatives ne sont pas entièrement certifiées. Le fonctionnement des applications de virtualisation est hors de la recette VM, comme précisé ci-dessous.
 
 Les sections suivantes conservent les preuves de la release précédente et leurs dates. Leurs mentions de main et de candidat non publié décrivent cet état historique.
 
 ## Référence historique : v2026090703
-
-[English](RELEASE_VALIDATION.md)
 
 La recette VMware Windows 11 Pro a validé l'installation de 7-Zip 24.09, la mise à
 jour vers la version observée 26.02.00.0, le retour arrière partiel et une tâche
@@ -38,14 +66,15 @@ de 21 essais. Les corrections concernent un candidat non publié. La couverture
 des 195 applications reste partielle ; les limites ci-dessous ne promettent pas
 de nouvelles fonctions.
 
-## Limites
-
 La [recette du 2026-09-08](Validation/20260908/README.fr.md) conserve les preuves
 du lot catalogue réel, de la parole NVDA et des corrections locales. Elle distingue
 le paquet publié du candidat non publié.
 
-- Les preuves sont propres à chaque paquet ; les 195 applications ne sont pas
-  toutes certifiées. LDPlayer reste indisponible dans les sources vérifiées.
+## Limites
+
+- Les preuves sont propres à chaque paquet. Ni les résultats en VM ci-dessous ni le
+  workflow de recette ne certifient les 203 applications du catalogue. LDPlayer, Windsurf
+  et Perplexity ont quitté le catalogue.
 - Le rollback désinstalle seulement les nouveaux paquets pris en charge. Il ne
   restaure ni anciennes versions ni configuration Windows.
 - Les reçus GUI et plans CLI utilisent des formats distincts.
@@ -60,4 +89,4 @@ le paquet publié du candidat non publié.
 
 La campagne VMware du 2026-09-08 ne valide pas le fonctionnement d'un hyperviseur ou d'un émulateur nécessitant la virtualisation matérielle à l'intérieur de l'invité. Un paquet installé et détecté ne prouve pas que son moteur peut démarrer. Cette limite d'environnement ne constitue pas à elle seule un défaut WinForge.
 
-Une recette fonctionnelle demande du matériel physique adapté ou une configuration de virtualisation imbriquée explicitement prise en charge par l'éditeur. Aucun changement de virtualisation imbriquée ni nouvel essai de ces applications n'a été réalisé pour cette release. Voir les [conditions Microsoft pour Hyper-V imbriqué, en anglais](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Les statuts d'installation historiques sont conservés ; aucun succès n'est déduit de cette exclusion.
+Une recette fonctionnelle demande du matériel physique adapté ou une configuration de virtualisation imbriquée explicitement prise en charge par l'éditeur. Aucun changement de virtualisation imbriquée ni nouvel essai de ces applications n'a été réalisé pour v2026090801. Voir les [conditions Microsoft pour Hyper-V imbriqué, en anglais](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Les statuts d'installation historiques sont conservés ; aucun succès n'est déduit de cette exclusion.

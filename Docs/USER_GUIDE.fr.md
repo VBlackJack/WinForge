@@ -6,8 +6,8 @@ Version actuelle du framework : `2026090801`.
 
 ## Démarrage rapide
 
-1. Extraire l'archive de la release.
-2. Lancer `WinForge.cmd` ou l'exécutable de l'interface.
+1. Extraire l'archive de la release (pour le choix du dossier, voir [Limites de sécurité](#limites-de-sécurité)).
+2. Lancer `WinForge.cmd` ou `GUI\WinForge.GUI.exe`, puis accepter la demande de droits administrateur de Windows.
 3. Choisir un profil ou ajuster manuellement la sélection d'applications.
 4. Démarrer le déploiement et suivre sa progression.
 
@@ -17,16 +17,17 @@ WinForge démarre sur un PC neuf sans qu'aucun runtime soit déjà installé. Su
 
 - **Runtimes** : une ligne par runtime, avec son état et, pour .NET, la fin de prise en charge. Les runtimes nécessaires par défaut, encore pris en charge et introuvables sont cochés : .NET Desktop Runtime 10 et les redistribuables Visual C++. Cocher ou décocher, puis **Installer les runtimes cochés**.
 - Une ligne **Vérification impossible** signifie que la détection a échoué ou a été refusée, pas que le runtime est absent. **Vérifier l'état** interroge à nouveau le PC : un runtime installé ou retiré hors de WinForge est pris en compte.
-- **Outils** : **Installer les outils** installe Chocolatey et PowerShell 7. Seul WinGet est requis. Il est fourni avec "App Installer" du Microsoft Store ; WinForge ne l'installe pas.
+- **Outils** : **Installer les outils** installe Chocolatey et PowerShell 7. Le bouton est désactivé quand les deux sont présents. Seul WinGet est requis pour installer des applications ; les déploiements planifiés demandent aussi PowerShell 7. WinGet est fourni avec "App Installer" du Microsoft Store ; WinForge ne l'installe pas.
+- Chocolatey marqué **Refusé** a été trouvé mais n'est pas exécuté : un utilisateur standard pourrait le modifier, il n'est pas sur un disque fixe du PC, ou il est atteint par un lien. La page affiche la raison et ce qu'un administrateur doit faire, par exemple retirer des droits sur un dossier ou enlever ce dossier du PATH. WinGet et les autres sources continuent de fonctionner.
 
-Le déploiement en ligne de commande installe sans question les runtimes par défaut et Java. Il n'installe plus .NET 6, 8 ni 9 : ajouter `DotNetDesktopRuntime8` à un profil pour obtenir .NET 8.
+Le déploiement en ligne de commande installe sans question Chocolatey, PowerShell 7, les runtimes par défaut et Java. Lancé dans Windows PowerShell, il continue ensuite dans PowerShell 7. Ajouter `-SkipPrerequisites` pour n'en installer aucun. Il n'installe plus .NET 6, 8 ni 9 : ajouter `DotNetDesktopRuntime8` à un profil pour obtenir .NET 8, dont la prise en charge a pris fin le 2026-11-10.
 
 ## Profils
 
 - `Base` : applications et utilitaires essentiels.
 - `Office` : environnement de productivité.
 - `Gaming` : jeux et outils de communication.
-- `Personnel` : environnement de développement.
+- `Personnel` : environnement de développement. Il s'appuie sur `Gaming` : il installe donc aussi les plateformes de jeux et Discord.
 - `Enterprise` : outils de sécurité et d'administration. Ses réglages de confidentialité et de pare-feu ne s'appliquent qu'avec `-ApplySystemConfig`.
   Il n'applique aucune stratégie de durcissement, de mot de passe, d'audit ni de conformité.
 
@@ -35,15 +36,35 @@ Les profils peuvent hériter d'autres profils. Par exemple, `Gaming` s'appuie su
 Les réglages système sont fusionnés clé par clé : un profil enfant ne remplace que
 les clés qu'il déclare, et les listes comme `DnsServers` sont remplacées en entier.
 
+À son premier démarrage, l'application copie les profils fournis dans `%LOCALAPPDATA%\WinForge\Profiles`, puis utilise ces copies. Une mise à jour de WinForge ne les remplace pas. Pour obtenir la nouvelle version d'un profil fourni, fermer WinForge puis déplacer son fichier (par exemple `Base.json`) hors de ce dossier : la version fournie est de nouveau utilisée. Les modifications faites dans ce profil restent dans le fichier déplacé.
+
 ### Options en ligne de commande
 
-Un déploiement installe seulement des applications, sauf demande contraire.
+Un déploiement installe seulement des applications, sauf si vous lui demandez de modifier Windows avec `-ApplySystemConfig` ou `-ApplyStartupBlacklist`. Les prérequis manquants font partie de ces applications.
+
+Ouvrir PowerShell en administrateur dans le dossier de WinForge, puis lancer par
+exemple :
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Deploy-Win11Environment.ps1 -ProfileName Base
+```
+
+Les droits administrateur sont nécessaires même avec `-TestMode`. Sans
+`-ProfileName`, le script utilise `Base`.
+
+Le script lit les profils de son propre dossier `Profiles`. Les profils
+enregistrés ou mis à jour dans l'application sont dans
+`%LOCALAPPDATA%\WinForge\Profiles` et ne sont pas trouvés par leur nom. Pour en
+utiliser un, donner son chemin complet, par exemple
+`-ProfileName "$env:LOCALAPPDATA\WinForge\Profiles\MyProfile.json"` ; ses profils
+parents doivent être dans le même dossier.
 
 `Deploy-Win11Environment.ps1` accepte notamment :
 
-- `-ApplySystemConfig` : applique les réglages Windows du profil, organise le menu
-  Démarrer et l'épingle (ce qui réécrit la disposition de l'utilisateur par
-  défaut). Les modifications sont listées avant d'être faites. Il n'y a pas de
+- `-ApplySystemConfig` : applique les réglages Windows du profil, copie les
+  raccourcis du bureau, groupés par catégorie, dans le menu Démarrer de tous les
+  utilisateurs, et épingle le menu Démarrer (ce qui réécrit la disposition de
+  l'utilisateur par défaut). Les modifications sont listées avant d'être faites. Il n'y a pas de
   retour arrière : le journal de déploiement note les anciens serveurs DNS de
   chaque carte, le type de démarrage des services et l'état du pare-feu, pour une
   restauration manuelle.
@@ -69,14 +90,23 @@ les comptes.
 
 ### Restaurer les réglages Windows
 
-Le journal de déploiement note chaque valeur avant de la modifier. Pour annuler,
-utiliser le journal de la **première** exécution : une suivante note les valeurs
-posées par WinForge. Dans un PowerShell élevé, en gardant les apostrophes (une
+Le journal de déploiement note chaque valeur avant de la modifier. Il s'agit de
+`%LOCALAPPDATA%\WinForge\Logs\deployment_<date>_<heure>.log`, dans le compte qui
+a lancé le déploiement ; la page **Journaux** l'affiche. Quand une exécution
+lancée dans Windows PowerShell continue dans PowerShell 7, elle écrit deux
+journaux : les valeurs sont dans le second. Pour un déploiement planifié,
+regarder dans `C:\Windows\System32\config\systemprofile\AppData\Local\WinForge\Logs`
+en administrateur.
+
+Pour annuler, utiliser le journal de la **première** exécution : une suivante
+note les valeurs posées par WinForge. Dans un PowerShell élevé, en gardant les apostrophes (une
 clé peut contenir `{...}`) :
 
 - Valeur de registre : `Set-ItemProperty -Path '<clé>' -Name '<nom>' -Value <donnée>` ;
   si le journal dit qu'elle n'existait pas,
   `Remove-ItemProperty -Path '<clé>' -Name '<nom>'`.
+  Le journal affiche `<clé>\<nom> : <type> <donnée>`, par exemple `DWord 1` : ne
+  donner que la donnée, entre apostrophes si c'est du texte.
 - DNS d'une carte en DHCP :
   `Set-DnsClientServerAddress -InterfaceIndex <index> -ResetServerAddresses` ;
   sinon `-ServerAddresses <adresses>` à la place de la dernière option.
@@ -84,8 +114,22 @@ clé peut contenir `{...}`) :
   différé, `sc.exe config <nom> start= delayed-auto`.
 - Pare-feu : `Set-NetFirewallProfile -Profile <profil> -Enabled False`.
 - Mode d'alimentation : `powercfg.exe /setactive <guid>`.
-- Disposition du menu Démarrer : recopier le fichier depuis
-  `%LOCALAPPDATA%\WinForge\Backups\StartMenu`.
+- Dossiers du menu Démarrer du compte : si le journal de la première exécution
+  dit que `LayoutModification.json` a été sauvegardé, recopier la sauvegarde
+  qu'il nomme de `%LOCALAPPDATA%\WinForge\Backups\StartMenu` vers
+  `%LOCALAPPDATA%\Microsoft\Windows\Shell\LayoutModification.json`. S'il n'en dit
+  rien, le fichier n'existait pas : le supprimer.
+- Menu Démarrer des nouveaux comptes : si le journal de la première exécution dit
+  que la disposition du profil par défaut a été sauvegardée, recopier le fichier
+  `DefaultProfile_Backup_<date>.bin` qu'il nomme de
+  `%LOCALAPPDATA%\WinForge\Backups\StartMenuLayouts` vers
+  `C:\Users\Default\AppData\Local\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start2.bin`
+  (`start.bin` sous Windows 11 21H2). S'il n'en dit rien, supprimer ce fichier.
+- Raccourcis copiés dans le menu Démarrer de tous les utilisateurs : les
+  supprimer des dossiers de catégorie, par exemple `Browser`, dans
+  `C:\ProgramData\Microsoft\Windows\Start Menu\Programs`. Le journal liste ces
+  catégories.
+
 ### Modifier un profil existant
 
 1. Ouvrir `Applications`.
@@ -102,25 +146,59 @@ Le fichier du profil est mis à jour avec les applications cochées. Si le profi
 3. Choisir un nouveau nom et, si nécessaire, un profil parent.
 4. Enregistrer.
 
+## Mises à jour, fichiers de sélection et échecs
+
+Sur la page **Applications** :
+
+- **Rechercher les mises à jour** lance la recherche. **Sélectionner les mises à jour** coche ensuite les applications qui en ont une.
+- **Fichier de sélection** exporte la sélection dans un fichier, ou en importe une.
+- Après une opération, le résumé nomme ce qui a échoué et pourquoi. **Relancer les échecs** relance ces éléments. **Historique des exécutions** conserve les résultats.
+- **Installé, WinForge ne peut pas le mettre à jour** signifie qu'aucune source du catalogue ne peut mettre à jour cette copie. Quand la raison est connue, par exemple un paquet épinglé, elle est affichée à la place. Sinon, utiliser l'outil de mise à jour de l'application.
+- Une seule opération s'exécute à la fois. Fermer WinForge pendant un travail demande d'abord confirmation. WinForge ne s'ouvre qu'une fois par session.
+- **Mettre à jour le profil** conserve l'ancien fichier du profil en `.bak`.
+
+## Raccourcis clavier et colonnes
+
+Appuyez sur **F1** pour voir la liste des raccourcis clavier. Pour ouvrir une page, maintenez `Ctrl` et appuyez sur un chiffre de la rangée du haut :
+
+| Raccourci | Page |
+|---|---|
+| `Ctrl+1` | **Tableau de bord** |
+| `Ctrl+2` | **Prérequis** |
+| `Ctrl+3` | **Applications** |
+| `Ctrl+4` | **Suivi** |
+| `Ctrl+5` | **Paramètres** |
+| `Ctrl+6` | **Catalogue** |
+| `Ctrl+7` | **Journaux** |
+
+Pour choisir les colonnes de la page **Applications** :
+
+1. Cliquez sur le bouton **Colonnes** (icône de tableau).
+2. Cochez ou décochez **Favoris**, **Version**, **Statut**, **Catégorie**, **Sources** ou **Journaux**.
+
+Toutes ces colonnes sont affichées par défaut, et votre choix est conservé. **Réinitialiser** les affiche de nouveau toutes.
+
 ## Parcours habituel
 
 1. Installer les runtimes nécessaires depuis la page Prérequis.
 2. Vérifier les applications sélectionnées.
 3. Lancer le déploiement.
 4. Consulter les journaux si une étape échoue.
-5. Utiliser le rollback si nécessaire.
+5. Pour retirer ce que WinForge a installé, voir [Rollback et reprise](#rollback-et-reprise).
 
 ## Déploiements planifiés
 
-Ouvrir l'onglet des déploiements planifiés dans les paramètres avec les droits administrateur. Choisir un profil, un déclencheur et une date/heure, puis créer le déploiement.
+Dans **Paramètres**, ouvrir l'onglet **Planifier**. Choisir un profil, un type de planification, une date et une heure, puis cliquer sur **Planifier**. Une planification hebdomadaire s'exécute le jour de la semaine de la date choisie. **Au démarrage** et **À la connexion** ignorent la date et l'heure. Une planification unique dans le passé est refusée. PowerShell 7 doit être installé pour tous les utilisateurs (`C:\Program Files\PowerShell\7\pwsh.exe`), sinon la planification est refusée.
 
 La planification copie le profil utilisateur sélectionné et tous ses profils parents. Les profils utilisateur ont priorité sur les profils fournis. Les modifications ultérieures des profils ne changent pas une planification existante ; la recréer pour les prendre en compte.
 
 La tâche s'exécute en tant que SYSTEM : elle n'exécute donc pas le dossier d'installation. La planification copie le moteur et les profils dans `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`, accessible aux seuls administrateurs et à SYSTEM, et compare chaque fichier copié à sa source. Une planification conserve ainsi la version de WinForge avec laquelle elle a été créée : la recréer après une mise à jour. Le dossier d'installation peut ensuite être déplacé ou supprimé. Supprimer une planification supprime son dossier ; la suppression est refusée tant que la tâche est en cours. Une planification unique déjà exécutée reste en place jusqu'à sa suppression. Pendant une exécution planifiée, le dossier temporaire se trouve dans le dossier du déploiement.
 
-La planification est refusée lorsqu'un dossier sous `%ProgramData%\WinForgeProtected` appartient à un autre compte, ou peut être modifié par un autre que les administrateurs et SYSTEM. Le message nomme le dossier : un administrateur doit le supprimer, puis recréer les planifications. Les planifications d'une version antérieure utilisaient `%ProgramData%\WinForge\ScheduledProfiles`. Ce dossier n'est plus utilisé et n'est jamais modifié, même à la suppression d'une telle planification : il peut être supprimé à la main.
+Un déploiement planifié installe les applications du profil et, comme la ligne de commande, Chocolatey, les runtimes par défaut et Java. Il n'applique jamais les réglages Windows, le menu Démarrer ni la liste noire du démarrage. Un déploiement lancé depuis l'application ne les applique pas non plus : utiliser la ligne de commande avec `-ApplySystemConfig` ou `-ApplyStartupBlacklist`. Si le PC est éteint à l'heure choisie, Windows lance le déploiement dès que possible ensuite. Une exécution est arrêtée au bout de 4 heures.
 
-Une planification créée par une version antérieure s'exécute toujours depuis le dossier d'installation, qu'un utilisateur standard peut parfois modifier. Elle est signalée comme à recréer (`NeedsRecreation`) : la supprimer puis la créer à nouveau. Elle n'est jamais modifiée automatiquement.
+La planification est refusée lorsqu'un dossier sous `%ProgramData%\WinForgeProtected` appartient à un autre compte, ou peut être modifié par un autre que les administrateurs et SYSTEM. Le message nomme le dossier : un administrateur doit le supprimer, puis recréer les planifications. Les planifications d'une version antérieure lisent leur profil dans `%ProgramData%\WinForge\ScheduledProfiles`. Les nouvelles planifications n'utilisent pas ce dossier, et WinForge ne le modifie jamais, même à la suppression d'une telle planification. Le conserver, ainsi que l'ancien dossier d'installation, tant que ces planifications ne sont pas recréées ; un administrateur peut ensuite le supprimer.
+
+Une planification créée par une version antérieure s'exécute toujours depuis le dossier d'installation, qu'un utilisateur standard peut parfois modifier. Dans la liste, la colonne **Attention** indique "Planification ancienne non protégée : supprimez-la, puis recréez-la." (en PowerShell, la propriété `NeedsRecreation` est vraie). La sélectionner, cliquer sur **Supprimer**, puis la créer à nouveau. Elle n'est jamais modifiée automatiquement. Si WinForge est mis à jour dans le même dossier, une telle planification, qui s'arrêtait aussitôt, peut se mettre à installer des applications : vérifier la liste après une mise à jour.
 
 Les nouvelles sauvegardes de la disposition du menu Démarrer sont écrites dans `%LOCALAPPDATA%\WinForge\Backups\StartMenuLayouts`, ou dans `%ProgramData%\WinForge\Backups\StartMenuLayouts` pour un déploiement exécuté par SYSTEM. Les sauvegardes du dossier `Backups` de l'installation restent listées.
 
@@ -130,23 +208,54 @@ Les nouvelles installations réussies sont enregistrées dès leur fin, y compri
 
 Le rollback automatique prend en charge Winget et Chocolatey. Les autres méthodes restent listées pour une récupération manuelle. Un échec partiel conserve les entrées en échec pour une tentative ultérieure et indique le nombre réellement désinstallé. Un fichier de reprise illisible ou impossible à écrire provoque une erreur ; conserver le fichier et résoudre le problème de stockage avant de réessayer.
 
+L'application n'a pas de bouton de rollback. Sur la page **Applications**, sélectionner les applications devenues inutiles, puis cliquer sur **Désinstaller la sélection**. Un plan appliqué avec l'[atelier PowerShell](DEPLOYMENT_WORKBENCH.fr.md) peut être annulé seul, après confirmation.
+
+Pour retirer en une fois tout ce que le journal liste, ouvrir PowerShell en administrateur dans le dossier de WinForge, avec le compte qui a fait les installations, et regarder d'abord la liste :
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Import-Module .\Modules\StateManager.psm1
+(Get-RollbackState).InstalledApps | ForEach-Object { [pscustomobject]$_ } | Format-Table AppName, Method, InstalledAt
+```
+
+La liste couvre toutes les installations enregistrées jusqu'ici pour ce compte, pas seulement la dernière. Celles d'un déploiement planifié sont dans le journal de SYSTEM. La commande suivante désinstalle toutes les entrées Winget et Chocolatey sans demander de confirmation ; les autres restent dans la liste et sont signalées en échec :
+
+```powershell
+Import-Module .\Modules\InstallationOrchestrator.psm1
+Invoke-Rollback
+```
+
 ## Catalogue d'applications
 
 - Consulter et modifier la base d'applications depuis l'interface.
 - Les modifications conservent les métadonnées de vérification lorsque le contenu de l'application ne change pas.
-- Utiliser `Tools/Validate-AppDatabase.ps1` après une modification de la base.
+- Les modifications sont enregistrées dans `Apps\Database\applications.json` du dossier de WinForge. Une nouvelle release extraite dans un autre dossier a son propre catalogue. Pour y reporter vos changements, notez que le catalogue sélectionne une seule application à la fois. Dans l'ancienne version, exportez une par une les applications que vous avez ajoutées (**Exporter**, **Exporter la sélection**), chacune dans son propre fichier, puis utilisez **Importer** sur chaque fichier dans la nouvelle version et choisissez **Ignorer les doublons**. Pour une application fournie que vous avez modifiée, refaites la modification dans la nouvelle version : **Remplacer les existantes** ramène toute l'ancienne entrée, avec son téléchargement, son empreinte et sa détection.
+- Dans le dépôt source, lancer `Tools/Validate-AppDatabase.ps1` après une modification de la base. Ce script n'est pas dans l'archive de la release.
 
 ## Dépannage
 
 - Vérifier les droits administrateur pour les opérations système.
 - Vérifier la connexion internet pour les sources de paquets.
-- Relancer les contrôles avec `Run-All-Checks.ps1`.
-- Valider la base d'applications avec `Tools/Validate-AppDatabase.ps1`.
-- Exécuter le test d'interface facultatif avec `Tools/Invoke-WinsightSmoke.ps1` lors de modifications des parcours de bureau.
+- Lire la cause d'un échec dans le résumé affiché après l'opération, puis utiliser **Relancer les échecs**. **Historique des exécutions**, sur la page **Applications**, conserve les résultats.
+- Ouvrir la page **Journaux**, ou le dossier `%LOCALAPPDATA%\WinForge\Logs`.
+
+Pour les contributeurs, le dépôt source (pas l'archive de la release) contient aussi `Run-All-Checks.ps1`, `Tools/Validate-AppDatabase.ps1` et `Tools/Invoke-WinsightSmoke.ps1`.
+
+## Limites de sécurité
+
+- Dans une session élevée, les installateurs que WinForge télécharge lui-même (téléchargements directs, paquet Chocolatey, MSI de PowerShell 7) sont préparés dans un nouveau dossier de `%ProgramFiles%\WinForge-staging` que seuls les administrateurs peuvent modifier, puis supprimés. Si WinForge ne peut pas préparer ce dossier, il n'exécute rien.
+- WinForge s'exécute en administrateur et, pour détecter les applications, lance des outils trouvés via PATH (winget, git, python, node, dotnet, java, code, codex, claude et d'autres), y compris ceux rangés dans des dossiers de votre propre compte. Un programme sans droits administrateur qui peut déjà modifier l'un de ces dossiers, ou le dossier de WinForge, peut donc faire exécuter son code en administrateur à l'analyse suivante. Extraire WinForge dans un dossier que seuls les administrateurs peuvent modifier, par exemple sous `C:\Program Files`, et ne pas l'utiliser sur un compte où vous ne faites pas confiance à tous les programmes.
+- Sur un PC sans Chocolatey, un dossier du PATH où les utilisateurs ordinaires peuvent écrire peut faire passer une application pour déjà installée ; elle est alors ignorée.
+
+## Autres limites connues
+
+- Le fil d'Ariane n'est pas visible.
+- Le menu de navigation n'expose aucune action utilisable aux technologies d'assistance.
+- Les tests visuels de cette version portent sur des captures d'une machine Windows Server uniquement, pas de Windows 11 ni de Windows 10.
 
 ## Références complémentaires
 
-- [Documentation API (anglais)](API_DOCUMENTATION.md)
+- [Documentation API](API_DOCUMENTATION.fr.md)
 - [README du projet](../README.fr.md)
 
 ## Préparation et reprise des déploiements
@@ -158,4 +267,4 @@ Voir [les aperçus, l'historique et l'atelier PowerShell](DEPLOYMENT_WORKBENCH.f
 
 La campagne VMware du 2026-09-08 ne valide pas le fonctionnement d'un hyperviseur ou d'un émulateur nécessitant la virtualisation matérielle à l'intérieur de l'invité. Un paquet installé et détecté ne prouve pas que son moteur peut démarrer. Cette limite d'environnement ne constitue pas à elle seule un défaut WinForge.
 
-Une recette fonctionnelle demande du matériel physique adapté ou une configuration de virtualisation imbriquée explicitement prise en charge par l'éditeur. Aucun changement de virtualisation imbriquée ni nouvel essai de ces applications n'a été réalisé pour cette release. Voir les [conditions Microsoft pour Hyper-V imbriqué, en anglais](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Les statuts d'installation historiques sont conservés ; aucun succès n'est déduit de cette exclusion.
+Une recette fonctionnelle demande du matériel physique adapté ou une configuration de virtualisation imbriquée explicitement prise en charge par l'éditeur. Aucun changement de virtualisation imbriquée ni nouvel essai de ces applications n'a été réalisé pour la release du 2026-09-08. Voir les [conditions Microsoft pour Hyper-V imbriqué, en anglais](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Les statuts d'installation historiques sont conservés ; aucun succès n'est déduit de cette exclusion.

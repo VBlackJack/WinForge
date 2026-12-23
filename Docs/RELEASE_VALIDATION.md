@@ -1,14 +1,42 @@
-# Release validation: 2026090801
+# Release validation
 
-Readability, DPI, spoken-label and rollback-verification fixes are included in this version. The [2026-09-08 acceptance](Validation/20260908/README.md) preserves candidate identities and exact results: 40 visual combinations, 10 focused light-theme checks and recorded NVDA workflows. The final-version local suite passed 790 .NET tests; the preceding PowerShell campaign passed 2,006 with six skips. CI reruns its gates against delivery revisions.
+[Français](RELEASE_VALIDATION.fr.md)
+
+## Next release: acceptance on a disposable machine
+
+Result: `RESULT_TO_FILL`
+
+The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, each on a disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job checks the archive against its `.sha256` file, extracts it and marks every file as downloaded from the Internet.
+
+### Engine
+
+`Tools/Test-ReleaseAcceptance.ps1` starts the deployment script of the package from Windows PowerShell 5.1, with `-ExecutionPolicy Bypass`:
+
+- Test mode: it lists the three applications, installs nothing and changes no setting.
+- Three real installations, one per source: Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (direct download with its SHA256). The program, its uninstall entry and its source are checked without WinForge, then with the detection of the package. .NET Desktop 10, Visual C++ and Java must be present.
+- Second run: it starts no installation, says that the three applications and Java are already installed, and does not bring back a file removed on purpose.
+- Settings: DNS servers, the listed services and the display of file extensions stay as they were, although the test profile asks to change them without `-ApplySystemConfig`.
+- Also checked: exit code 1 for a missing profile, `-ValidateSources` in test mode, no download folder left, and Users cannot change `%ProgramFiles%\WinForge-staging`.
+
+Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of the package: installation of an older 7-Zip, its update, a partial rollback (a Windows feature stays), and a scheduled task run as SYSTEM from the protected copy. In that last scenario, a stand-in script replaces the deployment script and records the account and the profile it received.
+
+### Application
+
+`GUI/WinForge.GUI.UITests` drives `WinForge.GUI.exe` of the package:
+
+- F1 and Ctrl+1 to Ctrl+7 before any dialog was opened.
+- Upgrade from v2026090801: the test writes settings and a custom profile as that version writes them; the old version itself is not installed. Language, theme, window size, parallel installations, hidden column and profile are kept.
+- Screenshots of the seven pages, in English and French, at two widths (default and 900). The test proves that each page opens; the pictures are reviewed by a person.
+
+## Historical baseline: v2026090801
+
+Readability, DPI, spoken-label and rollback-verification fixes are included in v2026090801. The [2026-09-08 acceptance](Validation/20260908/README.md) preserves candidate identities and exact results: 40 visual combinations, 10 focused light-theme checks and recorded NVDA workflows. The final-version local suite passed 790 .NET tests; the preceding PowerShell campaign passed 2,006 with six skips. CI reruns its gates against delivery revisions.
 
 The first catalog lot is closed with 21 trials and 20 detected versions. VLC detection remains incomplete; all 195 applications and alternate sources are not certified. Virtualization application runtime is outside VM acceptance, as detailed below.
 
 The following sections preserve the previous release evidence and dates. Their references to main and an unpublished candidate describe that historical state.
 
 ## Historical baseline: v2026090703
-
-[Français](RELEASE_VALIDATION.fr.md)
 
 The Windows 11 Pro disposable VMware acceptance passed installation of 7-Zip 24.09,
 upgrade to independently observed 26.02.00.0, partial rollback, and a SYSTEM scheduled
@@ -45,8 +73,9 @@ validation. It distinguishes the published package from the unpublished candidat
 
 ## Boundaries
 
-- Catalog source evidence is package-specific. The VM result does not certify all
-  195 applications. LDPlayer remains unavailable in the checked sources.
+- Catalog source evidence is package-specific. Neither the VM results below nor the
+  acceptance workflow certify all 203 applications of the catalog. LDPlayer, Windsurf
+  and Perplexity left the catalog.
 - Rollback uninstalls only newly installed supported packages. It does not restore
   prior versions or Windows configuration. Unsupported entries remain visible.
 - GUI batch receipts and CLI deployment plans are distinct formats.
@@ -62,4 +91,4 @@ validation. It distinguishes the published package from the unpublished candidat
 
 The 2026-09-08 VMware campaign does not validate operation of a hypervisor or emulator requiring hardware virtualization inside the guest. Installing and detecting a package does not prove that its engine can start. This environment boundary alone is not a WinForge defect.
 
-Runtime acceptance requires suitable physical hardware or a nested-virtualization configuration explicitly supported by the vendor. No nested-virtualization change or new trial of these applications was performed for this release. See [Microsoft's requirements for nested Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Historical installation statuses remain unchanged; this exclusion does not imply success.
+Runtime acceptance requires suitable physical hardware or a nested-virtualization configuration explicitly supported by the vendor. No nested-virtualization change or new trial of these applications was performed for v2026090801. See [Microsoft's requirements for nested Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Historical installation statuses remain unchanged; this exclusion does not imply success.
