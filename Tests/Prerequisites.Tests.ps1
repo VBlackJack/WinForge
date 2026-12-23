@@ -291,6 +291,8 @@ Describe 'Prerequisites Module' {
 
         It 'Should return true if PS7+ already running' {
             if ($PSVersionTable.PSVersion.Major -ge 7) {
+                # Whatever this PC has in Program Files, nothing may be installed here
+                Mock Test-PowerShell7InProgramFiles { $true } -ModuleName Prerequisites
                 $result = Install-PowerShell7
                 $result | Should -BeTrue
             }
@@ -623,6 +625,7 @@ Describe 'The restart notice of PowerShell 7' {
 
     It 'is written by a forced installation only in a Windows PowerShell session' {
         Mock Write-Status { } -ModuleName Prerequisites
+        Mock Test-PowerShell7InProgramFiles { $true } -ModuleName Prerequisites
         Mock Test-CommandAvailable { $true } -ModuleName Prerequisites
         Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
         Mock Get-LogString { $Key } -ModuleName Prerequisites

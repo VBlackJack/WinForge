@@ -640,9 +640,7 @@ Describe 'ApplicationDetection - uninstall entries without DisplayName' {
 Describe 'ApplicationDetection - package manager queries' {
     BeforeAll {
         Mock Get-RegistryInstalledApp -ModuleName ApplicationDetection { $null }
-        Mock Get-Command -ModuleName ApplicationDetection -ParameterFilter { $Name -in @('winget', 'choco') } {
-            [PSCustomObject]@{ Name = 'fixture' }
-        }
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
         Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName ApplicationDetection
     }
 
@@ -674,7 +672,7 @@ Describe 'ApplicationDetection - package manager queries' {
     }
 
     It 'matches the Chocolatey package name literally' {
-        Mock Test-CommandExists -ModuleName ApplicationDetection { $Name -eq 'choco' }
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
         Mock Get-ChocolateyListArguments -ModuleName ApplicationDetection { @('list') }
         Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = "winforgeXfixture 1.0`n1 packages installed."; ExitCode = 0 } }
         Test-ApplicationByName -Name 'winforge.fixture' | Should -BeFalse
@@ -835,6 +833,7 @@ Describe 'ApplicationDetection - names are compared for equality' {
             Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = 'No installed package'; ExitCode = 0 } }
             Mock Get-AppxPackage -ModuleName ApplicationDetection { }
             Mock Test-CommandExists -ModuleName ApplicationDetection { $false }
+            Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
             # The registry scan runs in other runspaces under PowerShell 7, out of reach
             # of a mock: the scanned cache is supplied instead.
             & (Get-Module ApplicationDetection) {
@@ -955,6 +954,7 @@ Describe 'ApplicationDetection - installed applications stay visible' {
         @{ Exit = 0; Expected = $true }
         @{ Exit = 20; Expected = $false }
     ) {
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
         Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
             $text = if ($Exit -eq 0) { 'Tool  Vendor.Very.LongIdentifier  4.2' } else { 'No package' }
             [PSCustomObject]@{ Output = $text; ExitCode = $Exit }
@@ -994,6 +994,7 @@ Describe 'ApplicationDetection without a choco to run' {
         $script:Refusal = $Refusal
         Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $script:Refusal } } -ModuleName ApplicationDetection
         Mock Test-CommandExists { $false } -ModuleName ApplicationDetection
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
 
         Get-InstalledAppVersion -ChocolateyId 'fixture' | Should -BeNullOrEmpty
         Test-ApplicationByName -Name 'WinForgeAbsentFixture7f3a' | Should -BeFalse

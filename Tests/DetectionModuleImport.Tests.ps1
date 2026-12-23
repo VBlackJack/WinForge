@@ -105,6 +105,20 @@ Describe 'Modules that run Chocolatey, each imported in a clean process' {
     }
 }
 
+Describe 'Modules that run winget, each imported in a clean process' {
+    It 'reaches the question of which winget may be run from <Module>' -ForEach @(
+        @{ Module = 'ApplicationDetection' }
+        @{ Module = 'InstallationMethods' }
+        @{ Module = 'InstallationOrchestrator' }
+        @{ Module = 'WingetCache' }
+    ) {
+        $scenario = "Import-Module '$script:Root\Modules\$Module.psm1' -Force`n" +
+            "& (Get-Module $Module) { `$answer = Get-RunnableWinGet; `$answer.PSObject.Properties.Name -join ',' }"
+
+        Invoke-InCleanProcess $scenario | Should -BeLike '*Program,Refusal,MachineScope,*'
+    }
+}
+
 Describe 'The orchestrator imported in a clean process' {
     It 'reaches the question of who holds a Chocolatey package' {
         $scenario = "Import-Module '$script:Root\Modules\InstallationOrchestrator.psm1' -Force`n" +
@@ -123,7 +137,7 @@ Describe 'Removing a module that runs Chocolatey' {
         $scenario = @'
 $WarningPreference = 'SilentlyContinue'
 $root = '{0}'
-$all = 'Localization', 'Core', 'StructuredLogging', 'ApplicationDetection', 'ChocolateyTrust', {1}
+$all = 'Localization', 'Core', 'StructuredLogging', 'ApplicationDetection', 'ChocolateyTrust', 'PackagedProgramTrust', {1}
 foreach ($name in {1}) {{
     Get-Module $all -All | Remove-Module -Force -ErrorAction SilentlyContinue
     foreach ($path in 'Core\Localization', 'Core\Core', 'Modules\ApplicationDetection') {{ Import-Module "$root\$path.psm1" }}

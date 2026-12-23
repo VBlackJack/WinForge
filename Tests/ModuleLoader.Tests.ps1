@@ -156,6 +156,18 @@ Describe 'ModuleLoader Module' {
         }
     }
 
+    Context 'Commands of the packaged program trust module' {
+        It 'Should know every command it exports' {
+            Import-Module (Join-Path $PSScriptRoot '..\Core\PackagedProgramTrust.psm1') -ErrorAction Stop
+            $known = (Get-ModuleLoadStatus).AvailableCommands
+
+            foreach ($command in (Get-Module PackagedProgramTrust).ExportedFunctions.Keys) {
+                $known | Should -Contain $command
+            }
+            (Get-Module PackagedProgramTrust).ExportedFunctions.Keys | Should -Contain 'Test-SystemAccount'
+        }
+    }
+
     Context 'Module Integration' {
         It 'Should have all expected functions exported' {
             $expectedFunctions = @(

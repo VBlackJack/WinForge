@@ -46,6 +46,7 @@ $script:DependencyPaths = @(
     Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
     Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
     Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1'
+    Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1'
     Join-Path $script:ModuleRoot 'EnvironmentDetection.psm1'
     Join-Path $script:ModuleRoot 'WingetCache.psm1'
     Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'
@@ -68,9 +69,11 @@ $script:RequiredFunctions = @(
     'Get-LogString'
     'Get-RegistryPath'
     'Get-RunnableChocolatey'
+    'Get-RunnableWinGet'
     'Get-Timeout'
     'Invoke-NativeCommandUtf8'
     'Resolve-DetectionProgram'
+    'Stop-WinGetUse'
     'Test-CommandExists'
     'Test-DetectionArgumentAllowed'
     'Test-RegistryPathAllowed'
@@ -652,6 +655,30 @@ function Test-WingetListTruncatedId {
     return $false
 }
 
+function Invoke-WinGetListQuery {
+    <#
+    .SYNOPSIS
+        Runs a winget list, or returns nothing when winget gave no answer.
+    .PARAMETER WinGet
+        The answer of Get-RunnableWinGet: it gives the program, the scope and the time limit.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [object]$WinGet,
+
+        [Parameter(Mandatory)]
+        [string[]]$ArgumentList
+    )
+
+    $response = Invoke-NativeCommandUtf8 -FilePath $WinGet.Program -ArgumentList ($ArgumentList + $WinGet.ScopeArguments) -TimeoutSeconds $WinGet.QueryTimeoutSeconds
+    if ($response.PSObject.Properties['TimedOut'] -and $response.TimedOut) {
+        Stop-WinGetUse -Seconds $WinGet.QueryTimeoutSeconds
+        return
+    }
+    return $response
+}
+
 function Find-WingetId {
     <#
     .SYNOPSIS
@@ -679,14 +706,16 @@ function Find-WingetId {
     $row = Find-WingetListId -WingetList $WingetList -Id $Id
     if ($row -or -not (Test-WingetListTruncatedId -WingetList $WingetList -Id $Id)) { return $row }
 
+    $winget = Get-RunnableWinGet
+    if (-not $winget.Program) { return $null }
     try {
-        $query = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $Id, '--exact', '--accept-source-agreements')
+        $query = Invoke-WinGetListQuery -WinGet $winget -ArgumentList @('list', '--id', $Id, '--exact', '--accept-source-agreements')
     } catch {
         Write-Verbose "Exact winget query failed for $Id : $($_.Exception.Message)"
         return $null
     }
 
-    if ($query.ExitCode -ne $script:SuccessExitCode) { return $null }
+    if (-not $query -or $query.ExitCode -ne $script:SuccessExitCode) { return $null }
 
     $row = Find-WingetListId -WingetList $query.Output -Id $Id
     if ($row) { return $row }
@@ -996,10 +1025,11 @@ function Get-InstalledAppVersion {
     )
 
     # Try Winget first
-    if ($WingetId -and (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
+    $winget = if ($WingetId) { Get-RunnableWinGet }
+    if ($winget -and $winget.Program) {
         try {
-            $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $WingetId, '--accept-source-agreements')
-            $output = $result.Output
+            $result = Invoke-WinGetListQuery -WinGet $winget -ArgumentList @('list', '--id', $WingetId, '--accept-source-agreements')
+            $output = if ($result) { $result.Output } else { '' }
             # Parse version from winget list output (format: Name  Id  Version  Available  Source)
             # Version is typically after the ID column
             $lines = $output -split "`n" | Where-Object { $_ -match [regex]::Escape($WingetId) }
@@ -1136,7 +1166,7 @@ function Test-ApplicationByName {
     }
 
     try {
-        if (Test-CommandExists -Name 'winget') {
+        if ((Get-RunnableWinGet).Program) {
             if (Test-WingetListName -WingetList (Get-CachedWingetList) -Name $Name) {
                 return $true
             }
@@ -1204,6 +1234,7 @@ function Test-ApplicationInstalled {
         }
     }
 
+    $winget = $null
     $detected = $false
     if ($ruleEvaluated) {
         $method = $Application.Detection.Method
@@ -1287,7 +1318,8 @@ function Test-ApplicationInstalled {
                 $pattern = $Application.Detection.PackageName
                 try {
                     $wingetList = ''
-                    if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
+                    $winget = Get-RunnableWinGet
+                    if ($winget.Program) {
                         $wingetList = Get-CachedWingetList
                     }
                     if ($wingetList) {
@@ -1310,7 +1342,8 @@ function Test-ApplicationInstalled {
     $hasListedId = (Get-SourceId -Application $Application -Source 'Store') -or
         @(Get-DetectionAliases -Application $Application).Count -gt 0 -or
         @(Get-DetectionStorePackageNames -Application $Application).Count -gt 0
-    if ($hasListedId -and (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
+    if ($hasListedId -and -not $winget) { $winget = Get-RunnableWinGet }
+    if ($hasListedId -and $winget.Program) {
         try {
             $wingetList = Get-CachedWingetList
         } catch {
@@ -1323,10 +1356,12 @@ function Test-ApplicationInstalled {
     $wingetId = Get-SourceId -Application $Application -Source 'Winget'
     # A cut id was already asked for by the identifier step.
     if ($wingetId -and -not (Test-WingetListTruncatedId -WingetList $wingetList -Id $wingetId)) {
-        if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
+        # Asked again: a list above that gave no answer ends the use of winget
+        $winget = Get-RunnableWinGet
+        if ($winget.Program) {
             try {
-                $wingetCommand = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $wingetId, '--exact', '--accept-source-agreements')
-                $wingetResult = $wingetCommand.Output
+                $wingetCommand = Invoke-WinGetListQuery -WinGet $winget -ArgumentList @('list', '--id', $wingetId, '--exact', '--accept-source-agreements')
+                $wingetResult = if ($wingetCommand) { $wingetCommand.Output } else { '' }
                 if ((Find-WingetListId -WingetList $wingetResult -Id $wingetId) -or
                     (Test-WingetListTruncatedId -WingetList $wingetResult -Id $wingetId)) {
                     return $true
@@ -1411,7 +1446,7 @@ function Get-InstalledApplicationsCache {
 
     # 2. Winget: Get list output once (using WingetCache module)
     $wingetOutput = ""
-    if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) {
+    if ((Get-RunnableWinGet).Program) {
         try {
             $wingetOutput = Get-CachedWingetList -Force:$Refresh
         } catch {

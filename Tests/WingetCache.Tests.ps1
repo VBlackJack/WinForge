@@ -495,7 +495,7 @@ Describe 'WingetCache - a failed list is not an empty machine' {
     }
 
     It 'asks again after a failed winget list' {
-        Mock Get-Command -ModuleName WingetCache -ParameterFilter { $Name -eq 'winget' } { [PSCustomObject]@{ Name = 'winget' } }
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName WingetCache
         Mock Invoke-NativeCommandUtf8 -ModuleName WingetCache { [PSCustomObject]@{ Output = 'timed out'; ExitCode = -1 } }
 
         Get-CachedWingetList -Force | Should -BeNullOrEmpty

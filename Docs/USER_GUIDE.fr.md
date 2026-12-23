@@ -64,7 +64,7 @@ WinForge refuse un profil qui ne respecte pas son schéma, affiche la raison et
 renvoie 1. Ses profils parents sont vérifiés aussi. L'application ne fait pas ce
 contrôle : elle peut afficher ou planifier un profil que la ligne de commande
 refuse. La planification est alors créée, mais son exécution se termine avec le
-code 1 et n'installe rien. Pour lister les profils refusés du dossier `Profiles`
+code 1 et n'installe aucune application. Pour lister les profils refusés du dossier `Profiles`
 et de l'application, lancez ceci depuis le dossier de WinForge. La commande
 n'affiche rien quand tous les profils sont valides :
 
@@ -216,7 +216,22 @@ La tâche s'exécute en tant que SYSTEM : elle n'exécute donc pas le dossier d'
 
 Un déploiement planifié installe les applications du profil et, comme la ligne de commande, Chocolatey, les runtimes par défaut et Java. Il n'applique jamais les réglages Windows, le menu Démarrer ni la liste noire du démarrage. Un déploiement lancé depuis l'application ne les applique pas non plus : utiliser la ligne de commande avec `-ApplySystemConfig` ou `-ApplyStartupBlacklist`. Si le PC est éteint à l'heure choisie, Windows lance le déploiement dès que possible ensuite. Une exécution est arrêtée au bout de 4 heures.
 
-SYSTEM ne trouve pas WinGet, et la source Microsoft Store utilise aussi WinGet. Dans une planification, une application qui n'a que ces deux sources n'est pas installée : elle est signalée en échec dans le journal, l'exécution continue et se termine avec le code 1. Si elle est déjà installée pour tous les utilisateurs, SYSTEM la voit et ce n'est pas un échec. Si elle est installée pour un seul compte, ou comme application du Store, SYSTEM ne la voit pas et la signale en échec à chaque exécution. La colonne **Sources** du catalogue indique les sources de chaque application. Dans le profil Base, dont héritent les autres profils fournis, cela concerne PowerToys, Quick Assist, Windows Terminal, Windows Terminal Preview, System Informer et WiFi Analyzer : installez-les depuis l'application ou la ligne de commande, et planifiez votre propre profil sans elles, pour que l'exécution ne se termine pas avec le code 1.
+Une planification peut installer les applications proposées seulement par WinGet, pour tous les utilisateurs du PC. WinGet est utilisé après Chocolatey et le téléchargement direct. Microsoft ne prend pas en charge la ligne de commande WinGet pour le compte SYSTEM : WinForge l'utilise parce qu'elle a été essayée sur Windows 11 ARM64 et Windows Server 2025, et une application qu'elle ne peut pas installer est signalée en échec. Windows 11 x64 et Windows 10 n'ont pas été mesurés.
+
+Sur les 43 applications qui n'ont que WinGet ou le Microsoft Store, SYSTEM en a installé 15 sur les deux systèmes, ainsi que Windows Terminal Preview sur Windows 11 ARM64 seulement (mesuré le 2026-12-23). Visual C++ 2015-2022 x86 et Windows Terminal étaient déjà là sur les deux, et SYSTEM les a vus. Les 25 autres restent exclues :
+
+- Microsoft Store seulement (5) : Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter, Microsoft PC Manager.
+- Proposées pour un seul compte (6) : Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe.
+- Livrées en fichier ZIP, que WinGet ne sait pas extraire pour SYSTEM (13) : AI Shell et 12 outils NirSoft (FullEventLogView, HashMyFiles, LastActivityView, NetworkInterfacesView, SearchMyFiles, ShellExView, TurnedOnTimesView, UninstallView, USBDeview, WhatIsHang, WifiInfoView, Wireless Network Watcher).
+- Codex CLI, qui a besoin d'une autre application livrée en fichier ZIP.
+
+Une planification les signale en échec dans le journal, avec la raison, sauf si Windows les a déjà. L'exécution continue et se termine avec le code 1. Certaines applications se terminent à la prochaine ouverture de session de chaque compte : les paquets Windows, et GitHub Desktop, qui s'installe alors.
+
+Pour cela, le PC doit avoir App Installer (WinGet) 1.26.510 ou plus récent, qui arrive après une première ouverture de session Windows, et Visual C++ x64, que la planification installe avant les applications. En général, SYSTEM ne voit pas une application installée pour un seul compte, application du Store comprise, sauf si Windows la fournit à tous les comptes. La planification essaie alors de l'installer pour tous les utilisateurs. Si elle y arrive, la copie du compte reste en place. Sinon, l'application est signalée en échec, à chaque exécution. La colonne **Sources** du catalogue indique les sources de chaque application.
+
+Dans le profil Base, dont héritent les autres profils fournis, une planification installe PowerToys et System Informer, ainsi que Windows Terminal Preview sur Windows 11 ARM64. Windows 11 a déjà Windows Terminal et Quick Assist, et la planification les voit. WiFi Analyzer vient du Store seulement et est signalée en échec, tout comme Quick Assist quand Windows ne l'a pas. Installez-les depuis l'application ou la ligne de commande, et planifiez votre propre profil sans elles, pour que l'exécution ne se termine pas avec le code 1.
+
+Une planification créée avec une version antérieure garde l'ancien moteur : recréez-la.
 
 La planification est refusée lorsqu'un dossier sous `%ProgramData%\WinForgeProtected` appartient à un autre compte, ou peut être modifié par un autre que les administrateurs et SYSTEM. Le message nomme le dossier : un administrateur doit le supprimer, puis recréer les planifications. Les planifications d'une version antérieure lisent leur profil dans `%ProgramData%\WinForge\ScheduledProfiles`. Les nouvelles planifications n'utilisent pas ce dossier, et WinForge ne le modifie jamais, même à la suppression d'une telle planification. Le conserver, ainsi que l'ancien dossier d'installation, tant que ces planifications ne sont pas recréées ; un administrateur peut ensuite le supprimer.
 

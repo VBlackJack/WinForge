@@ -32,7 +32,7 @@ jobs:
       - name: Bring PowerShell 7 up to date
         shell: powershell
         run: |
-          winget install --id Microsoft.PowerShell --exact --silent --accept-package-agreements --accept-source-agreements
+          winget install --id Microsoft.PowerShell --exact --source winget --installer-type wix --silent --accept-package-agreements --accept-source-agreements
           # Success, no applicable update, already installed
           $accepted = 0, -1978335189, -1978335135
           if ($accepted -notcontains $LASTEXITCODE) { throw "winget ended with $LASTEXITCODE" }

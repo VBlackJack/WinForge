@@ -28,7 +28,8 @@ BeforeAll {
     'Test-ScheduledRunEnded', 'Get-ApplicationLogOutcome', 'Assert-InstalledAsReported', 'Assert-ToldTruthfully',
     'Assert-TaskResultMatchesMachine', 'Get-WinGetOnlyStatement', 'Get-LogProblemLine', 'New-ScheduledAcceptanceReport',
     'ConvertTo-ScheduledSummary', 'Save-ScheduledAcceptanceReport', 'Invoke-ScheduledCheck', 'Test-ScheduledAcceptancePassed',
-    'Test-ChocolateyRecord', 'Group-ArchiveWarning'
+    'Test-ChocolateyRecord', 'Group-ArchiveWarning', 'Assert-NoSystemOnlyCopy', 'Get-UninstallEntry', 'Get-MachineTrace',
+    'Get-SystemWinGetProbeCode', 'Get-SystemWinGetStatement'
     $sources = foreach ($wanted in $names) {
         $definition = $script:Ast.Find({
                 param($node)
@@ -224,6 +225,106 @@ Describe 'Scheduled acceptance verdicts' {
     It 'says which of the outcomes was seen' {
         Get-WinGetOnlyStatement -Name 'A' -Present $false -Outcome 'Failed' -TaskResult 1 |
             Should -Be 'Seen for A, which only WinGet provides: absent on the machine, log: Failed, task result: 1.'
+    }
+}
+
+Describe 'Scheduled acceptance machine trace' {
+    BeforeAll {
+        # The constants of the script, under names that the mock can tell apart
+        $script:MachineUninstallKeys = @('machine-key')
+        $script:SystemUninstallKey = 'system-key'
+        $script:UninstallKeys = @('machine-key', 'account-key', 'system-key')
+        $script:LocalSend = @(Get-ScheduledAcceptanceApplication | Where-Object Role -EQ 'WinGetOnly')[0]
+    }
+
+    It 'sees <Label>' -ForEach @(
+        @{ Label = 'an installation for the machine'; File = $true; Machine = $true; Account = $false; System = $false; Folder = $false; Present = $true; Found = $true; SystemOnly = $false }
+        @{ Label = 'a program without a machine entry'; File = $true; Machine = $false; Account = $true; System = $false; Folder = $false; Present = $false; Found = $true; SystemOnly = $false }
+        @{ Label = 'a machine entry without the program'; File = $false; Machine = $true; Account = $false; System = $false; Folder = $false; Present = $false; Found = $true; SystemOnly = $false }
+        @{ Label = 'an entry of SYSTEM'; File = $false; Machine = $false; Account = $false; System = $true; Folder = $false; Present = $false; Found = $true; SystemOnly = $true }
+        @{ Label = 'a folder in the profile of SYSTEM'; File = $true; Machine = $true; Account = $false; System = $false; Folder = $true; Present = $true; Found = $true; SystemOnly = $true }
+        @{ Label = 'nothing'; File = $false; Machine = $false; Account = $false; System = $false; Folder = $false; Present = $false; Found = $false; SystemOnly = $false }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $programFiles = Join-Path $root 'ProgramFiles'
+        $systemProfile = Join-Path $root 'SystemProfile'
+        if ($File) { $null = New-Item -ItemType File -Force (Join-Path $programFiles $script:LocalSend.FilePath) }
+        if ($Folder) { $null = New-Item -ItemType Directory -Force (Join-Path $systemProfile 'AppData\Local\Programs\LocalSend') }
+        $held = @{ 'machine-key' = $Machine; 'account-key' = $Account; 'system-key' = $System }
+        Mock Get-UninstallEntry { if (@($Key | Where-Object { $held[$_] }).Count) { 'LocalSend 1.0' } }
+
+        $trace = Get-MachineTrace -Application $script:LocalSend -ProgramFiles $programFiles -SystemProfile $systemProfile
+
+        $trace.Present | Should -Be $Present
+        $trace.Found | Should -Be $Found
+        [bool]$trace.SystemOnly | Should -Be $SystemOnly
+    }
+
+    It 'takes the program file alone for an application of another source' {
+        $app = @(Get-ScheduledAcceptanceApplication)[0]
+        $programFiles = Join-Path $TestDrive 'other'
+        $null = New-Item -ItemType File -Force (Join-Path $programFiles $app.FilePath)
+        Mock Get-UninstallEntry { }
+        (Get-MachineTrace -Application $app -ProgramFiles $programFiles -SystemProfile $programFiles).Present | Should -BeTrue
+    }
+
+    It 'fails on a copy that only SYSTEM has' {
+        Assert-NoSystemOnlyCopy -Name 'A' -Evidence '' | Should -Match 'no copy'
+        { Assert-NoSystemOnlyCopy -Name 'A' -Evidence 'uninstall entry of SYSTEM A' } | Should -Throw '*only SYSTEM has*'
+    }
+
+    It 'requires every application, the one of WinGet included' {
+        $loop = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.ForEachStatementAst] }, $true) |
+                Where-Object { $_.Body.Extent.Text -match 'Assert-InstalledAsReported' })
+        $loop.Count | Should -Be 1
+        $loop[0].Condition.Extent.Text | Should -Be '$report.Applications'
+        $script:Ast.Extent.Text | Should -Match 'Assert-NoSystemOnlyCopy -Name \$wingetOnly\.Name -Evidence \$wingetOnly\.SystemOnly'
+    }
+}
+
+Describe 'Scheduled acceptance WinGet of SYSTEM' {
+    It 'asks the engine of the schedule, with a temporary folder of its own' {
+        # A stand-in engine, whose answer shows what the probe did before asking
+        $engine = Join-Path $TestDrive "protected 'x'\engine"
+        $null = New-Item -ItemType Directory -Force (Join-Path $engine 'Core')
+        Set-Content -LiteralPath (Join-Path $engine 'Core\PackagedProgramTrust.psm1') -Value @'
+function Get-RunnableWinGet {
+    [pscustomobject]@{ Program = $null; Refusal = "TEMP=$env:TEMP TMP=$env:TMP there=$(Test-Path -LiteralPath $env:TMP)" }
+}
+'@
+        $receipt = Join-Path $TestDrive 'probe.json'
+        $temporary = Join-Path (Split-Path $engine -Parent) 'probe-temp'
+        $code = Get-SystemWinGetProbeCode -ReceiptPath $receipt -EnginePath $engine -TemporaryPath $temporary
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+        $null = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1
+
+        $answer = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+        $answer.Used.Error | Should -BeNullOrEmpty
+        $answer.Used.Refusal | Should -Be "TEMP=$temporary TMP=$temporary there=True"
+        $temporary | Should -Not -Exist
+    }
+
+    It 'still answers when the engine cannot be asked' {
+        $receipt = Join-Path $TestDrive 'broken.json'
+        $temporary = Join-Path $TestDrive 'broken-temp'
+        $code = Get-SystemWinGetProbeCode -ReceiptPath $receipt -EnginePath (Join-Path $TestDrive 'absent') -TemporaryPath $temporary
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+        $null = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1
+
+        $answer = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+        $answer.Identity | Should -Not -BeNullOrEmpty
+        $answer.Used.Error | Should -Not -BeNullOrEmpty
+        $temporary | Should -Not -Exist
+    }
+
+    It 'says <Expected>' -ForEach @(
+        @{ Program = 'C:\w\winget.exe'; Refusal = $null; Failure = $null; Expected = 'C:\w\winget.exe v1' }
+        @{ Program = $null; Refusal = 'too old'; Failure = $null; Expected = 'refused: too old' }
+        @{ Program = $null; Refusal = $null; Failure = $null; Expected = 'none' }
+        @{ Program = $null; Refusal = $null; Failure = 'no module'; Expected = 'not measured: no module' }
+    ) {
+        $used = [pscustomobject]@{ Program = $Program; Refusal = $Refusal; Version = if ($Program) { 'v1' }; Error = $Failure }
+        Get-SystemWinGetStatement -Used $used | Should -Be $Expected
     }
 }
 
