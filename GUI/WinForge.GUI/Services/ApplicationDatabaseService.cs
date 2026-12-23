@@ -541,9 +541,8 @@ public class ApplicationDatabaseService : IApplicationDatabaseService, IStoredAp
             // One reason for each entry the module skipped
             if (root.TryGetProperty("Errors", out JsonElement skippedReasons) && skippedReasons.ValueKind == JsonValueKind.Array)
             {
-                foreach (JsonElement skippedReason in skippedReasons.EnumerateArray())
+                foreach (string? reason in skippedReasons.EnumerateArray().Select(element => element.GetString()))
                 {
-                    string? reason = skippedReason.GetString();
                     if (!string.IsNullOrEmpty(reason))
                     {
                         errors.Add(reason);

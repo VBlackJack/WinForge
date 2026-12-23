@@ -117,10 +117,9 @@ public sealed class DashboardScreenTests
 
             Wpf.Ui.Controls.Button start = Find(view, viewModel.StartDeploymentCommand);
             Wpf.Ui.Controls.Button updates = Find(view, viewModel.ViewUpdatesCommand);
-            foreach (Wpf.Ui.Controls.Button button in new[] { start, updates })
+            foreach (Rect bounds in new[] { start, updates }.Select(button =>
+                button.TransformToAncestor(view).TransformBounds(new Rect(button.RenderSize))))
             {
-                Rect bounds = button.TransformToAncestor(view)
-                    .TransformBounds(new Rect(button.RenderSize));
                 Assert.True(bounds.Right <= width, $"Button ends at {bounds.Right} of {width}");
             }
 
@@ -131,7 +130,7 @@ public sealed class DashboardScreenTests
     }
 
     private static Wpf.Ui.Controls.Button Find(DependencyObject parent, object command) =>
-        Descendants(parent).OfType<Wpf.Ui.Controls.Button>().Single(button => button.Command == command);
+        Descendants(parent).OfType<Wpf.Ui.Controls.Button>().Single(button => ReferenceEquals(button.Command, command));
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {

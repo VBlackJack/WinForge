@@ -489,6 +489,8 @@ public partial class PackageVerificationService : IPackageVerificationService
             _logger.LogWarning($"{program} did not answer: {ex.Message}");
             return null;
         }
+        // Kept generic: start, stream reads and exit have no closed list of exceptions,
+        // and every one of them means "not available".
         catch (Exception ex)
         {
             _logger.LogWarning($"{program} did not answer: {ex.Message}");

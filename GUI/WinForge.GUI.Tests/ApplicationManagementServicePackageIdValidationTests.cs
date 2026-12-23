@@ -66,16 +66,14 @@ public class ApplicationManagementServicePackageIdValidationTests
         using JsonDocument catalog = JsonDocument.Parse(
             File.ReadAllText(Path.Join(root.FullName, "Apps", "Database", "applications.json")));
         List<string> ids = [];
-        foreach (JsonProperty application in catalog.RootElement.GetProperty("Applications").EnumerateObject())
+        foreach (JsonElement sources in catalog.RootElement.GetProperty("Applications").EnumerateObject()
+            .Where(application => application.Value.TryGetProperty("Sources", out _))
+            .Select(application => application.Value.GetProperty("Sources")))
         {
-            if (!application.Value.TryGetProperty("Sources", out JsonElement sources)) continue;
-
-            foreach (string source in new[] { "Winget", "Chocolatey" })
+            foreach (string source in new[] { "Winget", "Chocolatey" }.Where(name =>
+                sources.TryGetProperty(name, out JsonElement id) && !string.IsNullOrEmpty(id.GetString())))
             {
-                if (sources.TryGetProperty(source, out JsonElement id) && !string.IsNullOrEmpty(id.GetString()))
-                {
-                    ids.Add(id.GetString()!);
-                }
+                ids.Add(sources.GetProperty(source).GetString()!);
             }
         }
 
