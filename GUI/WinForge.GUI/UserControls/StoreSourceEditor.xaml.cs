@@ -20,6 +20,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using WinForge.GUI.Models;
 using Wpf.Ui.Controls;
 
 namespace WinForge.GUI.UserControls;
@@ -29,28 +30,9 @@ namespace WinForge.GUI.UserControls;
 /// </summary>
 public partial class StoreSourceEditor : UserControl
 {
-    private static readonly Regex StoreIdPattern = new(@"^[A-Za-z0-9]{12}$", RegexOptions.Compiled);
+    private static readonly Regex StoreIdPattern = new(ApplicationSourcesModel.StoreIdPattern, RegexOptions.Compiled);
 
     #region Dependency Properties
-
-    /// <summary>
-    /// Identifies the IsSourceEnabled dependency property.
-    /// </summary>
-    public static readonly DependencyProperty IsSourceEnabledProperty =
-        DependencyProperty.Register(
-            nameof(IsSourceEnabled),
-            typeof(bool),
-            typeof(StoreSourceEditor),
-            new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
-
-    /// <summary>
-    /// Gets or sets whether this source is enabled.
-    /// </summary>
-    public bool IsSourceEnabled
-    {
-        get => (bool)GetValue(IsSourceEnabledProperty);
-        set => SetValue(IsSourceEnabledProperty, value);
-    }
 
     /// <summary>
     /// Identifies the StoreId dependency property.

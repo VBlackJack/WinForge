@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -394,6 +395,37 @@ public class AccessibilityHardeningTests
             Assert.DoesNotContain($"name=\"{key}\"", frResx, StringComparison.Ordinal);
             Assert.DoesNotContain($"GetString(\"{key}\"", designer, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void DeadResourceCleanup_RemovesDeadSourceEditorKeys()
+    {
+        string enResx = File.ReadAllText(FindRepoFile("GUI", "WinForge.GUI", "Resources", "Resources.resx"));
+        string frResx = File.ReadAllText(FindRepoFile("GUI", "WinForge.GUI", "Resources", "Resources.fr.resx"));
+        string designer = File.ReadAllText(FindRepoFile("GUI", "WinForge.GUI", "Resources", "Resources.Designer.cs"));
+
+        string[] removedKeys =
+        [
+            "SourceEditor_" + "EnableDisable",
+            "SourceEditor_" + "Version",
+            "SourceEditor_" + "Repository"
+        ];
+
+        foreach (string key in removedKeys)
+        {
+            Assert.DoesNotContain($"name=\"{key}\"", enResx, StringComparison.Ordinal);
+            Assert.DoesNotContain($"name=\"{key}\"", frResx, StringComparison.Ordinal);
+            Assert.DoesNotContain($"GetString(\"{key}\"", designer, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void InstallerTypeName_IsSpelledCorrectlyInFrench()
+    {
+        string? name = Resources.Resources.ResourceManager.GetString(
+            "SourceEditor_InstallerType", CultureInfo.GetCultureInfo("fr"));
+
+        Assert.Equal("Type d'installeur", name);
     }
 
     [Fact]

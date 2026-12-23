@@ -4,11 +4,13 @@
 
 ## Scope
 
-Manual visual/accessibility validation for the current WinForge GUI.
-The [local 2026-09-08 acceptance](Validation/20260908/README.md) passed the 40
-combinations below against the local candidates identified per case, before delivery in v2026090801. Recorded NVDA
-speech workflows are qualified separately, without certifying every control or
-assistive technology.
+Manual visual/accessibility validation for the WinForge GUI. Run it again for each release
+that changes a page, and record the result in the [release validation](RELEASE_VALIDATION.md).
+
+Last complete run: the [2026-09-08 acceptance](Validation/20260908/README.md) passed the 40
+combinations below on the candidates of v2026090801. It does not cover the pages changed since:
+Prerequisites, Dashboard, Applications, Monitoring, Settings and Logs. Recorded NVDA speech
+workflows are qualified separately, without certifying every control or assistive technology.
 
 This checklist covers:
 
@@ -16,7 +18,7 @@ This checklist covers:
 - light/dark/high-contrast readability
 - reduced-motion behavior
 - responsiveness at lower resolutions and high DPI scaling
-- App Catalog and Apps workflow safety states
+- App Catalog and Applications workflow safety states
 
 ## Test Matrix
 Run the checklist on these combinations:
@@ -47,8 +49,8 @@ Expected:
 Validate each page:
 - `Dashboard`
 - `Prerequisites`
-- `Apps`
-- `Deployment`
+- `Applications`
+- `Monitoring`
 - `Settings`
 - `Logs`
 - `App Catalog`
@@ -63,17 +65,38 @@ For each page:
 Expected:
 - No truncated critical actions.
 - No control overlap.
-- Any horizontal scroll only where intentionally enabled; Apps filters and actions wrap at narrow widths.
+- Any horizontal scroll only where intentionally enabled; Applications filters and actions wrap at narrow widths.
 
 ## Page-Specific Checks
 
-### Apps
+### Window
+1. Minimize WinForge and start it again: the first window comes back and no second one opens.
+2. Close WinForge during an installation: a question is asked.
+3. Close WinForge, damage `%LocalAppData%\WinForge\settings.json`, start WinForge, and confirm the notice that names the kept file.
+
+### Dashboard
+1. When the check of the tools fails, confirm that the page says so and offers to check again.
+
+### Prerequisites
+1. Confirm that each runtime shows its state and its end of support date, and that an ended support has the error color.
+2. Confirm that only the missing runtimes needed by default are ticked.
+3. Make one runtime fail: the page names it and points to the log.
+4. With Chocolatey and PowerShell 7 present, confirm that `Install tools` is disabled.
+5. If WinForge refuses the installed Chocolatey, confirm that the reason is readable.
+
+### Applications
 1. Open filter bar at narrow width.
 2. Confirm filters wrap and vertical scrolling keeps their actions reachable.
 3. Confirm scan/update actions remain accessible.
 4. Start an install batch and check progress row controls (pause/resume/cancel).
-5. Start a selected update batch and confirm Pause/Resume are hidden while Update runs.
-6. Select a profile, change app checkboxes, and confirm `Update profile` remains visible and aligned in the profile card.
+5. Make one application fail: the row shows the reason, complete in its tooltip, the `Failed` filter lists it, the summary names it with its reason, and `Retry failed` runs it again alone.
+6. When an installation asks for a restart, confirm that the notice stays until the summary is closed.
+7. Start a selected update batch (`Update Selected`) and confirm Pause/Resume are hidden while Update runs.
+8. Without network, confirm that the failed update check is readable.
+9. Export and import a selection with the `Selection file` menu.
+10. Open `Preview plan` and confirm that it shows progress. Open `Execution history` with no history and confirm that it says so.
+11. Hide and show columns with the columns menu, restart, and confirm the choice is kept. All columns are visible by default.
+12. Select a profile, change app checkboxes, and confirm `Update profile` remains visible and aligned in the profile card.
 
 Expected:
 - Filter area remains usable at small width.
@@ -85,6 +108,7 @@ Expected:
 1. Check filter row at narrow width.
 2. Confirm horizontal scroll appears when needed.
 3. Verify filter-clear/delete icons remain clickable and visible.
+4. Confirm that dates follow the regional format of Windows.
 
 Expected:
 - No clipped filter controls at `1366x768` + `150%`.
@@ -94,13 +118,15 @@ Expected:
 2. Toggle `Reduced motion`.
 3. Toggle `High contrast`.
 4. Restart app and confirm all 3 settings persisted.
+5. Enter an invalid time, then a past date, for a scheduled deployment: each is explained.
+6. With an old, unprotected schedule, confirm that the list asks to delete and recreate it.
 
 Expected:
 - Toggles take effect immediately.
 - No mismatch between toggle state and visual result.
 - Theme selection persists across restart.
 
-### Deployment
+### Monitoring
 1. Open log viewer dialog.
 2. Verify dialog fits at narrow widths and buttons remain visible.
 
@@ -115,6 +141,7 @@ Expected:
    - Direct download source editor
    - Store source editor
 4. In light theme, inspect source badges and status chips for text readability.
+5. Right after the start, before any click, press `F1` and `Ctrl+1` to `Ctrl+7`.
 
 Expected:
 - Focus ring always visible.
@@ -123,12 +150,11 @@ Expected:
 
 ## Regression Checklist
 1. Open app directly to last visited page.
-2. Perform Undo/Redo from header buttons.
-3. Open App Picker dialog and verify category/search layout at narrow width.
-4. Open Logs and Apps pages and confirm no functional regression in filtering.
-5. Apply a profile, manually change the selection, then switch profiles and confirm Replace/Merge/Cancel appears.
-6. Apply a profile, change the selected applications, click `Update profile`, reselect the same profile, and confirm the saved selection is restored.
-7. Save an unchanged App Catalog entry and confirm no visible metadata reset.
+2. Edit an App Catalog entry, then use Undo and Redo on the App Catalog page. The header shows its two buttons only while there is something to undo.
+3. Open the Logs and Applications pages and confirm no functional regression in filtering.
+4. Apply a profile, manually change the selection, then switch profiles and confirm Replace/Merge/Cancel appears.
+5. Apply a profile, change the selected applications, click `Update profile`, reselect the same profile, and confirm the saved selection is restored.
+6. Save an unchanged App Catalog entry and confirm no visible metadata reset.
 
 ## WinSight Smoke
 
@@ -149,7 +175,7 @@ Use this format for each finding:
 
 - ID: `GUI-VM-###`
 - Environment: `Resolution`, `Scaling`, `Theme`, `HighContrast`, `ReducedMotion`
-- Screen: `Dashboard/Apps/...`
+- Screen: `Dashboard/Applications/...`
 - Steps:
   1. ...
   2. ...

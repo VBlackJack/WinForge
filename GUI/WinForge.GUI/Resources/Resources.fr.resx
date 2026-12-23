@@ -138,6 +138,12 @@
   <data name="Undo_ActionRedone" xml:space="preserve">
     <value>Rétabli : {0}</value>
   </data>
+  <data name="Undo_UndoFailed" xml:space="preserve">
+    <value>Impossible d'annuler : {0}</value>
+  </data>
+  <data name="Undo_RedoFailed" xml:space="preserve">
+    <value>Impossible de rétablir : {0}</value>
+  </data>
   <data name="Undo_Action" xml:space="preserve">
     <value>action</value>
   </data>
@@ -1742,10 +1748,10 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>À la connexion</value>
   </data>
   <data name="ScheduledDeployment_Daily" xml:space="preserve">
-    <value>Quotidien a</value>
+    <value>Quotidien à</value>
   </data>
   <data name="ScheduledDeployment_Weekly" xml:space="preserve">
-    <value>Hebdomadaire a</value>
+    <value>Hebdomadaire à</value>
   </data>
   <data name="ScheduledDeployment_Status_Pending" xml:space="preserve">
     <value>En attente</value>
@@ -1995,11 +2001,20 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="AppCatalog_ImportError" xml:space="preserve">
     <value>Échec de l'import : {0}</value>
   </data>
+  <data name="AppCatalog_ImportSkipped" xml:space="preserve">
+    <value>Ignorées : {0}</value>
+  </data>
+  <data name="AppCatalog_ImportReasonsTruncated" xml:space="preserve">
+    <value>Seules les {0} premières raisons sont affichées, sur {1}.</value>
+  </data>
   <data name="AppCatalog_ExportSuccess" xml:space="preserve">
     <value>{0} applications exportées avec succès</value>
   </data>
   <data name="AppCatalog_ExportError" xml:space="preserve">
     <value>Échec de l'export des applications : {0}</value>
+  </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>Aucune raison n'a été donnée. Consultez le journal.</value>
   </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Importer</value>
@@ -2102,7 +2117,7 @@ Cette action est irréversible.</value>
     <value>Nom du package (ex: googlechrome)</value>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>ID de l'application Store (12 caractères)</value>
+    <value>ID de l'application Store (12 caractères, ou XP et 12 caractères)</value>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
     <value>Téléchargement direct</value>
@@ -2200,16 +2215,10 @@ Cette action est irréversible.</value>
   <data name="AppEditor_SearchApplied" xml:space="preserve">
     <value>Appliqué : {0}</value>
   </data>
+  <data name="AppEditor_SourcesHint" xml:space="preserve">
+    <value>WinForge installe depuis ces sources dans cet ordre, de haut en bas, et s'arrête à la première qui fonctionne. WinGet et Chocolatey installent la dernière version qu'ils proposent. Pour ne plus utiliser une source, videz son identifiant ou son adresse : WinForge n'installe plus, ne met plus à jour et ne désinstalle plus l'application par cette source. Une entrée avec un SourceLock fait exception : elle installe seulement sa version verrouillée, depuis sa source verrouillée, et vider cette source empêche son installation.</value>
+  </data>
   <!-- Source Editor Controls -->
-  <data name="SourceEditor_EnableDisable" xml:space="preserve">
-    <value>Activer/Désactiver cette source d'installation</value>
-  </data>
-  <data name="SourceEditor_Version" xml:space="preserve">
-    <value>Version (optionnel)</value>
-  </data>
-  <data name="SourceEditor_Repository" xml:space="preserve">
-    <value>Dépôt source</value>
-  </data>
   <data name="SourceEditor_Test" xml:space="preserve">
     <value>Tester le package</value>
   </data>
@@ -2217,10 +2226,16 @@ Cette action est irréversible.</value>
     <value>Vérifier que le package existe dans le dépôt</value>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format : 12 caractères alphanumériques (ex: 9NBLGGH4NNS1)</value>
+    <value>Format : 12 caractères alphanumériques, avec un préfixe XP facultatif (ex: 9NBLGGH4NNS1)</value>
+  </data>
+  <data name="SourceEditor_StoredVersionNotApplied" xml:space="preserve">
+    <value>Cette entrée contient une version non appliquée par WinForge :</value>
+  </data>
+  <data name="SourceEditor_ClearToStop" xml:space="preserve">
+    <value>Pour ne plus utiliser cette source, videz ce champ.</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
-    <value>Type d'installéur</value>
+    <value>Type d'installeur</value>
   </data>
   <data name="SourceEditor_SilentArgs" xml:space="preserve">
     <value>Arguments silencieux</value>
@@ -3277,7 +3292,7 @@ Cette action est irréversible.</value>
     <value>Résultats de recherche Microsoft Store</value>
     <comment>Accessibility name for the Microsoft Store search results</comment>
   </data>
-<data name="Preflight_Title" xml:space="preserve"><value>Préparer le déploiement</value></data>
+<data name="Preflight_Title" xml:space="preserve"><value>Aperçu du plan</value></data>
 <data name="Preflight_SelectFirst" xml:space="preserve"><value>Sélectionnez des applications à installer ou mettre à jour et attendez la fin des opérations en cours.</value></data>
 <data name="Preflight_Explanation" xml:space="preserve"><value>Préparation en lecture seule. Les sources sont essayées dans cet ordre ; un repli peut changer la source finale. Les versions des paquets ne sont pas figées. Cet aperçu ne modifie aucun logiciel.</value></data>
 <data name="Preflight_PreparationFailed" xml:space="preserve"><value>Préparation impossible. Actualisez le catalogue puis réessayez.</value></data>
@@ -3543,5 +3558,20 @@ Cette action est irréversible.</value>
   </data>
   <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
     <value>{0} n'est pas un programme situé sur un disque fixe de ce PC. Un administrateur doit enlever son dossier du PATH.</value>
+  </data>
+  <data name="Preflight_NoHistory" xml:space="preserve">
+    <value>Aucun compte rendu d'exécution à afficher. Ceux des exécutions terminées sont conservés {0} jours.</value>
+  </data>
+  <data name="Preflight_Running" xml:space="preserve">
+    <value>Préparation de l'aperçu...</value>
+  </data>
+  <data name="ScheduledDeployment_OneTime" xml:space="preserve">
+    <value>Une seule fois</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Daily" xml:space="preserve">
+    <value>Quotidien</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
+    <value>Hebdomadaire</value>
   </data>
 </root>

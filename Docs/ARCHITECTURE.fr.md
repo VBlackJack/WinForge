@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md)
 
-WinForge associe un framework PowerShell et une interface WPF .NET 10. Le moteur, les profils, le catalogue, l’interface et les outils de validation sont regroupés dans le dépôt.
+WinForge associe un framework PowerShell et une interface WPF .NET 10. Le moteur, les profils, le catalogue, l'interface et les outils de validation sont regroupés dans le dépôt.
 
 ## Organisation
 
@@ -10,7 +10,7 @@ WinForge associe un framework PowerShell et une interface WPF .NET 10. Le moteur
 |---|---|
 | `Core/` | Infrastructure PowerShell, journaux, stockage sécurisé, API et chargement des modules |
 | `Modules/` | Installation, mise à jour, restauration, profils, prérequis, planification et configuration système |
-| `Apps/Database/applications.json` | Catalogue partagé par PowerShell et l’interface |
+| `Apps/Database/applications.json` | Catalogue partagé par PowerShell et l'interface |
 | `Profiles/` | Profils intégrés |
 | `Config/` | Version, fonctionnalités, API, délais, traductions et sources |
 | `Schemas/` | Schémas de validation JSON |
@@ -18,55 +18,72 @@ WinForge associe un framework PowerShell et une interface WPF .NET 10. Le moteur
 | `GUI/WinForge.GUI.Tests/` | Tests unitaires et contrôles statiques |
 | `GUI/WinForge.GUI.UITests/` | Tests de bureau facultatifs |
 | `Tools/` | Validation et maintenance |
+| `Plugins/` | Plugins découverts à l'exécution. Le dépôt ne contient qu'un modèle, et le paquet publié ne contient pas ce dossier |
 
 ## Interface
 
-L’interface suit MVVM. Les ViewModels exposent les commandes et l’état observable ; les services gèrent les fichiers, PowerShell, les dialogues, les paramètres, les profils et les déploiements. Des coordinateurs prennent en charge les opérations applicatives par lots.
+L'interface suit MVVM. Les ViewModels exposent les commandes et l'état observable ; les services gèrent les fichiers, PowerShell, les dialogues, les paramètres, les profils et les déploiements. Des coordinateurs prennent en charge les opérations applicatives par lots. `OperationGate` autorise une seule opération à la fois sur le PC, toutes pages confondues : prenez-le avant d'en lancer une, puis libérez-le. WinForge s'ouvre une seule fois par session Windows : un second lancement affiche la première fenêtre. Les applications lancées depuis WinForge passent par le bureau et ne s'exécutent pas en administrateur.
 
 Les textes affichés proviennent de `Resources.resx` et `Resources.fr.resx`. Les ressources de `App.xaml` et du pont de thème centralisent les jetons visuels.
 
 ## Profils
 
-Un profil contient `Name`, `Description`, `Version`, `Inherits`, `Applications` et éventuellement `SystemConfig`. Au premier lancement, les profils intégrés sont migrés vers le dossier utilisateur.
+Un profil contient `Name`, `Description`, `Version`, `Inherits`, `Applications` et éventuellement `SystemConfig`. Un déploiement installe seulement les applications. `SystemConfig` n'est appliqué qu'avec `-ApplySystemConfig` de `Deploy-Win11Environment.ps1`, qui organise aussi le menu Démarrer. Un réglage hérité est fusionné clé par clé. Au premier lancement, les profils intégrés sont migrés vers le dossier utilisateur.
 
-La page Applications permet d’appliquer un profil, d’enregistrer une sélection et de mettre à jour le profil sélectionné. Les applications héritées restent définies dans le parent. La mise à jour d’un enfant écrit sa sélection directe, préserve les autres propriétés, dont `SystemConfig`, et remplace atomiquement le fichier complet.
+La page Applications permet d'appliquer un profil, d'enregistrer une sélection et de mettre à jour le profil sélectionné. Les applications héritées restent définies dans le parent. La mise à jour d'un enfant écrit sa sélection directe, préserve les autres propriétés, dont `SystemConfig`, et remplace atomiquement le fichier complet.
 
 ## Thèmes
 
-`Resources/FluentThemeBridge.xaml` fournit les pinceaux de secours pour le concepteur. À l’exécution, `ThemeService` applique la palette ThemeForge et actualise les pinceaux sémantiques : états, fonds, textes, bordures, icônes et sélection.
+`Resources/FluentThemeBridge.xaml` fournit les pinceaux de secours pour le concepteur. À l'exécution, `ThemeService` applique la palette ThemeForge et actualise les pinceaux sémantiques : états, fonds, textes, bordures, icônes et sélection.
 
 ## API
 
-L’API locale est configurée dans `Config/api-settings.json` et implémentée dans `Core/RestApiServer.psm1`. Elle utilise les clés d’API, la protection CSRF et la limitation de débit. Elle expose la version, les profils, les applications, le déploiement, la restauration et l’état des caches. Consultez la [référence API](API_DOCUMENTATION.fr.md) pour le cycle asynchrone du déploiement.
+L'API locale est configurée dans `Config/api-settings.json` et implémentée dans `Core/RestApiServer.psm1`. Elle utilise les clés d'API, la protection CSRF et la limitation de débit. Elle expose la version, les profils, les applications, le déploiement, la restauration et l'état des caches. Consultez la [référence API](API_DOCUMENTATION.fr.md) pour le cycle asynchrone du déploiement.
 
 ## Isolation des plugins
 
-Les plugins sont découverts dans `Plugins/`. Quand l’isolation est activée, deux contrôles s’appliquent :
+Les plugins sont découverts dans `Plugins/`. Quand l'isolation est activée, deux contrôles s'appliquent :
 
-- L’analyse AST autorise une liste explicite de commandes et de types .NET. Les références à d’autres types et leurs accès statiques sont refusés.
-- Le chargement et les hooks s’exécutent dans un processus de travail avec un runspace déclaré `ConstrainedLanguage` avant compilation du code.
+- L'analyse AST autorise une liste explicite de commandes et de types .NET. Les références à d'autres types et leurs accès statiques sont refusés.
+- Le chargement et les hooks s'exécutent dans un processus de travail avec un runspace déclaré `ConstrainedLanguage` avant compilation du code.
 
-`Import-Plugin` conserve le texte validé et les noms des fonctions exportées comme données. Il ne charge pas ce texte dans la session principale quand l’isolation est activée. Chaque hook importe la même copie dans le processus contraint, en conservant les variables de module et les fonctions auxiliaires. Une modification ultérieure du fichier source ne modifie pas le handler enregistré.
+`Import-Plugin` conserve le texte validé et les noms des fonctions exportées comme données. Il ne charge pas ce texte dans la session principale quand l'isolation est activée. Chaque hook importe la même copie dans le processus contraint, en conservant les variables de module et les fonctions auxiliaires. Une modification ultérieure du fichier source ne modifie pas le handler enregistré.
 
-Lorsque `trustedPublishers` est renseigné, le point d’entrée doit aussi posséder une signature Authenticode valide provenant d’un éditeur autorisé.
+Lorsque `trustedPublishers` est renseigné, le point d'entrée doit aussi posséder une signature Authenticode valide provenant d'un éditeur autorisé.
 
 ## Détection par commande
 
-`Detection.Command` est encadré par deux listes dans `Config/detection-allowlist.json` : `allowedExecutables` et `allowedArguments`. Elles sont appliquées à la détection graphique, à la vérification après mise à jour et aux modules PowerShell. Une configuration absente, illisible ou invalide refuse cette détection et produit un diagnostic.
+`Detection.Command` est encadré par deux listes dans `Config/detection-allowlist.json` : `allowedExecutables` et `allowedArguments`. Elles sont appliquées à la détection graphique, à la vérification après mise à jour et aux modules PowerShell. Une configuration absente, illisible ou invalide refuse cette détection et produit un diagnostic. Le moteur PowerShell indique alors ces applications comme non installées, sauf si winget les liste. L'interface les distingue : une règle refusée, en erreur ou trop longue laisse un état indéterminé.
 
-L’autorisation d’un interpréteur ne suffit pas : ses arguments pourraient contenir du code. Les arguments autorisés sont donc limités aux requêtes de détection prévues.
+L'autorisation d'un interpréteur ne suffit pas : ses arguments pourraient contenir du code. Les arguments autorisés sont donc limités aux requêtes de détection prévues.
+
+Les règles de registre suivent de la même façon `Config/detection-registry-policy.json` : une clé n'est lue que si elle correspond à `allowedPatterns` et à aucune entrée de `blockedPatterns`. Ces deux fichiers de détection n'ont pas de schéma et ne sont pas couverts par le contrôle décrit plus bas.
+
+## Confiance dans les dossiers et dans Chocolatey
+
+WinForge s'exécute en administrateur, et un déploiement planifié s'exécute en tant que SYSTEM. Ce qu'ils lancent ne doit pas venir d'un endroit qu'un utilisateur standard peut modifier.
+
+- `Core/DirectoryTrust.psm1` indique qui peut modifier un dossier. `Get-DirectoryTrustViolation` retourne les comptes, autres que ceux de confiance, qui le possèdent ou peuvent le modifier. `Find-ReparsePointInPath` retourne la première jonction ou le premier lien symbolique d'un chemin.
+- `New-ProtectedStagingDirectory`, dans le même module, crée le dossier où un installeur téléchargé est préparé : téléchargements directs, paquet Chocolatey, MSI de PowerShell 7 et extraction d'une mise à jour de WinForge (son ZIP reste dans le dossier de données de l'utilisateur). Dans une session élevée, c'est un nouveau dossier `<Program Files>\WinForge-staging\WinForge-staging-<guid>` que seuls Administrateurs et SYSTEM peuvent modifier, et rien n'est lancé s'il ne peut pas être créé. Il n'est pas sous ProgramData, où tout utilisateur peut créer des dossiers. Pour un téléchargement direct, l'installeur y reçoit aussi son dossier `TEMP`. `Remove-ProtectedStagingDirectory` supprime le dossier ensuite. Dans une session élevée, le dossier `TEMP` d'un installeur EXE ou ZIP est un second dossier de préparation, qui n'est pas supprimé : un programme resté ouvert peut encore l'utiliser. Seuls les administrateurs, SYSTEM et le compte qui a lancé l'installeur peuvent le lire. Une exécution ultérieure qui prépare un téléchargement retire les dossiers de plus d'un jour, y compris ceux qu'une exécution interrompue a laissés. Une racine `WinForge-staging` existante est acceptée quand seuls les comptes de confiance sur Program Files peuvent la modifier. Dans une session non élevée, le dossier est dans le dossier temporaire de l'utilisateur.
+- `Core/ChocolateyTrust.psm1` est le seul moyen, pour le moteur et les outils, de lancer Chocolatey. `Get-RunnableChocolatey` cherche `choco.exe` dans PATH. Dans une session élevée, il contrôle avant chaque exécution le programme, son dossier, les parents de ce dossier et le `choco.exe` principal lancé par `bin\choco.exe`. Il retourne `Program`, le chemin à lancer, ou `Refusal`, la raison pour laquelle un programme présent n'est pas lancé. Les deux sont vides quand Chocolatey est absent.
+- `Resolve-DetectionProgram` applique la même règle à une commande de détection qui nomme `choco`. Un Chocolatey refusé compte comme installé, avec une version inconnue.
+- `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs` et `ChocolateyProgramService.cs` appliquent les mêmes règles dans l'interface. Modifiez les deux côtés ensemble.
+
+`Modules/ScheduledDeployment.psm1` copie le moteur, le catalogue et les profils dans `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Seuls Administrateurs et SYSTEM peuvent posséder ou modifier ce dossier. Un dossier qui ne respecte pas cette règle est refusé, jamais réparé.
 
 ## Validation et dépendance
 
-`Test-AllConfigurationFiles` associe les fichiers de configuration à leurs schémas. Un schéma requis manquant provoque un échec. Ces contrôles sont intégrés à `Invoke-JsonSchemaValidation` et à `Tools/Validate-Framework.ps1`.
+Ces commandes demandent le dépôt source : le paquet publié ne contient ni les sources de `GUI/`, ni `Tests/`, ni la plupart des `Tools/`.
+
+`Test-AllConfigurationFiles` associe les fichiers de configuration à leurs schémas. Un schéma requis manquant provoque un échec. Un fichier de configuration pour lequel aucun schéma n'est requis est ignoré quand il n'en a pas. Ces contrôles sont intégrés à `Invoke-JsonSchemaValidation` et à `Tools/Validate-Framework.ps1`.
 
 `Config/build-dependencies.json` fixe le commit ThemeForge utilisé en CI et par `Tools/Resolve-ThemeForge.ps1`. Une surcharge explicite de source MSBuild sert au développement et change ce périmètre.
 
 ```powershell
 .\Tools\Resolve-ThemeForge.ps1
-dotnet build GUI/WinForge.GUI/WinForge.GUI.csproj -c Release
-dotnet test GUI/WinForge.GUI.Tests/WinForge.GUI.Tests.csproj
-dotnet test GUI/WinForge.GUI.UITests/WinForge.GUI.UITests.csproj --no-restore
+dotnet build GUI/WinForge.slnx -c Release
+dotnet test GUI/WinForge.GUI.Tests/WinForge.GUI.Tests.csproj -c Release --no-build
+dotnet test GUI/WinForge.GUI.UITests/WinForge.GUI.UITests.csproj -c Release --no-build
 ```
 
-Les tests UIA nécessitent une activation explicite. Consultez les [outils](../Tools/README.fr.md) et les [tests](../Tests/README.fr.md).
+Les tests UIA nécessitent une activation explicite. Consultez les [outils](https://github.com/VBlackJack/WinForge/blob/main/Tools/README.fr.md) et les [tests](https://github.com/VBlackJack/WinForge/blob/main/Tests/README.fr.md).

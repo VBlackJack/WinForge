@@ -391,23 +391,25 @@
                             </StackPanel>
                         </Border>
 
+                        <TextBlock Text="{loc:Loc AppEditor_SourcesHint}"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSizeCaption}"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Margin="{StaticResource BlockGap}"/>
+
                         <!-- Winget Source -->
                         <uc:WingetSourceEditor Margin="{StaticResource BlockGap}"
                                                 PackageId="{Binding Application.Sources.Winget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                Version="{Binding Application.Sources.WingetConfig.Version, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                SourceRepository="{Binding Application.Sources.WingetConfig.Source, Mode=TwoWay}"
-                                                IsSourceEnabled="{Binding WingetEnabled, Mode=TwoWay}"/>
+                                                Version="{Binding Application.Sources.WingetConfig.Version, Mode=OneWay}"/>
 
                         <!-- Chocolatey Source -->
                         <uc:ChocolateySourceEditor Margin="{StaticResource BlockGap}"
                                                     PackageName="{Binding Application.Sources.Chocolatey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                    Version="{Binding Application.Sources.ChocolateyConfig.Version, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                    IsSourceEnabled="{Binding ChocolateyEnabled, Mode=TwoWay}"/>
+                                                    Version="{Binding Application.Sources.ChocolateyConfig.Version, Mode=OneWay}"/>
 
                         <!-- Store Source -->
                         <uc:StoreSourceEditor Margin="{StaticResource BlockGap}"
-                                               StoreId="{Binding Application.Sources.Store, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                               IsSourceEnabled="{Binding StoreEnabled, Mode=TwoWay}"/>
+                                               StoreId="{Binding Application.Sources.Store, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
                         <!-- Direct Download Source -->
                         <uc:DirectDownloadSourceEditor Margin="{StaticResource BlockGap}"
@@ -415,8 +417,7 @@
                                                         InstallerType="{Binding Application.Sources.DirectDownloadConfig.InstallerType, Mode=TwoWay}"
                                                         SilentArgs="{Binding Application.Sources.DirectDownloadConfig.SilentArgs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                         Checksum="{Binding Application.Sources.DirectDownloadConfig.Checksum, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                        ExpectedPublisher="{Binding Application.Sources.ExpectedPublisher, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                        IsSourceEnabled="{Binding DirectDownloadEnabled, Mode=TwoWay}"/>
+                                                        ExpectedPublisher="{Binding Application.Sources.ExpectedPublisher, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -506,6 +507,7 @@
                 <!-- Dirty indicator -->
                 <TextBlock Grid.Row="1" Grid.Column="1"
                            Text="{loc:Loc AppEditor_UnsavedChanges}"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource SecondaryHueMidBrush}"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"

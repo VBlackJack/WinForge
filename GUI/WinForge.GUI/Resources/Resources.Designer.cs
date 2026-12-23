@@ -202,6 +202,8 @@ public class Resources
     // Undo/Redo
     public static string Undo_ActionUndone => ResourceManager.GetString("Undo_ActionUndone", resourceCulture);
     public static string Undo_ActionRedone => ResourceManager.GetString("Undo_ActionRedone", resourceCulture);
+    public static string Undo_UndoFailed => ResourceManager.GetString("Undo_UndoFailed", resourceCulture);
+    public static string Undo_RedoFailed => ResourceManager.GetString("Undo_RedoFailed", resourceCulture);
     public static string Undo_Action => ResourceManager.GetString("Undo_Action", resourceCulture);
     public static string Undo_AddApplication => ResourceManager.GetString("Undo_AddApplication", resourceCulture);
     public static string Undo_EditApplication => ResourceManager.GetString("Undo_EditApplication", resourceCulture);
@@ -753,8 +755,11 @@ public class Resources
     // Import/Export
     public static string AppCatalog_ImportSuccess => ResourceManager.GetString("AppCatalog_ImportSuccess", resourceCulture);
     public static string AppCatalog_ImportError => ResourceManager.GetString("AppCatalog_ImportError", resourceCulture);
+    public static string AppCatalog_ImportSkipped => ResourceManager.GetString("AppCatalog_ImportSkipped", resourceCulture);
+    public static string AppCatalog_ImportReasonsTruncated => ResourceManager.GetString("AppCatalog_ImportReasonsTruncated", resourceCulture);
     public static string AppCatalog_ExportSuccess => ResourceManager.GetString("AppCatalog_ExportSuccess", resourceCulture);
     public static string AppCatalog_ExportError => ResourceManager.GetString("AppCatalog_ExportError", resourceCulture);
+    public static string AppCatalog_ExportNoReason => ResourceManager.GetString("AppCatalog_ExportNoReason", resourceCulture);
     public static string AppCatalog_Import => ResourceManager.GetString("AppCatalog_Import", resourceCulture);
     public static string AppCatalog_Export => ResourceManager.GetString("AppCatalog_Export", resourceCulture);
     public static string AppCatalog_ExportSelected => ResourceManager.GetString("AppCatalog_ExportSelected", resourceCulture);
@@ -813,12 +818,12 @@ public class Resources
     public static string AppEditor_NoSearchResults => ResourceManager.GetString("AppEditor_NoSearchResults", resourceCulture);
     public static string AppEditor_SearchResultsCount => ResourceManager.GetString("AppEditor_SearchResultsCount", resourceCulture);
     public static string AppEditor_SearchApplied => ResourceManager.GetString("AppEditor_SearchApplied", resourceCulture);
-    public static string SourceEditor_EnableDisable => ResourceManager.GetString("SourceEditor_EnableDisable", resourceCulture);
-    public static string SourceEditor_Version => ResourceManager.GetString("SourceEditor_Version", resourceCulture);
-    public static string SourceEditor_Repository => ResourceManager.GetString("SourceEditor_Repository", resourceCulture);
+    public static string AppEditor_SourcesHint => ResourceManager.GetString("AppEditor_SourcesHint", resourceCulture);
     public static string SourceEditor_Test => ResourceManager.GetString("SourceEditor_Test", resourceCulture);
     public static string SourceEditor_TestTooltip => ResourceManager.GetString("SourceEditor_TestTooltip", resourceCulture);
     public static string SourceEditor_StoreIdHint => ResourceManager.GetString("SourceEditor_StoreIdHint", resourceCulture);
+    public static string SourceEditor_StoredVersionNotApplied => ResourceManager.GetString("SourceEditor_StoredVersionNotApplied", resourceCulture);
+    public static string SourceEditor_ClearToStop => ResourceManager.GetString("SourceEditor_ClearToStop", resourceCulture);
     public static string SourceEditor_InstallerType => ResourceManager.GetString("SourceEditor_InstallerType", resourceCulture);
     public static string SourceEditor_SilentArgs => ResourceManager.GetString("SourceEditor_SilentArgs", resourceCulture);
     public static string SourceEditor_Checksum => ResourceManager.GetString("SourceEditor_Checksum", resourceCulture);
@@ -1122,4 +1127,9 @@ public class Resources
     public static string Settings_Reloaded => ResourceManager.GetString("Settings_Reloaded", resourceCulture);
     public static string Settings_RestartFailed => ResourceManager.GetString("Settings_RestartFailed", resourceCulture);
     public static string Settings_RestartSaveFailed => ResourceManager.GetString("Settings_RestartSaveFailed", resourceCulture);
+    public static string Preflight_NoHistory => ResourceManager.GetString("Preflight_NoHistory", resourceCulture);
+    public static string Preflight_Running => ResourceManager.GetString("Preflight_Running", resourceCulture);
+    public static string ScheduledDeployment_OneTime => ResourceManager.GetString("ScheduledDeployment_OneTime", resourceCulture);
+    public static string ScheduledDeployment_Type_Daily => ResourceManager.GetString("ScheduledDeployment_Type_Daily", resourceCulture);
+    public static string ScheduledDeployment_Type_Weekly => ResourceManager.GetString("ScheduledDeployment_Type_Weekly", resourceCulture);
 }

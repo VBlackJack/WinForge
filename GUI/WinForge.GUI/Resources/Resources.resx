@@ -153,6 +153,14 @@
     <value>Redone: {0}</value>
     <comment>Toast message when action is redone (0=action description)</comment>
   </data>
+  <data name="Undo_UndoFailed" xml:space="preserve">
+    <value>Could not undo: {0}</value>
+    <comment>Status when an undo fails (0=action description)</comment>
+  </data>
+  <data name="Undo_RedoFailed" xml:space="preserve">
+    <value>Could not redo: {0}</value>
+    <comment>Status when a redo fails (0=action description)</comment>
+  </data>
   <data name="Undo_Action" xml:space="preserve">
     <value>action</value>
     <comment>Generic action fallback text</comment>
@@ -2960,6 +2968,12 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Import failed: {0}</value>
     <comment>Import error message</comment>
   </data>
+  <data name="AppCatalog_ImportSkipped" xml:space="preserve">
+    <value>Skipped: {0}</value>
+  </data>
+  <data name="AppCatalog_ImportReasonsTruncated" xml:space="preserve">
+    <value>Only the first {0} reasons are shown, out of {1}.</value>
+  </data>
   <data name="AppCatalog_ExportSuccess" xml:space="preserve">
     <value>Exported {0} applications successfully</value>
     <comment>Export success message</comment>
@@ -2967,6 +2981,9 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
   <data name="AppCatalog_ExportError" xml:space="preserve">
     <value>Failed to export applications: {0}</value>
     <comment>Export error message (0=error details)</comment>
+  </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>No reason was given. See the log.</value>
   </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Import</value>
@@ -3125,7 +3142,7 @@ This action cannot be undone.</value>
     <comment>Chocolatey package name field</comment>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>Store App ID (12 characters)</value>
+    <value>Store App ID (12 characters, or XP and 12 characters)</value>
     <comment>Microsoft Store app ID field</comment>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
@@ -3256,19 +3273,10 @@ This action cannot be undone.</value>
     <value>Applied: {0}</value>
     <comment>Search result applied status message</comment>
   </data>
+  <data name="AppEditor_SourcesHint" xml:space="preserve">
+    <value>WinForge installs from these sources in this order, from top to bottom, and stops at the first one that works. WinGet and Chocolatey install the latest version they offer. To stop using a source, clear its ID or its address: WinForge then no longer installs, updates or uninstalls the application through it. An entry with a SourceLock is the exception: it installs only its locked version from its locked source, and clearing that source stops its installation.</value>
+  </data>
   <!-- Source Editor Controls -->
-  <data name="SourceEditor_EnableDisable" xml:space="preserve">
-    <value>Enable/Disable this installation source</value>
-    <comment>Tooltip for source enable toggle</comment>
-  </data>
-  <data name="SourceEditor_Version" xml:space="preserve">
-    <value>Version (optional)</value>
-    <comment>Version field hint</comment>
-  </data>
-  <data name="SourceEditor_Repository" xml:space="preserve">
-    <value>Source Repository</value>
-    <comment>Winget source repository field</comment>
-  </data>
   <data name="SourceEditor_Test" xml:space="preserve">
     <value>Test Package</value>
     <comment>Test package button text</comment>
@@ -3278,8 +3286,14 @@ This action cannot be undone.</value>
     <comment>Test package button tooltip</comment>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format: 12 alphanumeric characters (e.g., 9NBLGGH4NNS1)</value>
+    <value>Format: 12 alphanumeric characters, optionally prefixed with XP (e.g., 9NBLGGH4NNS1)</value>
     <comment>Store ID format hint</comment>
+  </data>
+  <data name="SourceEditor_StoredVersionNotApplied" xml:space="preserve">
+    <value>This entry holds a version that WinForge does not apply:</value>
+  </data>
+  <data name="SourceEditor_ClearToStop" xml:space="preserve">
+    <value>To stop using this source, clear this field.</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
     <value>Installer Type</value>
@@ -4576,5 +4590,20 @@ This action cannot be undone.</value>
   </data>
   <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
     <value>{0} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.</value>
+  </data>
+  <data name="Preflight_NoHistory" xml:space="preserve">
+    <value>There is no execution record to show. Records of completed executions are kept for {0} days.</value>
+  </data>
+  <data name="Preflight_Running" xml:space="preserve">
+    <value>Preparing the preview...</value>
+  </data>
+  <data name="ScheduledDeployment_OneTime" xml:space="preserve">
+    <value>Once</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Daily" xml:space="preserve">
+    <value>Daily</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
+    <value>Weekly</value>
   </data>
 </root>

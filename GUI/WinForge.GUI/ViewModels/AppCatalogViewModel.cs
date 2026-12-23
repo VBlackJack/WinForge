@@ -45,8 +45,11 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     private readonly ILoggingService _logger;
     private CancellationTokenSource? _searchDebounceTokenSource;
     private CancellationTokenSource? _verificationCts;
+    // The undo service swallows the exception of a failed action: its reason is kept here
+    private string? _undoFailureReason;
     private const int SearchDebounceMs = 300;
     private const int DuplicateAppIdMaxLength = 128;
+    private const int MaximumReasonsShown = 5;
     private const string CopyNameSuffix = " (Copy)";
     private const string DefaultDuplicateAppId = "App";
 
@@ -403,11 +406,11 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(GetCanUndo))]
     private async Task UndoAsync()
     {
+        _undoFailureReason = null;
         bool success = await _undoService.UndoAsync();
-        if (success)
-        {
-            StatusMessage = string.Format(Loc.Undo_ActionUndone, _undoService.NextRedoDescription ?? Loc.Undo_Action);
-        }
+        StatusMessage = success
+            ? string.Format(Loc.Undo_ActionUndone, _undoService.NextRedoDescription ?? Loc.Undo_Action)
+            : FormatUndoFailure(Loc.Undo_UndoFailed, _undoService.NextUndoDescription);
     }
 
     /// <summary>
@@ -416,11 +419,18 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(GetCanRedo))]
     private async Task RedoAsync()
     {
+        _undoFailureReason = null;
         bool success = await _undoService.RedoAsync();
-        if (success)
-        {
-            StatusMessage = string.Format(Loc.Undo_ActionRedone, _undoService.NextUndoDescription ?? Loc.Undo_Action);
-        }
+        StatusMessage = success
+            ? string.Format(Loc.Undo_ActionRedone, _undoService.NextUndoDescription ?? Loc.Undo_Action)
+            : FormatUndoFailure(Loc.Undo_RedoFailed, _undoService.NextRedoDescription);
+    }
+
+    // A failed action stays on its stack, so its description is still the next one.
+    private string FormatUndoFailure(string format, string? description)
+    {
+        string message = string.Format(format, description ?? Loc.Undo_Action);
+        return _undoFailureReason == null ? message : message + Environment.NewLine + _undoFailureReason;
     }
 
     /// <summary>
@@ -462,7 +472,15 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
             EditableApplicationModel? savedApplication = await _applicationEditorDialogService.ShowAddDialogAsync(initialApplication);
             if (savedApplication != null)
             {
-                await SaveApplicationAsync(savedApplication, isNew: true);
+                // Saving a second time would be refused as a duplicate ID
+                if (_applicationEditorDialogService.SavesApplication)
+                {
+                    RecordSavedApplication(savedApplication, isNew: true, originalApplication: null);
+                }
+                else
+                {
+                    await SaveApplicationAsync(savedApplication, isNew: true);
+                }
             }
         }
         catch (Exception ex)
@@ -484,10 +502,20 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
         try
         {
+            // Read before the editor opens, since it saves: undo writes this entry back
+            string? entryBefore = await GetStoredEntryAsync(originalApplication.AppId);
             EditableApplicationModel? savedApplication = await _applicationEditorDialogService.ShowEditDialogAsync(application);
             if (savedApplication != null)
             {
-                await SaveApplicationAsync(savedApplication, isNew: false, originalApplication: originalApplication);
+                // Saving a second time would put back the checksum removed with its old URL
+                if (_applicationEditorDialogService.SavesApplication)
+                {
+                    RecordSavedApplication(savedApplication, isNew: false, originalApplication, entryBefore);
+                }
+                else
+                {
+                    await SaveApplicationAsync(savedApplication, isNew: false, originalApplication: originalApplication);
+                }
             }
         }
         catch (Exception ex)
@@ -751,9 +779,9 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
             if (result.HasValidSource)
             {
-                // A source that was not checked keeps "all verified" from being true.
+                // A source that is missing or was not checked keeps "all verified" from being true.
                 StatusMessage = string.Format(
-                    result.NotCheckedReason is null ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
+                    result.AllSourcesValid ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
                     result.ValidSourceCount,
                     result.CheckedCount);
             }
@@ -904,6 +932,7 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(application);
 
         EditableApplicationModel duplicate = application.Clone();
+        duplicate.CopiedFromAppId = application.AppId;
         duplicate.AppId = CreateDuplicateAppId(application.AppId);
         duplicate.Name = $"{application.Name}{CopyNameSuffix}";
         return duplicate;
@@ -962,61 +991,83 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     /// <param name="originalApplication">The original application before editing (for undo).</param>
     public async Task<bool> SaveApplicationAsync(EditableApplicationModel application, bool isNew, EditableApplicationModel? originalApplication = null)
     {
+        string? entryBefore = isNew ? null : await GetStoredEntryAsync(application.AppId);
         ApplicationSaveResult result = await _databaseService.SaveApplicationAsync(application, isNew);
         if (result.Success)
         {
-            StatusMessage = isNew ? Loc.AppCatalog_Added : Loc.AppCatalog_Updated;
-
-            // Record undoable action
-            if (isNew)
-            {
-                // For new apps: undo = delete, redo = add back
-                EditableApplicationModel appClone = application.Clone();
-                string description = string.Format(Loc.Undo_AddApplication, application.Name);
-
-                _undoService.RecordAction(new UndoableAction
-                {
-                    Description = description,
-                    DescriptionKey = "Undo_AddApplication",
-                    Category = "Application",
-                    UndoAction = async () =>
-                    {
-                        await _databaseService.DeleteApplicationAsync(appClone.AppId);
-                    },
-                    DoAction = async () =>
-                    {
-                        await _databaseService.SaveApplicationAsync(appClone, true);
-                    }
-                });
-            }
-            else if (originalApplication != null)
-            {
-                // For edits: undo = restore original, redo = apply edit
-                EditableApplicationModel originalClone = originalApplication.Clone();
-                EditableApplicationModel editedClone = application.Clone();
-                string description = string.Format(Loc.Undo_EditApplication, application.Name);
-
-                _undoService.RecordAction(new UndoableAction
-                {
-                    Description = description,
-                    DescriptionKey = "Undo_EditApplication",
-                    Category = "Application",
-                    UndoAction = async () =>
-                    {
-                        await _databaseService.SaveApplicationAsync(originalClone, false);
-                    },
-                    DoAction = async () =>
-                    {
-                        await _databaseService.SaveApplicationAsync(editedClone, false);
-                    }
-                });
-            }
+            RecordSavedApplication(application, isNew, originalApplication, entryBefore);
         }
         else
         {
-            StatusMessage = result.ErrorMessage ?? Loc.Apps_SaveFailed;
+            StatusMessage = FormatSaveFailure(result);
+            await _dialogService.ShowErrorAsync(Loc.Common_Error, StatusMessage);
         }
         return result.Success;
+    }
+
+    private static string FormatSaveFailure(ApplicationSaveResult result)
+    {
+        List<string> reasons = result.ValidationErrors?.ToList() ?? [];
+        List<string> lines = [result.ErrorMessage ?? Loc.Apps_SaveFailed, .. reasons.Take(MaximumReasonsShown)];
+
+        if (reasons.Count > MaximumReasonsShown)
+        {
+            lines.Add(string.Format(Loc.AppCatalog_ImportReasonsTruncated, MaximumReasonsShown, reasons.Count));
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private void RecordSavedApplication(
+        EditableApplicationModel application,
+        bool isNew,
+        EditableApplicationModel? originalApplication,
+        string? entryBefore = null)
+    {
+        StatusMessage = isNew ? Loc.AppCatalog_Added : Loc.AppCatalog_Updated;
+
+        // Record undoable action
+        if (isNew)
+        {
+            // For new apps: undo = delete, redo = add back
+            EditableApplicationModel appClone = application.Clone();
+            string description = string.Format(Loc.Undo_AddApplication, application.Name);
+            string? removedEntry = null;
+
+            _undoService.RecordAction(new UndoableAction
+            {
+                Description = description,
+                DescriptionKey = "Undo_AddApplication",
+                Category = "Application",
+                UndoAction = async () =>
+                {
+                    removedEntry = await GetStoredEntryAsync(appClone.AppId);
+                    await DeleteOrThrowAsync(appClone.AppId);
+                },
+                DoAction = () => RestoreApplicationAsync(appClone, removedEntry)
+            });
+        }
+        else if (originalApplication != null)
+        {
+            // For edits: undo = restore original, redo = apply edit
+            EditableApplicationModel originalClone = originalApplication.Clone();
+            EditableApplicationModel editedClone = application.Clone();
+            string description = string.Format(Loc.Undo_EditApplication, application.Name);
+            string? editedEntry = null;
+
+            _undoService.RecordAction(new UndoableAction
+            {
+                Description = description,
+                DescriptionKey = "Undo_EditApplication",
+                Category = "Application",
+                UndoAction = async () =>
+                {
+                    editedEntry = await GetStoredEntryAsync(editedClone.AppId);
+                    await WriteBackEditAsync(originalClone, entryBefore);
+                },
+                DoAction = () => WriteBackEditAsync(editedClone, editedEntry)
+            });
+        }
     }
 
     /// <summary>
@@ -1025,6 +1076,8 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     public async Task<bool> DeleteApplicationWithUndoAsync(EditableApplicationModel application)
     {
         EditableApplicationModel appClone = application.Clone();
+        // Read before the deletion: the model does not carry every field of the entry
+        string? storedEntry = await GetStoredEntryAsync(application.AppId);
         bool success = await _databaseService.DeleteApplicationAsync(application.AppId);
 
         if (success)
@@ -1036,18 +1089,52 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
                 Description = description,
                 DescriptionKey = "Undo_DeleteApplication",
                 Category = "Application",
-                UndoAction = async () =>
-                {
-                    await _databaseService.SaveApplicationAsync(appClone, true);
-                },
-                DoAction = async () =>
-                {
-                    await _databaseService.DeleteApplicationAsync(appClone.AppId);
-                }
+                UndoAction = () => RestoreApplicationAsync(appClone, storedEntry),
+                DoAction = () => DeleteOrThrowAsync(appClone.AppId)
             });
         }
 
         return success;
+    }
+
+    private async Task<string?> GetStoredEntryAsync(string appId)
+    {
+        return _databaseService is IStoredApplicationStore store
+            ? await store.GetStoredEntryAsync(appId)
+            : null;
+    }
+
+    // The undo service reports a failure only when the action throws.
+    private async Task RestoreApplicationAsync(EditableApplicationModel application, string? storedEntry)
+    {
+        ThrowIfNotSaved(storedEntry != null && _databaseService is IStoredApplicationStore store
+            ? await store.RestoreStoredEntryAsync(application.AppId, storedEntry)
+            : await _databaseService.SaveApplicationAsync(application, true));
+    }
+
+    // The stored entry holds fields that the editor model does not carry.
+    private async Task WriteBackEditAsync(EditableApplicationModel application, string? storedEntry)
+    {
+        ThrowIfNotSaved(storedEntry != null && _databaseService is IStoredApplicationStore store
+            ? await store.RestoreStoredEntryAsync(application.AppId, storedEntry, replaceExisting: true)
+            : await _databaseService.SaveApplicationAsync(application, false));
+    }
+
+    private void ThrowIfNotSaved(ApplicationSaveResult result)
+    {
+        if (!result.Success)
+        {
+            _undoFailureReason = FormatSaveFailure(result);
+            throw new InvalidOperationException(_undoFailureReason);
+        }
+    }
+
+    private async Task DeleteOrThrowAsync(string appId)
+    {
+        if (!await _databaseService.DeleteApplicationAsync(appId))
+        {
+            throw new InvalidOperationException(Loc.Apps_SaveFailed);
+        }
     }
 
     /// <summary>
@@ -1058,15 +1145,49 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     public async Task<ApplicationImportResult> ImportApplicationsAsync(string filePath, ImportMode mode)
     {
         ApplicationImportResult result = await _databaseService.ImportApplicationsAsync(filePath, mode);
-        if (result.Success)
+        string message = FormatImportMessage(result);
+        StatusMessage = message;
+
+        // The reload that follows an import replaces the status line: what was left out needs a dialog.
+        if (!result.Success)
         {
-            StatusMessage = string.Format(Loc.AppCatalog_ImportSuccess, result.AddedCount, result.UpdatedCount);
+            await _dialogService.ShowErrorAsync(Loc.Common_Error, message);
         }
-        else
+        else if (result.SkippedCount > 0)
         {
-            StatusMessage = string.Format(Loc.AppCatalog_ImportError, string.Join(", ", result.Errors));
+            await _dialogService.ShowInfoAsync(Loc.AppCatalog_Import, message);
         }
+
         return result;
+    }
+
+    private static string FormatImportMessage(ApplicationImportResult result)
+    {
+        List<string> reasons = result.Errors.ToList();
+        string shownReasons = string.Join(Environment.NewLine, reasons.Take(MaximumReasonsShown));
+        List<string> lines =
+        [
+            result.Success
+                ? string.Format(Loc.AppCatalog_ImportSuccess, result.AddedCount, result.UpdatedCount)
+                : string.Format(Loc.AppCatalog_ImportError, shownReasons)
+        ];
+
+        if (result.SkippedCount > 0)
+        {
+            lines.Add(string.Format(Loc.AppCatalog_ImportSkipped, result.SkippedCount));
+        }
+
+        if (result.Success && reasons.Count > 0)
+        {
+            lines.Add(shownReasons);
+        }
+
+        if (reasons.Count > MaximumReasonsShown)
+        {
+            lines.Add(string.Format(Loc.AppCatalog_ImportReasonsTruncated, MaximumReasonsShown, reasons.Count));
+        }
+
+        return string.Join(Environment.NewLine, lines);
     }
 
     /// <summary>
@@ -1076,16 +1197,24 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
     /// <param name="filePath">Destination file path.</param>
     public async Task<bool> ExportApplicationsAsync(IEnumerable<string> appIds, string filePath)
     {
-        bool success = await _databaseService.ExportApplicationsAsync(appIds, filePath);
-        if (success)
+        string reason = Loc.AppCatalog_ExportNoReason;
+        try
         {
-            StatusMessage = string.Format(Loc.AppCatalog_ExportSuccess, appIds.Count());
+            if (await _databaseService.ExportApplicationsAsync(appIds, filePath))
+            {
+                StatusMessage = string.Format(Loc.AppCatalog_ExportSuccess, appIds.Count());
+                return true;
+            }
         }
-        else
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            StatusMessage = Loc.AppCatalog_ExportError;
+            _logger.LogError("Export failed", ex);
+            reason = ex.Message;
         }
-        return success;
+
+        StatusMessage = string.Format(Loc.AppCatalog_ExportError, reason);
+        await _dialogService.ShowErrorAsync(Loc.Common_Error, StatusMessage);
+        return false;
     }
 
     /// <summary>

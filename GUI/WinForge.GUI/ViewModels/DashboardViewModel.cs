@@ -293,6 +293,11 @@ public partial class DashboardViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Reads the age of the last check again: time passes without any property changing.
+    /// </summary>
+    public void RefreshLastScanDisplay() => OnPropertyChanged(nameof(LastScanDisplay));
+
     #endregion
 
     #region History Properties

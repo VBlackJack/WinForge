@@ -19,6 +19,7 @@ using WinForge.GUI.Services;
 
 namespace WinForge.GUI.Tests;
 
+[Collection("FileLogVariable")]
 public class CriticalPathLoggingTests
 {
     [Fact]

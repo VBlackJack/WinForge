@@ -100,6 +100,81 @@ public class ApplicationDatabaseRoundTripTests
         Assert.Equal("C:\\b.exe", written["Detection"]!["AlternatePaths"]![0]!.ToString());
     }
 
+    [Theory]
+    [InlineData("Winget")]
+    [InlineData("Chocolatey")]
+    [InlineData("Store")]
+    [InlineData("DirectUrl")]
+    public async Task SaveApplicationAsync_EmptiedSourceField_DropsThatSourceOnly(string emptied)
+    {
+        using TestWorkspace workspace = new TestWorkspace();
+        List<string> captured = [];
+        string other = emptied == "Winget" ? "Chocolatey" : "Winget";
+        ApplicationDatabaseService service = CreateService(workspace, $$"""
+            { "Applications": { "Tool": { "Name": "Tool", "Category": "Utility",
+              "Sources": { "{{emptied}}": "{{SourceValue(emptied)}}", "{{other}}": "{{SourceValue(other)}}" } } } }
+            """, captured);
+        EditableApplicationModel application = (await service.LoadApplicationsAsync()).Single();
+        // An emptied text box writes an empty text, not null.
+        ClearSource(application.Sources, emptied);
+
+        Assert.True((await service.SaveApplicationAsync(application, isNew: false)).Success);
+
+        JsonObject sources = (JsonObject)ReadSavedEntry(captured[0])["Sources"]!;
+        Assert.False(sources.ContainsKey(emptied));
+        Assert.Equal(SourceValue(other), sources[other]!.ToString());
+    }
+
+    [Fact]
+    public async Task SaveApplicationAsync_EverySourceFieldEmptied_IsRefused()
+    {
+        using TestWorkspace workspace = new TestWorkspace();
+        List<string> captured = [];
+        ApplicationDatabaseService service = CreateService(workspace, """
+            { "Applications": { "Tool": { "Name": "Tool", "Category": "Utility",
+              "Sources": { "Winget": "Vendor.Tool" } } } }
+            """, captured);
+        EditableApplicationModel application = (await service.LoadApplicationsAsync()).Single();
+        foreach (string name in new[] { "Winget", "Chocolatey", "Store", "DirectUrl" })
+        {
+            ClearSource(application.Sources, name);
+        }
+
+        Assert.False((await service.SaveApplicationAsync(application, isNew: false)).Success);
+        Assert.Empty(captured);
+    }
+
+    [Fact]
+    public async Task SaveApplicationAsync_StoredSourceOptions_AreKeptAsStored()
+    {
+        using TestWorkspace workspace = new TestWorkspace();
+        List<string> captured = [];
+        const string Winget = """{ "Version": "3.11.9", "Source": "msstore", "AdditionalArgs": "--x" }""";
+        const string Chocolatey = """{ "Version": "1.2", "AdditionalArgs": "--y" }""";
+        ApplicationDatabaseService service = CreateService(workspace, $$"""
+            { "Applications": { "Tool": { "Name": "Tool", "Category": "Utility",
+              "Sources": { "Winget": "Vendor.Tool", "WingetConfig": {{Winget}}, "ChocolateyConfig": {{Chocolatey}} } } } }
+            """, captured);
+        EditableApplicationModel application = (await service.LoadApplicationsAsync()).Single();
+        application.Name = "Renamed";
+
+        await service.SaveApplicationAsync(application, isNew: false);
+
+        JsonObject sources = (JsonObject)ReadSavedEntry(captured[0])["Sources"]!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Winget), sources["WingetConfig"]), sources.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Chocolatey), sources["ChocolateyConfig"]), sources.ToJsonString());
+    }
+
+    private static string SourceValue(string source) => source switch
+    {
+        "Store" => "9WZDNCRFJBMP",
+        "DirectUrl" => "https://example.com/tool.exe",
+        _ => "Vendor.Tool"
+    };
+
+    private static void ClearSource(ApplicationSourcesModel sources, string source)
+        => typeof(ApplicationSourcesModel).GetProperty(source)!.SetValue(sources, string.Empty);
+
     [Fact]
     public async Task SaveApplicationAsync_ChangedMethod_DropsTheOldMethodFields()
     {

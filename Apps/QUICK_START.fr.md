@@ -1,8 +1,8 @@
-# Base d’applications : démarrage rapide
+# Base d'applications : démarrage rapide
 
 [English](QUICK_START.md)
 
-Exécutez ces commandes depuis la racine du dépôt.
+Exécutez ces commandes depuis la racine du dépôt source. `Tools/Validate-AppDatabase.ps1` n'est pas dans le ZIP de la release. Si Windows refuse un script, lancez d'abord `Set-ExecutionPolicy -Scope Process Bypass` dans cette fenêtre.
 
 ## Charger et interroger le catalogue
 
@@ -18,7 +18,7 @@ Get-ApplicationCategories | Format-Table CategoryId, DisplayName, Count
 Get-ApplicationTags
 ```
 
-Les statistiques retournées donnent la taille actuelle du catalogue et le nombre d’entrées vérifiées. Les exemples chiffrés des anciennes versions ne décrivent pas la base actuelle.
+Les statistiques retournées donnent la taille actuelle du catalogue et le nombre d'entrées vérifiées. Les exemples chiffrés des anciennes versions ne décrivent pas la base actuelle.
 
 ## Créer un profil
 
@@ -47,7 +47,7 @@ Get-AllApplications |
     Export-Csv -LiteralPath 'AppDatabase.csv' -NoTypeInformation -Encoding UTF8
 ```
 
-La validation des sources nécessite les gestionnaires de paquets concernés et un accès réseau. Le filtrage du catalogue n’installe rien.
+La validation des sources nécessite les gestionnaires de paquets concernés et un accès réseau. Le filtrage du catalogue n'installe rien.
 
 ## Dépannage
 

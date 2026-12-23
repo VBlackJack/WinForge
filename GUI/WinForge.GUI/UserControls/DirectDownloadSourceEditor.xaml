@@ -20,41 +20,27 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Header with enable toggle -->
-            <Grid Grid.Row="0" Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" Orientation="Horizontal">
-                    <ui:SymbolIcon Symbol="ArrowDownload24"
-                                   Width="24" Height="24"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0"/>
-                    <TextBlock Text="{loc:Loc AppEditor_DirectDownload}"
-                               FontSize="{StaticResource FontSizeBodyLarge}" FontWeight="Medium"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
-
-                <ui:ToggleSwitch Grid.Column="2"
-                                 x:Name="EnableToggle"
-                                 IsChecked="{Binding IsSourceEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                 ToolTip="{loc:Loc SourceEditor_EnableDisable}"
-                                 AutomationProperties.Name="{loc:Loc SourceEditor_EnableDisable}"/>
-            </Grid>
+            <!-- Header -->
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+                <ui:SymbolIcon Symbol="ArrowDownload24"
+                               Width="24" Height="24"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+                <TextBlock Text="{loc:Loc AppEditor_DirectDownload}"
+                           FontSize="{StaticResource FontSizeBodyLarge}" FontWeight="Medium"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
 
             <!-- Download URL -->
             <ui:TextBox Grid.Row="1"
                      Text="{Binding DownloadUrl, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
                      PlaceholderText="{loc:Loc AppEditor_DirectUrl}"
-                     IsEnabled="{Binding IsChecked, ElementName=EnableToggle}"
                      Margin="0,0,0,12"
-                     AutomationProperties.Name="{loc:Loc AppEditor_DirectUrl}"/>
+                     AutomationProperties.Name="{loc:Loc AppEditor_DirectUrl}"
+                         AutomationProperties.HelpText="{loc:Loc SourceEditor_ClearToStop}"/>
 
             <!-- Installer Type and Silent Args Row -->
-            <Grid Grid.Row="2" Margin="0,0,0,12" IsEnabled="{Binding IsChecked, ElementName=EnableToggle}">
+            <Grid Grid.Row="2" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="150"/>
                     <ColumnDefinition Width="16"/>
@@ -83,7 +69,6 @@
             <ui:TextBox Grid.Row="3"
                      Text="{Binding Checksum, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
                      PlaceholderText="{loc:Loc SourceEditor_Checksum}"
-                     IsEnabled="{Binding IsChecked, ElementName=EnableToggle}"
                      Margin="0,0,0,8"
                      AutomationProperties.Name="{loc:Loc SourceEditor_Checksum}"/>
 
@@ -92,19 +77,17 @@
                        Text="{loc:Loc SourceEditor_ChecksumHint}"
                        FontSize="{StaticResource FontSizeCaption}"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       IsEnabled="{Binding IsChecked, ElementName=EnableToggle}"
                        Margin="0,0,0,12"/>
 
             <!-- Expected Publisher -->
             <ui:TextBox Grid.Row="5"
                      Text="{Binding ExpectedPublisher, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
                      PlaceholderText="{loc:Loc SourceEditor_ExpectedPublisher}"
-                     IsEnabled="{Binding IsChecked, ElementName=EnableToggle}"
                      Margin="0,0,0,12"
                      AutomationProperties.Name="{loc:Loc SourceEditor_ExpectedPublisher}"/>
 
             <!-- Test URL Button and Status -->
-            <Grid Grid.Row="6" IsEnabled="{Binding IsChecked, ElementName=EnableToggle}">
+            <Grid Grid.Row="6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>

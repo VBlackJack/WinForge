@@ -65,6 +65,7 @@ $script:CommandToModuleMap = @{
     'Assert-ChocolateyDirectoryTrusted'     = 'Core\ChocolateyTrust.psm1'
     'Assert-ChocolateyItemTrusted'          = 'Core\ChocolateyTrust.psm1'
     'Test-ChocolateyInstalled'              = 'Core\ChocolateyTrust.psm1'
+    'Get-ChocolateyLibraryPath'             = 'Core\ChocolateyTrust.psm1'
 
     # DirectoryConstants.psm1 exports
     'Get-WinForgePath'     = 'Core\DirectoryConstants.psm1'
@@ -72,6 +73,11 @@ $script:CommandToModuleMap = @{
     # DirectoryTrust.psm1 exports
     'Get-DirectoryTrustViolation' = 'Core\DirectoryTrust.psm1'
     'Find-ReparsePointInPath'     = 'Core\DirectoryTrust.psm1'
+    'Get-ProgramDataDirectory'         = 'Core\DirectoryTrust.psm1'
+    'Get-ProgramFilesDirectory'        = 'Core\DirectoryTrust.psm1'
+    'New-ProtectedDirectory'           = 'Core\DirectoryTrust.psm1'
+    'New-ProtectedStagingDirectory'    = 'Core\DirectoryTrust.psm1'
+    'Remove-ProtectedStagingDirectory' = 'Core\DirectoryTrust.psm1'
 
     # FeatureFlags.psm1 exports
     'Test-FeatureEnabled'    = 'Core\FeatureFlags.psm1'

@@ -17,6 +17,7 @@
 #nullable enable
 
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -33,25 +34,6 @@ namespace WinForge.GUI.UserControls;
 public partial class ChocolateySourceEditor : UserControl
 {
     #region Dependency Properties
-
-    /// <summary>
-    /// Identifies the IsSourceEnabled dependency property.
-    /// </summary>
-    public static readonly DependencyProperty IsSourceEnabledProperty =
-        DependencyProperty.Register(
-            nameof(IsSourceEnabled),
-            typeof(bool),
-            typeof(ChocolateySourceEditor),
-            new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
-
-    /// <summary>
-    /// Gets or sets whether this source is enabled.
-    /// </summary>
-    public bool IsSourceEnabled
-    {
-        get => (bool)GetValue(IsSourceEnabledProperty);
-        set => SetValue(IsSourceEnabledProperty, value);
-    }
 
     /// <summary>
     /// Identifies the PackageName dependency property.
@@ -80,10 +62,11 @@ public partial class ChocolateySourceEditor : UserControl
             nameof(Version),
             typeof(string),
             typeof(ChocolateySourceEditor),
-            new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
+            new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
+                static (d, _) => ((ChocolateySourceEditor)d).UpdateHelpText()));
 
     /// <summary>
-    /// Gets or sets the specific version to install.
+    /// Gets or sets the stored version, shown as not applied.
     /// </summary>
     public string Version
     {
@@ -170,11 +153,17 @@ public partial class ChocolateySourceEditor : UserControl
     #endregion
 
     /// <summary>
+    /// Gives the service of the default test. Tests replace it.
+    /// </summary>
+    internal Func<IPackageVerificationService> Verification { get; init; } = ResolveVerificationService;
+
+    /// <summary>
     /// Initializes a new instance of ChocolateySourceEditor.
     /// </summary>
     public ChocolateySourceEditor()
     {
         InitializeComponent();
+        UpdateHelpText();
 
         // Set default test command if none provided
         if (TestCommand == null)
@@ -193,6 +182,17 @@ public partial class ChocolateySourceEditor : UserControl
             editor.TestResult = null;
             editor.TestSuccess = null;
         }
+    }
+
+    /// <summary>
+    /// A screen reader hears, on the field itself, how to drop the source and what is not applied.
+    /// </summary>
+    private void UpdateHelpText()
+    {
+        string help = string.IsNullOrWhiteSpace(Version)
+            ? Loc.SourceEditor_ClearToStop
+            : $"{Loc.SourceEditor_ClearToStop} {Loc.SourceEditor_StoredVersionNotApplied} {Version}";
+        AutomationProperties.SetHelpText(PackageNameTextBox, help);
     }
 
     /// <summary>
@@ -250,7 +250,7 @@ public partial class ChocolateySourceEditor : UserControl
 
         try
         {
-            IPackageVerificationService verificationService = ResolveVerificationService();
+            IPackageVerificationService verificationService = Verification();
 
             if (!await Task.Run(() => verificationService.IsChocolateyAvailable))
             {
@@ -264,7 +264,10 @@ public partial class ChocolateySourceEditor : UserControl
             if (!result.IsSuccess)
             {
                 TestSuccess = false;
-                TestResult = string.Format(Loc.Verify_Error, result.ErrorMessage ?? string.Empty);
+                // "Not checked" already says which tool did not answer, and why.
+                TestResult = result.NotChecked
+                    ? result.ErrorMessage
+                    : string.Format(Loc.Verify_Error, result.ErrorMessage ?? string.Empty);
                 return;
             }
 

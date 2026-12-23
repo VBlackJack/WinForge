@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 
+using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using Moq;
 using WinForge.GUI.Models;
@@ -42,6 +44,9 @@ public sealed class VerificationNotCheckedTests : IDisposable
 
     // Far below the life of the slow program: past it, the answer waited for the tool.
     private static readonly TimeSpan AnswerBound = TimeSpan.FromSeconds(60);
+    // Time enough for the slow program to start on a busy PC.
+    private static readonly TimeSpan ProgramStartBound = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(50);
 
     private readonly TestWorkspace _workspace = new();
 
@@ -224,22 +229,128 @@ public sealed class VerificationNotCheckedTests : IDisposable
     [Fact]
     public async Task AToolPastTheLimit_IsAnsweredWithoutWaitingForItsEnd()
     {
-        PackageVerificationService service = Running(SlowProgram(), TimeSpan.FromSeconds(1));
+        PackageVerificationService service = Running(SlowProgram(), ProgramStartBound);
 
         PackageVerificationResult result = await service.VerifyChocolateyPackageAsync("git").WaitAsync(AnswerBound);
 
         Assert.True(result.NotChecked);
         Assert.Equal(SourceFailed("Chocolatey", Loc.SourceEditor_UrlTestTimeout), result.ErrorMessage);
+        await AssertEnded();
     }
 
     [Fact]
     public async Task ACancelledCaller_EndsTheRun()
     {
         PackageVerificationService service = Running(SlowProgram(), TimeSpan.FromMinutes(1));
-        using CancellationTokenSource caller = new(TimeSpan.FromSeconds(1));
+        using CancellationTokenSource caller = new();
+        Task<PackageVerificationResult> run = service.VerifyChocolateyPackageAsync("git", caller.Token);
+        await Until(() => File.Exists(HeldFile));
+
+        await caller.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(AnswerBound));
+        await AssertEnded();
+    }
+
+    [Fact]
+    public async Task AVersionPastTheLimit_IsNoAnswer_AndItsProgramIsStopped()
+    {
+        PackageVerificationService service = Running(SlowProgram(), ProgramStartBound);
+
+        Assert.Null(await service.AnswersVersionAsync(SlowProgram()).WaitAsync(AnswerBound));
+        await AssertEnded();
+    }
+
+    [Fact]
+    public async Task AVersionPastTheLimit_IsAskedAgain()
+    {
+        // Slow the first time only, then every command ends with 0.
+        string program = Path.Join(_workspace.RootPath, "slowonce.cmd");
+        File.WriteAllText(
+            program,
+            "@echo off\r\nif exist \"%~dp0asked.txt\" exit /b 0\r\necho 1 >\"%~dp0asked.txt\"\r\n"
+                + "ping -n 120 127.0.0.1 >nul\r\n",
+            Encoding.ASCII);
+        PackageVerificationService service = new(null, FakeChocolatey.Absent(), null, ProgramStartBound)
+        {
+            Winget = program
+        };
+
+        PackageVerificationResult first = await service.VerifyWingetPackageAsync("Vendor.Acme").WaitAsync(AnswerBound);
+        PackageVerificationResult second = await service.VerifyWingetPackageAsync("Vendor.Acme").WaitAsync(AnswerBound);
+
+        Assert.True(first.NotChecked);
+        Assert.Equal(SourceFailed("WinGet", Loc.SourceEditor_UrlTestTimeout), first.ErrorMessage);
+        Assert.True(second.Exists);
+    }
+
+    [Fact]
+    public async Task TheCheckOfWinget_DoesNotHoldTheCaller()
+    {
+        using ManualResetEventSlim answer = new();
+        PackageVerificationService service = new(
+            null, FakeChocolatey.Absent(), () => { answer.Wait(AnswerBound); return false; }, TimeSpan.FromMinutes(1));
+
+        Task<PackageVerificationResult> run = service.VerifyWingetPackageAsync("Vendor.Acme");
+
+        Assert.False(run.IsCompleted);
+        answer.Set();
+        Assert.Equal(Loc.Verify_WingetUnavailable, (await run.WaitAsync(AnswerBound)).ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(PackageSource.Store)]
+    [InlineData(PackageSource.DirectUrl)]
+    public async Task AnAddressPastTheLimit_IsNotChecked(PackageSource source)
+    {
+        using HttpClient http = new(new SilentHandler()) { Timeout = TimeSpan.FromMilliseconds(100) };
+        PackageVerificationService service = new(null, FakeChocolatey.Absent(), () => false, TimeSpan.FromMinutes(1))
+        {
+            Http = http
+        };
+
+        ApplicationSourcesVerificationResult result = await service.VerifyAllSourcesAsync(Address(source))
+            .WaitAsync(AnswerBound);
+
+        PackageVerificationResult answer = (result.StoreResult ?? result.DirectUrlResult)!;
+        Assert.True(answer.NotChecked);
+        Assert.True(result.IsUndecided);
+        Assert.Equal(
+            SourceFailed(
+                source == PackageSource.Store ? "Microsoft Store" : Loc.AppEditor_DirectUrl,
+                Loc.SourceEditor_UrlTestTimeout),
+            answer.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(PackageSource.Store)]
+    [InlineData(PackageSource.DirectUrl)]
+    public async Task ACancelledCaller_EndsTheCheckOfAnAddress(PackageSource source)
+    {
+        using HttpClient http = new(new SilentHandler()) { Timeout = TimeSpan.FromMinutes(1) };
+        PackageVerificationService service = new(null, FakeChocolatey.Absent(), () => false, TimeSpan.FromMinutes(1))
+        {
+            Http = http
+        };
+        using CancellationTokenSource caller = new(TimeSpan.FromMilliseconds(100));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => service.VerifyChocolateyPackageAsync("git", caller.Token).WaitAsync(AnswerBound));
+            () => service.VerifyAllSourcesAsync(Address(source), caller.Token).WaitAsync(AnswerBound));
+    }
+
+    private static ApplicationSourcesForVerification Address(PackageSource source) => source == PackageSource.Store
+        ? new(null, null, "9NBLGGH4NNS1", null)
+        : new(null, null, null, "https://example.invalid/setup.exe");
+
+    // Never answers: only a limit or a cancellation ends the request.
+    private sealed class SilentHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
     }
 
     [Fact]
@@ -260,8 +371,39 @@ public sealed class VerificationNotCheckedTests : IDisposable
     private string SlowProgram()
     {
         string program = Path.Join(_workspace.RootPath, "slow.cmd");
-        File.WriteAllText(program, "@echo off\r\nping -n 120 127.0.0.1 >nul\r\n", Encoding.ASCII);
+        // The program and its child hold the file open for as long as they run.
+        File.WriteAllText(program, "@echo off\r\nping -n 120 127.0.0.1 >\"%~dp0held.txt\"\r\n", Encoding.ASCII);
         return program;
+    }
+
+    private string HeldFile => Path.Join(_workspace.RootPath, "held.txt");
+
+    private async Task AssertEnded()
+    {
+        Assert.True(File.Exists(HeldFile), "The program did not start.");
+        await Until(() =>
+        {
+            try
+            {
+                using FileStream free = new(HeldFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        });
+    }
+
+    // Far below the life of the slow program, so it cannot have ended on its own.
+    private static async Task Until(Func<bool> done)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (!done())
+        {
+            Assert.True(waited.Elapsed < AnswerBound, "Still not true.");
+            await Task.Delay(PollDelay);
+        }
     }
 
     private static string SourceFailed(string tool, string reason) => string.Format(Loc.Verify_SourceFailed, tool, reason);

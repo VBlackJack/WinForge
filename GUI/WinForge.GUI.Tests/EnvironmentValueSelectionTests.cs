@@ -20,6 +20,7 @@ using Xunit;
 
 namespace WinForge.GUI.Tests;
 
+[Collection("ChocolateyRoot")]
 public class EnvironmentValueSelectionTests
 {
     [Theory]

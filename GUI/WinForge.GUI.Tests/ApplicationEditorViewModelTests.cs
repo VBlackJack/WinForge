@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using Moq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
 using WinForge.GUI.ViewModels;
@@ -376,6 +377,56 @@ public class ApplicationEditorViewModelTests
         // Assert
         Assert.True(viewModel.VerificationSuccess);
         Assert.NotEmpty(viewModel.VerificationResult);
+    }
+
+    /// <summary>
+    /// An id typed in a source that was empty at opening is verified like any other.
+    /// </summary>
+    [Fact]
+    public async Task VerifySources_IdTypedAfterOpening_IsVerified()
+    {
+        ApplicationSourcesForVerification? received = null;
+        Mock<IPackageVerificationService> verification = new Mock<IPackageVerificationService>();
+        verification
+            .Setup(x => x.VerifyAllSourcesAsync(It.IsAny<ApplicationSourcesForVerification>(), It.IsAny<CancellationToken>()))
+            .Callback<ApplicationSourcesForVerification, CancellationToken>((sources, _) => received = sources)
+            .ReturnsAsync(new ApplicationSourcesVerificationResult(null, null, null, null));
+        ApplicationEditorViewModel viewModel = new ApplicationEditorViewModel(
+            new MockApplicationDatabaseService(), verification.Object, new MockPackageSearchService());
+        await viewModel.InitializeAsync(CreateTestApplication(), isNew: false);
+        viewModel.Application.Sources.Chocolatey = "test-application";
+
+        await viewModel.VerifySourcesCommand.ExecuteAsync(null);
+
+        Assert.NotNull(received);
+        Assert.Equal("Test.Application", received!.Winget);
+        Assert.Equal("test-application", received.Chocolatey);
+    }
+
+    /// <summary>
+    /// The repository is never written behind the user's back.
+    /// </summary>
+    [Fact]
+    public async Task ApplySearchResults_LeaveTheStoredRepositoryAlone()
+    {
+        MockPackageSearchService searchService = new MockPackageSearchService();
+        searchService.SetWingetResults(
+            new PackageSearchResult("Google.Chrome", "Google Chrome", "123.0.0", PackageSource.Winget));
+        searchService.SetStoreResults(
+            new PackageSearchResult("9WZDNCRFJBMP", "Spotify Music", null, PackageSource.Store));
+        ApplicationEditorViewModel viewModel = CreateViewModel(searchService: searchService);
+        await viewModel.InitializeAsync(CreateTestApplication(), isNew: false);
+        viewModel.WingetSearchQuery = "chrome";
+        await viewModel.SearchWingetPackagesCommand.ExecuteAsync(null);
+        viewModel.StoreSearchQuery = "spotify";
+        await viewModel.SearchStorePackagesCommand.ExecuteAsync(null);
+
+        viewModel.ApplyWingetSearchResultCommand.Execute(null);
+        viewModel.ApplyStoreSearchResultCommand.Execute(null);
+
+        Assert.Equal("Google.Chrome", viewModel.Application.Sources.Winget);
+        Assert.Equal("9WZDNCRFJBMP", viewModel.Application.Sources.Store);
+        Assert.Equal(string.Empty, viewModel.Application.Sources.WingetConfig!.Source);
     }
 
     /// <summary>

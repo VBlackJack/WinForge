@@ -126,6 +126,12 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
     public string InstallMethod { get; set; } = string.Empty;
 
     /// <summary>
+    /// ID of the entry this one duplicates, so that saving keeps the fields the editor does
+    /// not carry. Empty otherwise; never written to the catalogue.
+    /// </summary>
+    public string CopiedFromAppId { get; set; } = string.Empty;
+
+    /// <summary>
     /// Whether the entry lacks the package source its installation needs.
     /// </summary>
     public bool IsMissingInstallSource =>
@@ -154,6 +160,7 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
         return new EditableApplicationModel
         {
             AppId = this.AppId,
+            CopiedFromAppId = this.CopiedFromAppId,
             Name = this.Name,
             Category = this.Category,
             Description = this.Description,
@@ -197,9 +204,17 @@ public partial class ApplicationSourcesModel : ObservableValidator
     [StringLength(256, ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Chocolatey_MaxLength), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string? _chocolatey;
 
+    /// <summary>
+    /// A Store id: 12 characters, or "XP" and 12 characters. The editor and the verification use it too.
+    /// </summary>
+    public const string StoreIdPattern = @"^(XP)?[A-Za-z0-9]{12}$";
+
+    /// <summary>The longest id the pattern accepts.</summary>
+    public const int StoreIdMaxLength = 14;
+
     /// <summary>Microsoft Store app ID (e.g., "9NBLGGH4NNS1").</summary>
     [ObservableProperty]
-    [RegularExpression(@"^(XP)?[A-Za-z0-9]{12}$", ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Store_Pattern), ErrorMessageResourceType = typeof(Resources.Resources))]
+    [RegularExpression(StoreIdPattern, ErrorMessageResourceName = nameof(Resources.Resources.Validation_Sources_Store_Pattern), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string? _store;
 
     /// <summary>Direct download URL for the installer.</summary>
@@ -271,11 +286,11 @@ public partial class ApplicationSourcesModel : ObservableValidator
 /// </summary>
 public partial class WingetSourceConfig : ObservableObject
 {
-    /// <summary>Specific version to install (empty = latest).</summary>
+    /// <summary>Version saved by an earlier release: kept as stored, not read by the engine.</summary>
     [ObservableProperty]
     private string _version = string.Empty;
 
-    /// <summary>Winget source repository (e.g., "winget", "msstore").</summary>
+    /// <summary>WinGet repository saved by an earlier release: kept as stored, not read by the engine.</summary>
     [ObservableProperty]
     private string _source = string.Empty;
 
@@ -302,7 +317,7 @@ public partial class WingetSourceConfig : ObservableObject
 /// </summary>
 public partial class ChocolateySourceConfig : ObservableObject
 {
-    /// <summary>Specific version to install (empty = latest).</summary>
+    /// <summary>Version saved by an earlier release: kept as stored, not read by the engine.</summary>
     [ObservableProperty]
     private string _version = string.Empty;
 

@@ -15,6 +15,7 @@
  */
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
@@ -97,6 +98,35 @@ public class SystemInfoServiceImpl : ISystemInfoService
         });
     }
 
+    /// <summary>First build of Windows 11.</summary>
+    private const int FirstWindows11Build = 22000;
+
+    private const string Windows10Name = "Windows 10";
+    private const string Windows11Name = "Windows 11";
+
+    /// <summary>
+    /// Windows 11 still writes "Windows 10" in its registry product name; the build tells them
+    /// apart. Only a leading name is replaced: a Server name stays as it is.
+    /// </summary>
+    internal static string CorrectProductName(string productName, int build) =>
+        build >= FirstWindows11Build && productName.StartsWith(Windows10Name, StringComparison.Ordinal)
+            ? string.Concat(Windows11Name, productName.AsSpan(Windows10Name.Length))
+            : productName;
+
+    /// <summary>
+    /// Writes the Windows name from the three registry texts, any of which may be missing.
+    /// </summary>
+    internal static string ComposeWindowsName(string? productName, string? buildNumber, string? displayVersion)
+    {
+        string name = productName ?? "Windows";
+        if (int.TryParse(buildNumber, NumberStyles.None, CultureInfo.InvariantCulture, out int build))
+        {
+            name = CorrectProductName(name, build);
+        }
+
+        return string.IsNullOrEmpty(displayVersion) ? name : $"{name} ({displayVersion})";
+    }
+
     /// <summary>
     /// Gets Windows version string using native .NET/Registry.
     /// </summary>
@@ -105,13 +135,10 @@ public class SystemInfoServiceImpl : ISystemInfoService
         try
         {
             using RegistryKey? key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            string productName = key?.GetValue("ProductName")?.ToString() ?? "Windows";
-            string? displayVersion = key?.GetValue("DisplayVersion")?.ToString();
-            if (!string.IsNullOrEmpty(displayVersion))
-            {
-                return $"{productName} ({displayVersion})";
-            }
-            return productName;
+            return ComposeWindowsName(
+                key?.GetValue("ProductName")?.ToString(),
+                key?.GetValue("CurrentBuildNumber")?.ToString(),
+                key?.GetValue("DisplayVersion")?.ToString());
         }
         catch
         {

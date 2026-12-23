@@ -110,6 +110,11 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
         {
             string appId = kvp.Key;
             JsonElement appData = kvp.Value;
+            if (appData.ValueKind != JsonValueKind.Object)
+            {
+                _logger.LogWarning($"Unreadable catalogue entry ignored: {appId}");
+                continue;
+            }
 
             ApplicationModel app = new ApplicationModel
             {
@@ -123,9 +128,9 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
 
             // Get priority from DefaultPriority
             if (appData.TryGetProperty("DefaultPriority", out JsonElement priorityProp) &&
-                priorityProp.ValueKind == JsonValueKind.Number)
+                JsonHelper.TryGetWholeNumber(priorityProp, out int priority))
             {
-                app.Priority = priorityProp.GetInt32();
+                app.Priority = priority;
             }
 
             // Get required from DefaultRequired

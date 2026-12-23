@@ -32,6 +32,7 @@ namespace WinForge.GUI.Tests;
 /// <summary>
 /// Tests for AppsViewModel - filtering, scanning, and installation logic.
 /// </summary>
+[Collection("Messenger")]
 public class AppsViewModelTests
 {
     /// <summary>

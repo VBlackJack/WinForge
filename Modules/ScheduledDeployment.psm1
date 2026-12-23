@@ -62,7 +62,7 @@ $script:LegacyTaskFolder = '\Win11Forge\'
 $script:ScheduledDeploymentsPath = Join-Path $script:RepositoryRoot 'Config\scheduled-deployments.json'
 # Parent of this folder receives the same protection. ProgramData\WinForge, used by the published
 # version, is never read, repaired or deleted: any user can add files and folders to it.
-$script:ProfileSnapshotRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'WinForgeProtected\ScheduledProfiles'
+$script:ProfileSnapshotRoot = Join-Path (Get-ProgramDataDirectory) 'WinForgeProtected\ScheduledProfiles'
 # Private copy of the engine executed by the SYSTEM task, one per deployment
 $script:EngineDirectoryName = 'Engine'
 $script:EngineLauncherName = 'Deploy-Win11Environment.ps1'
@@ -855,9 +855,17 @@ function Get-ScheduledDeployment {
     try {
         # Get all WinForge tasks, including legacy Win11Forge tasks so existing schedules remain manageable.
         $tasks = foreach ($taskFolder in @($script:TaskFolder, $script:LegacyTaskFolder)) {
-            Get-ScheduledTask -TaskPath $taskFolder -ErrorAction SilentlyContinue |
+            $queryErrors = @()
+            Get-ScheduledTask -TaskPath $taskFolder -ErrorAction SilentlyContinue -ErrorVariable queryErrors |
                 Where-Object { Test-ScheduledDeploymentTaskName -TaskName $_.TaskName } |
                 Select-Object *, @{ Name = 'ResolvedTaskPath'; Expression = { $taskFolder } }
+            # A folder that was never created holds no schedule; anything else is a failure
+            foreach ($queryError in $queryErrors) {
+                if ($queryError -is [System.Management.Automation.ErrorRecord] -and
+                    $queryError.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound) {
+                    throw $queryError
+                }
+            }
         }
 
         foreach ($task in $tasks) {
@@ -902,12 +910,17 @@ function Get-ScheduledDeployment {
                     $deployment.TriggerType = 'Unknown'
                 }
 
-                # Get trigger time
-                if ($task.Triggers.Count -gt 0) {
-                    $trigger = $task.Triggers[0]
+                # Get trigger time. A task whose trigger was deleted stays listed, to be removed
+                $triggers = @($task.Triggers | Where-Object { $_ })
+                if ($triggers.Count -gt 0) {
+                    $trigger = $triggers[0]
                     if ($trigger.StartBoundary) {
                         $deployment.ScheduledTime = [datetime]$trigger.StartBoundary
                     }
+                }
+                elseif ($deployment.Status -eq 'Pending') {
+                    # Without a trigger it never runs
+                    $deployment.Status = 'Unknown'
                 }
 
                 # Get last run info
@@ -940,8 +953,9 @@ function Get-ScheduledDeployment {
         }
     }
     catch {
+        # An empty list would read as "no schedule"
         $msg = Get-LogString -Key 'scheduledDeployment.error.listFailed' -DefaultValue 'Failed to list scheduled deployments: {Error}' -Parameters @{ Error = $_.Exception.Message }
-        Write-Verbose $msg
+        throw [System.InvalidOperationException]::new($msg, $_.Exception)
     }
 
     return $results

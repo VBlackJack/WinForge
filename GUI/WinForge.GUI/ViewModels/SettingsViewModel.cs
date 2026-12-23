@@ -230,13 +230,13 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Available trigger types for the dropdown.
     /// </summary>
-    public ScheduledTriggerType[] AvailableTriggerTypes { get; } =
+    public ScheduledTriggerOption[] AvailableTriggerTypes { get; } =
     [
-        ScheduledTriggerType.OneTime,
-        ScheduledTriggerType.Daily,
-        ScheduledTriggerType.Weekly,
-        ScheduledTriggerType.AtStartup,
-        ScheduledTriggerType.AtLogon
+        new(ScheduledTriggerType.OneTime, Resources.Resources.ScheduledDeployment_OneTime),
+        new(ScheduledTriggerType.Daily, Resources.Resources.ScheduledDeployment_Type_Daily),
+        new(ScheduledTriggerType.Weekly, Resources.Resources.ScheduledDeployment_Type_Weekly),
+        new(ScheduledTriggerType.AtStartup, Resources.Resources.ScheduledDeployment_AtStartup),
+        new(ScheduledTriggerType.AtLogon, Resources.Resources.ScheduledDeployment_AtLogon)
     ];
 
     #region Error History

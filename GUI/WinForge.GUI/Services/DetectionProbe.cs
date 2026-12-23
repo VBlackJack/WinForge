@@ -670,7 +670,10 @@ public sealed class DetectionProbe : IDetectionProbe
         {
             FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(path);
             string? version = versionInfo.FileVersion ?? versionInfo.ProductVersion;
-            return string.IsNullOrWhiteSpace(version) ? null : version;
+            // Some version resources are written "2, 2, 0, 0"
+            return string.IsNullOrWhiteSpace(version)
+                ? null
+                : RegistryDetectionService.NormalizeVersion(version.Trim());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or Win32Exception or ArgumentException)

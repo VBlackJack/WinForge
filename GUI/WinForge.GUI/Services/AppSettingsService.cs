@@ -886,9 +886,9 @@ public class AppSettings : System.ComponentModel.DataAnnotations.IValidatableObj
 
     /// <summary>
     /// Whether the Version column is visible in the Apps view.
-    /// Hidden by default to reduce visual density.
+    /// The name is new on purpose: older files hold a false that was never applied.
     /// </summary>
-    public bool AppsShowVersionColumn { get; set; } = false;
+    public bool AppsVersionColumnVisible { get; set; } = true;
 
     /// <summary>
     /// Whether the Status column is visible in the Apps view.
@@ -902,15 +902,15 @@ public class AppSettings : System.ComponentModel.DataAnnotations.IValidatableObj
 
     /// <summary>
     /// Whether the Sources column is visible in the Apps view.
-    /// Hidden by default to reduce visual density.
+    /// The name is new on purpose: older files hold a false that was never applied.
     /// </summary>
-    public bool AppsShowSourcesColumn { get; set; } = false;
+    public bool AppsSourcesColumnVisible { get; set; } = true;
 
     /// <summary>
     /// Whether the Logs column is visible in the Apps view.
-    /// Hidden by default, shown after operations.
+    /// The name is new on purpose: older files hold a false that was never applied.
     /// </summary>
-    public bool AppsShowLogsColumn { get; set; } = false;
+    public bool AppsLogsColumnVisible { get; set; } = true;
 
     #endregion
 

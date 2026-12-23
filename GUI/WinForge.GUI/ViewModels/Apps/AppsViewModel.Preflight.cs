@@ -12,6 +12,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Services.PowerShell;
 using WinForge.GUI.Models;
@@ -21,6 +22,12 @@ namespace WinForge.GUI.ViewModels;
 
 public partial class AppsViewModel
 {
+    /// <summary>
+    /// Whether the plan is being computed. The command keeps running while its dialog is open.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isPreparingPreview;
+
     /// <summary>Creates a fresh, read-only preview from current detection and exact catalog definitions.</summary>
     [RelayCommand]
     private async Task PreviewSelectedAsync()
@@ -34,6 +41,7 @@ public partial class AppsViewModel
 
         try
         {
+            IsPreparingPreview = true;
             string encodedIds = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(selected.Select(app => app.AppId))));
             string root = PowerShellValidation.EscapeSingleQuoted(_pathService.RepositoryRoot);
             string destination = _pathService.GetUserDataPath("plans", Guid.NewGuid().ToString("D") + ".json");
@@ -88,12 +96,17 @@ public partial class AppsViewModel
                     .Append(PreflightText(item.GetProperty("Rollback").GetString() ?? "Unknown"));
             }
             preview.AppendLine().AppendLine().Append(PreflightText("SavedAt")).Append(": ").Append(destination);
+            IsPreparingPreview = false;
             await _dialogService.ShowContentAsync(PreflightText("Title"), new Views.DeploymentReportView { DataContext = preview.ToString() });
         }
         catch (Exception ex)
         {
             _logger.LogError("Deployment preview failed.", ex);
             ErrorMessage = PreflightText("PreparationFailed") + " " + ex.Message;
+        }
+        finally
+        {
+            IsPreparingPreview = false;
         }
     }
 

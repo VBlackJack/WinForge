@@ -155,6 +155,7 @@
       "custom_installed": "Installé via {Method}",
       "custom_failed": "Échec de l'installation via {Method}",
       "custom_unknown": "Méthode d'installation inconnue : {Method}",
+      "custom_missing_rule": "L'entrée {Method} n'a pas de Detection.{Property} : rien ne peut être installé",
       "process": {
         "graceful_terminated": "Processus terminé proprement via CloseMainWindow",
         "force_kill": "Arrêt propre échoué - arrêt forcé du processus",
@@ -332,7 +333,8 @@
       "version_recommended": "Recommandé : PowerShell 7+",
       "installing": "Installation de PowerShell 7...",
       "completed": "Installation de PowerShell 7 terminée avec succès",
-      "restart_required": "IMPORTANT : Veuillez relancer ce script dans PowerShell 7 pour une fonctionnalité complète",
+      "restart_required": "Cette session reste dans Windows PowerShell. Un déploiement redémarre de lui-même dans PowerShell 7 ; sinon, lancez pwsh.",
+      "host_is_older": "(cette session utilise Windows PowerShell {Version})",
       "direct_download": "Tentative de téléchargement direct...",
       "install_failed": "Échec de l'installation de PowerShell 7 : {Error}",
       "install_failed_unknown": "Échec de l'installation de PowerShell 7 : Erreur inconnue"
@@ -2055,6 +2057,14 @@
     }
   },
   "security": {
+    "staging": {
+      "refused": "Aucun dossier protégé ne peut être préparé pour l'installateur, rien n'est donc exécuté. {Reason}",
+      "program_data_invalid": "Le dossier ProgramData de ce PC ne peut pas être lu dans le registre : {Value}",
+      "program_files_invalid": "Le dossier Program Files de ce PC ne peut pas être lu dans le registre : {Value}",
+      "link": "{Path} est un lien ou une jonction.",
+      "untrusted": "{Path} peut être modifié par {Accounts}, ou leur appartient.",
+      "exists": "{Path} existe déjà."
+    },
     "archive": {
       "path_traversal_blocked": "Sécurité : Tentative de traversée de chemin bloquée : {Path}",
       "symlink_blocked": "Sécurité : Lien symbolique bloqué dans l'archive : {Path}",
@@ -2165,6 +2175,7 @@
     "validation": {
       "priority_invalid": "La priorite doit etre un entier valide, recu : {Value} ({Type})",
       "required_invalid": "Required doit etre un booleen valide (true/false/0/1), recu : {Value} ({Type})",
+      "list_text": "{Name} ne doit contenir que des valeurs texte",
       "appid_required": "L'identifiant de l'application est requis",
       "appid_format": "L'identifiant de l'application doit commencer par une lettre ou un chiffre et ne contenir que des lettres, chiffres, points, tirets et underscores",
       "appid_exists": "L'identifiant d'application '{AppId}' existe deja",
@@ -2197,7 +2208,10 @@
     },
     "import": {
       "file_not_found": "Fichier introuvable : {Path}",
-      "no_applications": "Aucune application trouvee dans le fichier d'importation"
+      "no_applications": "Aucune application trouvee dans le fichier d'importation",
+      "invalid_entry": "Application '{AppId}' invalide : {Reasons}",
+      "not_an_object": "L'entrée n'est pas une définition d'application",
+      "nothing_accepted": "Aucune application du fichier n'a été acceptée : le catalogue est inchangé"
     },
     "export": {
       "failed": "Echec de l'exportation : {Error}"

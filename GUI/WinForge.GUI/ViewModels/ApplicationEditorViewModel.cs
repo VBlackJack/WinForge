@@ -127,25 +127,25 @@ public partial class ApplicationEditorViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Whether the Winget source is enabled.
+    /// Whether the Winget source takes part in the verification.
     /// </summary>
     [ObservableProperty]
     private bool _wingetEnabled = true;
 
     /// <summary>
-    /// Whether the Chocolatey source is enabled.
+    /// Whether the Chocolatey source takes part in the verification.
     /// </summary>
     [ObservableProperty]
     private bool _chocolateyEnabled = true;
 
     /// <summary>
-    /// Whether the Store source is enabled.
+    /// Whether the Store source takes part in the verification.
     /// </summary>
     [ObservableProperty]
     private bool _storeEnabled = true;
 
     /// <summary>
-    /// Whether the Direct Download source is enabled.
+    /// Whether the Direct Download source takes part in the verification.
     /// </summary>
     [ObservableProperty]
     private bool _directDownloadEnabled = true;
@@ -381,6 +381,11 @@ public partial class ApplicationEditorViewModel : ObservableObject
     /// </summary>
     private void OnApplicationPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (sender is ApplicationSourcesModel sources)
+        {
+            EnableWrittenSource(sources, e.PropertyName);
+        }
+
         IsDirty = true;
         SaveCommand.NotifyCanExecuteChanged();
 
@@ -388,6 +393,28 @@ public partial class ApplicationEditorViewModel : ObservableObject
         if (!string.IsNullOrEmpty(ValidationMessage))
         {
             ValidationMessage = string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// A source takes part in the verification as soon as a text is written in its field.
+    /// </summary>
+    private void EnableWrittenSource(ApplicationSourcesModel sources, string? propertyName)
+    {
+        switch (propertyName)
+        {
+            case nameof(ApplicationSourcesModel.Winget):
+                WingetEnabled |= !string.IsNullOrWhiteSpace(sources.Winget);
+                break;
+            case nameof(ApplicationSourcesModel.Chocolatey):
+                ChocolateyEnabled |= !string.IsNullOrWhiteSpace(sources.Chocolatey);
+                break;
+            case nameof(ApplicationSourcesModel.Store):
+                StoreEnabled |= !string.IsNullOrWhiteSpace(sources.Store);
+                break;
+            case nameof(ApplicationSourcesModel.DirectUrl):
+                DirectDownloadEnabled |= !string.IsNullOrWhiteSpace(sources.DirectUrl);
+                break;
         }
     }
 
@@ -476,9 +503,9 @@ public partial class ApplicationEditorViewModel : ObservableObject
             if (result.HasValidSource)
             {
                 VerificationSuccess = true;
-                // A source that was not checked keeps "all verified" from being true.
+                // A source that is missing or was not checked keeps "all verified" from being true.
                 VerificationResult = string.Format(
-                    result.NotCheckedReason is null ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
+                    result.AllSourcesValid ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
                     result.ValidSourceCount,
                     result.CheckedCount);
             }
@@ -538,19 +565,20 @@ public partial class ApplicationEditorViewModel : ObservableObject
             return;
         }
 
-        if (!_packageSearchService.IsWingetAvailable)
-        {
-            WingetSearchStatus = Loc.Verify_WingetUnavailable;
-            WingetSearchResults.Clear();
-            SelectedWingetSearchResult = null;
-            return;
-        }
-
         IsWingetSearching = true;
         WingetSearchStatus = Loc.AppEditor_Searching;
 
         try
         {
+            // The first answer starts winget: not on the UI thread.
+            if (!await Task.Run(() => _packageSearchService.IsWingetAvailable))
+            {
+                WingetSearchStatus = Loc.Verify_WingetUnavailable;
+                WingetSearchResults.Clear();
+                SelectedWingetSearchResult = null;
+                return;
+            }
+
             IReadOnlyList<PackageSearchResult> results = await _packageSearchService.SearchWingetAsync(query, PackageSearchLimit);
             SetSearchResults(WingetSearchResults, results);
 
@@ -631,19 +659,20 @@ public partial class ApplicationEditorViewModel : ObservableObject
             return;
         }
 
-        if (!_packageSearchService.IsWingetAvailable)
-        {
-            StoreSearchStatus = Loc.Verify_WingetUnavailable;
-            StoreSearchResults.Clear();
-            SelectedStoreSearchResult = null;
-            return;
-        }
-
         IsStoreSearching = true;
         StoreSearchStatus = Loc.AppEditor_Searching;
 
         try
         {
+            // The first answer starts winget: not on the UI thread.
+            if (!await Task.Run(() => _packageSearchService.IsWingetAvailable))
+            {
+                StoreSearchStatus = Loc.Verify_WingetUnavailable;
+                StoreSearchResults.Clear();
+                SelectedStoreSearchResult = null;
+                return;
+            }
+
             IReadOnlyList<PackageSearchResult> results = await _packageSearchService.SearchStoreAsync(query, PackageSearchLimit);
             SetSearchResults(StoreSearchResults, results);
 
@@ -676,14 +705,6 @@ public partial class ApplicationEditorViewModel : ObservableObject
         if (SelectedWingetSearchResult == null || Application?.Sources == null) return;
 
         Application.Sources.Winget = SelectedWingetSearchResult.PackageId;
-        Application.Sources.WingetConfig ??= new WingetSourceConfig();
-
-        if (string.IsNullOrWhiteSpace(Application.Sources.WingetConfig.Source))
-        {
-            Application.Sources.WingetConfig.Source = "winget";
-        }
-
-        WingetEnabled = true;
         PrefillMetadataFromSearchResult(SelectedWingetSearchResult);
         WingetSearchStatus = string.Format(Loc.AppEditor_SearchApplied, SelectedWingetSearchResult.PackageId);
     }
@@ -704,7 +725,6 @@ public partial class ApplicationEditorViewModel : ObservableObject
         Application.Sources.Chocolatey = SelectedChocolateySearchResult.PackageId;
         Application.Sources.ChocolateyConfig ??= new ChocolateySourceConfig();
 
-        ChocolateyEnabled = true;
         PrefillMetadataFromSearchResult(SelectedChocolateySearchResult);
         ChocolateySearchStatus = string.Format(Loc.AppEditor_SearchApplied, SelectedChocolateySearchResult.PackageId);
     }
@@ -723,14 +743,6 @@ public partial class ApplicationEditorViewModel : ObservableObject
         if (SelectedStoreSearchResult == null || Application?.Sources == null) return;
 
         Application.Sources.Store = SelectedStoreSearchResult.PackageId;
-        Application.Sources.WingetConfig ??= new WingetSourceConfig();
-
-        if (string.IsNullOrWhiteSpace(Application.Sources.WingetConfig.Source))
-        {
-            Application.Sources.WingetConfig.Source = "msstore";
-        }
-
-        StoreEnabled = true;
         PrefillMetadataFromSearchResult(SelectedStoreSearchResult);
         StoreSearchStatus = string.Format(Loc.AppEditor_SearchApplied, SelectedStoreSearchResult.PackageId);
     }

@@ -17,6 +17,16 @@ dotnet test GUI\WinForge.GUI.UITests\WinForge.GUI.UITests.csproj --configuration
 
 Screenshots are written to `WINFORGE_UIA_ARTIFACTS` when set, otherwise to a timestamped folder under `%TEMP%\WinForge\UIA`.
 
+## Package mode
+
+Set `WINFORGE_UIA_PACKAGE_EXE` to the `GUI\WinForge.GUI.exe` of an extracted release package: the tests start that executable instead of the build output. It requires administrator rights, so run the tests from an elevated shell.
+
+Package mode **overwrites the settings and the profiles of the current user**. It only writes on a GitHub-hosted runner, or when `WINFORGE_UIA_DISPOSABLE_COMPUTER` holds the name of the machine. Use a disposable machine.
+
+It adds the screenshots of every page in English and French at two widths, and the upgrade from the data of version 2026090801. The keyboard shortcut test runs in both modes; outside package mode it requires that the welcome dialog was closed once.
+
+The workflow `release-acceptance.yml` runs this mode against the package of a chosen CI run.
+
 ## Winsight smoke
 
 WinSight is the preferred opt-in smoke harness for exploratory desktop checks.

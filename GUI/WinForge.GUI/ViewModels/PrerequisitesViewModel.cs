@@ -51,6 +51,7 @@ public partial class PrerequisitesViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsWingetMissing), nameof(PowerShellVersionText),
         nameof(WingetVersionText), nameof(ChocolateyVersionText),
         nameof(HasStatus), nameof(IsStatusCheckFailed))]
+    [NotifyCanExecuteChangedFor(nameof(InstallPrerequisitesCommand))]
     private PrerequisitesStatus? _status;
 
     /// <summary>
@@ -198,7 +199,7 @@ public partial class PrerequisitesViewModel : ViewModelBase
     /// <summary>
     /// Installs all missing prerequisites.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanInstallPrerequisites))]
     private async Task InstallPrerequisitesAsync()
     {
         // Both installations of this page hold the gate under the same owner.
@@ -352,6 +353,10 @@ public partial class PrerequisitesViewModel : ViewModelBase
             await _dialogService.ShowInfoAsync(Loc.Prerequisites_Title, message);
         }
     }
+
+    // WinGet does not count: this cannot install it. An unread or refused state keeps the button.
+    private bool CanInstallPrerequisites() =>
+        Status is not { CheckFailed: false, PowerShell7Installed: true, ChocolateyUsable: true };
 
     private bool CanInstallSelectedRuntimes() =>
         !IsInstalling && !IsDetectingRuntimes && Runtimes.Any(row => row.IsSelected && row.CanSelect);

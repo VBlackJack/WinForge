@@ -113,6 +113,15 @@ public partial class ScheduledDeploymentModel : ObservableValidator
 }
 
 /// <summary>
+/// One entry of the schedule type list, worded in the current language.
+/// </summary>
+public sealed record ScheduledTriggerOption(ScheduledTriggerType Value, string Text)
+{
+    // Screen readers take the name of a list item from here
+    public override string ToString() => Text;
+}
+
+/// <summary>
 /// Types of scheduled triggers.
 /// </summary>
 public enum ScheduledTriggerType

@@ -2,18 +2,32 @@
 
 [English](CHANGELOG.md)
 
-La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d’origine restent consultables dans l’historique Git.
+La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d'origine restent consultables dans l'historique Git.
 
-## [Non publié]
+## [2026122301] - 2026-12-23
+
+### Avant de mettre à jour
+
+Fermez WinForge et extrayez la nouvelle version dans un autre dossier. Ensuite :
+
+1. Planifications faites avec une version précédente : notez le profil, le type et l'heure de chacune (et la date d'une planification unique) dans la version précédente. Une planification hebdomadaire faite dans cette version s'exécute le lundi. Depuis un autre dossier, la nouvelle version affiche chacune comme une planification unique.
+2. Supprimez-les.
+3. Recréez-les. Une planification garde la version de WinForge avec laquelle elle a été créée : refaites les étapes 1 à 3 après chaque mise à jour suivante. Les planifications ont besoin de PowerShell 7.
+4. Seulement quand toutes les anciennes planifications sont supprimées et recréées, un administrateur peut supprimer l'ancien dossier `%ProgramData%\WinForge\ScheduledProfiles`.
+
+- **Profils fournis** : l'application utilise encore les copies de la version précédente, faites à son premier démarrage dans `%LOCALAPPDATA%\WinForge\Profiles`. Pour avoir les nouveaux, fermez WinForge et déplacez `Base.json`, `Office.json`, `Gaming.json`, `Enterprise.json` et `Personnel.json` hors de ce dossier. Vos modifications restent dans les fichiers déplacés.
+- **Vos fichiers** : copiez les profils que vous aviez placés vous-même dans le dossier `Profiles` de la version précédente vers le dossier `Profiles` de la nouvelle, et reportez vos modifications du catalogue. Le catalogue sélectionne une seule application à la fois : dans l'ancienne version, exportez une par une les applications que vous avez ajoutées (**Exporter**, **Exporter la sélection**), chacune dans son propre fichier, puis utilisez **Importer** sur chaque fichier dans la nouvelle version et choisissez **Ignorer les doublons**. Pour une application fournie que vous avez modifiée, refaites la modification dans la nouvelle version : **Remplacer les existantes** ramène toute l'ancienne entrée, avec son téléchargement, son empreinte et sa détection.
+- **Vos scripts** : ajoutez `-ApplySystemConfig` (réglages Windows et menu Démarrer) ou `-ApplyStartupBlacklist` (entrées de démarrage) s'ils doivent modifier Windows. Sans eux, un déploiement installe seulement des applications.
+- **Codes de sortie en ligne de commande** : le déploiement renvoie 1 quand une application ou un changement Windows demandé a échoué, quand le profil ne peut pas être chargé, ou sans droits administrateur. Un redémarrage nécessaire ne donne pas de code d'erreur.
 
 ### Ajouté
 
 - Sélectionner les applications à mettre à jour, réessayer les échecs, exporter ou importer une sélection.
-- La page Prérequis liste les runtimes qu'un PC neuf peut demander (.NET Desktop 8, 9, 10 et 11, Visual C++ x64 et x86, Java 21), avec leur fin de prise en charge, et installe ceux qui sont cochés en un clic.
+- La page Prérequis liste les runtimes qu'un PC neuf peut demander (.NET Desktop 8, 9, 10 et 11, Visual C++ x64 et x86, Java 21), avec la fin de prise en charge de chaque version de .NET, et installe ceux qui sont cochés en un clic.
 
 ### Sécurité
 
-- Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation. L'ancien dossier `%ProgramData%\WinForge\ScheduledProfiles` n'est plus utilisé et peut être supprimé par un administrateur.
+- Les déploiements planifiés s'exécutent en SYSTEM depuis une copie protégée du moteur et des profils, qu'un utilisateur standard ne peut pas modifier. **Recréez les planifications faites avec une version précédente** : elles s'exécutent encore depuis le dossier d'installation (voir "Avant de mettre à jour").
 - La suppression d'une planification n'efface des fichiers que dans un dossier que les utilisateurs standard ne peuvent pas modifier.
 - Chocolatey n'est plus installé dans un dossier qu'un utilisateur standard a préparé ou peut modifier, et un réglage utilisateur ne peut plus choisir ce dossier.
 - Les fichiers d'un déploiement planifié appartiennent aux administrateurs, et la planification est refusée sinon.
@@ -21,27 +35,46 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Un Chocolatey dont les fichiers appartiennent à un compte administrateur est accepté, et un Chocolatey refusé est signalé comme tel et n'est pas exécuté pendant l'installation des prérequis.
 - Les exécutions élevées de l'application, du moteur et des outils contrôlent Chocolatey à chaque fois avant de l'exécuter. Elles refusent un programme qu'un utilisateur standard pourrait modifier ou remplacer, qui n'est pas sur un disque fixe du PC, ou auquel on accède par un lien. Le programme que lance son raccourci est contrôlé aussi, et une valeur utilisateur de son dossier de réglages est ignorée.
 - Un Chocolatey refusé est signalé avec la raison, jamais comme non installé. Les installations continuent avec les autres sources, une mise à jour ou une désinstallation d'un paquet qu'il détient dit pourquoi elle n'a pas été lancée, et WinGet fonctionne comme avant. Quand WinGet a tenté une désinstallation et échoué, c'est cet échec qui est signalé, sauf si Chocolatey détient le paquet. Une vérification de sources qui n'a pas pu interroger Chocolatey ou WinGet, ou n'en a pas eu de réponse, affiche "non vérifié" avec la raison. Une entrée sans source valide garde alors son état au lieu d'être marquée invalide. Un Chocolatey non installé ne compte pas quand une autre source a été vérifiée.
+- Dans une session élevée, les installateurs que WinForge télécharge lui-même (téléchargements directs, paquet Chocolatey, MSI de PowerShell 7) sont préparés dans un nouveau dossier de `%ProgramFiles%\WinForge-staging` que seuls les administrateurs peuvent modifier, puis supprimés. Après chaque installateur EXE ou ZIP que WinForge télécharge lui-même, son dossier temporaire reste, au cas où un programme qu'il a lancé l'utilise encore. Seuls les administrateurs et le compte qui l'a lancé peuvent le lire, et une exécution ultérieure qui télécharge un installateur le supprime quand il a plus d'un jour.
+- Les téléchargements directs de Git, Epic Games Launcher, balenaEtcher et Tabby sont contrôlés avec une empreinte SHA256 enregistrée.
 
 ### Corrigé
 
-- Une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP. Un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts.
-- Les déploiements en ligne de commande et planifiés fonctionnent de nouveau : le script de déploiement s'arrêtait à son premier message. Une planification créée avec une ancienne version peut donc commencer à installer des applications après la mise à jour.
+- L'import d'applications dans le catalogue, depuis l'application ou en ligne de commande, fonctionne de nouveau : il échouait sur tout fichier contenant une application valide. Une entrée refusée est ignorée avec son motif et les autres sont importées, et rien n'est écrit quand le catalogue actuel ne peut pas être lu. Des étiquettes ou des restrictions qui ne sont pas du texte, et une priorité qui n'est pas un nombre entier, sont refusées. Une entrée qui n'a que l'ancien champ `SHA256` garde son contrôle d'empreinte, et une entrée illisible du catalogue ne masque plus les autres sur la page **Applications**.
+- Dans le catalogue, l'ajout ou la duplication d'une application n'annonce plus un échec après l'avoir enregistrée, et l'ajout peut être annulé.
+- Annuler une suppression dans le catalogue ramène l'entrée complète, et non une entrée réduite.
+- Changer l'adresse de téléchargement d'une application dans le catalogue ne remet plus l'ancienne empreinte.
+- Une application à source unique, enregistrée dans le catalogue, peut maintenant être installée et mise à jour.
+- Le téléchargement direct d'une application détectée par une commande ou par un paquet du Store est maintenant lancé quand WinGet et Chocolatey échouent.
+- Dans le catalogue, une application qui active une fonctionnalité Windows sans nommer cette fonctionnalité échoue maintenant avec cette raison.
+- Une modification faite dans le catalogue atteint la page **Applications**, la détection et la recherche de mises à jour sans redémarrage, ou dès la fin de l'opération en cours. Une application retirée du catalogue entre-temps échoue seule, et le reste du lot est installé. Une planification existante garde le catalogue avec lequel elle a été créée : recréez-la.
+- "Toutes les sources vérifiées" ne s'affiche que si chaque source contrôlée est valide.
+- Un export en échec donne maintenant sa raison, et les raisons d'erreur renvoyées par Windows gardent leurs accents.
+- Les identifiants Microsoft Store qui commencent par XP, comme ceux de PowerToys et d'OBS Studio, sont acceptés par la vérification et peuvent être saisis ou collés en entier dans l'éditeur d'application.
+- Dans l'application, une version téléchargée avec un navigateur installe les applications sans avoir à débloquer le ZIP, et un message clair s'affiche quand une stratégie de groupe Windows refuse encore les scripts. En ligne de commande, la stratégie d'exécution de PowerShell s'applique toujours au script.
+- Les déploiements en ligne de commande et planifiés fonctionnent de nouveau : le script de déploiement s'arrêtait à son premier message. Si les nouveaux fichiers remplacent les anciens dans le même dossier, une planification créée avec une ancienne version peut donc commencer à installer des applications.
+- Les paquets WinGet dont l'identifiant contient un `+`, comme Notepad++ et les redistribuables Visual C++ 2015+, peuvent être vérifiés, et leurs mises à jour recherchées.
+- La première vérification de la présence de WinGet ne fige plus la fenêtre, et s'arrête à la même limite de temps qu'une recherche. Après un tel dépassement, la recherche de paquets interroge de nouveau WinGet au lieu de le dire indisponible jusqu'au redémarrage.
+- Une page du Microsoft Store ou une adresse de téléchargement trop lente, ou qui ne répond pas, est signalée "non vérifiée" : elle n'annule plus toute la vérification et ne compte plus comme une source invalide.
+- La mention des modifications non enregistrées de l'éditeur d'application passe à la ligne au lieu d'être coupée.
 - La réparation des sources ne désactive plus la vérification des empreintes des installateurs.
 - Les résultats d'installation disent la vérité : un installateur arrêté à sa limite de temps est signalé comme tel et aucun second installateur ne démarre par-dessus, une réinstallation forcée réinstalle vraiment, et une mise à jour qu'aucune source ne propose n'est plus comptée comme un échec.
 - Quand Windows Installer est occupé, WinForge attend puis le signale, pour les mises à jour comme pour les installations.
 - L'avis de redémarrage reste dans le résumé jusqu'à sa fermeture, et un lot annulé garde son résumé.
 - Un prérequis en échec n'arrête plus les suivants, et ceux qui ont échoué sont nommés.
-- Une application déjà présente n'est plus supprimée quand un déploiement est annulé.
+- Sous Windows PowerShell 5.1 aussi, le résumé des prérequis trouve PowerShell 7 au lieu de le dire absent.
+- L'installation des prérequis ou des outils est plus rapide : WinForge ne marque plus de pause de plus d'une minute après chaque installation.
+- Une application déjà présente n'est plus supprimée lors du retour arrière d'un déploiement.
 - Un réglage Windows qui n'a pas pu être appliqué est signalé et le déploiement se termine en erreur, au lieu d'un succès.
 - Un réglage hérité est fusionné clé par clé : un profil enfant ne fait plus disparaître les autres réglages de son parent.
 - Une planification garde son heure locale au changement d'heure.
-- Une tâche planifiée illisible ne masque plus les autres.
+- Une tâche planifiée illisible ne masque plus les autres. Une tâche qui a perdu son déclencheur reste dans la liste avec un état inconnu et peut être supprimée, et un échec de lecture des tâches planifiées est signalé au lieu d'afficher une liste vide.
 - Une application est affichée comme installée seulement si elle est vraiment là : un nom simplement ressemblant ne compte plus. L'application et le moteur donnent maintenant la même réponse.
 - Dans l'application, une détection en échec, trop longue ou refusée n'est plus prise pour une application absente.
 - Un runtime Java ne fait plus passer le kit de développement Temurin pour installé.
 - Une mise à jour n'est proposée que pour l'édition que le catalogue met à jour. Python 3.13 ne se voit plus proposer une mise à jour qui modifiait Python 3.12.
 - L'éditeur d'application conserve tous les champs qu'il n'affiche pas, et écrit l'empreinte du téléchargement là où le moteur la vérifie.
-- Enregistrer un profil conserve les applications que le catalogue ne connaît pas.
+- Enregistrer un profil conserve les applications que le catalogue ne connaît pas. Quand un profil existant est remplacé, sa version précédente est gardée dans un fichier `.json.bak`. La ligne de commande accepte les accents et les espaces dans un nom de profil.
 - mpv.net n'installe plus un autre lecteur, mpv, quand WinForge passe par Chocolatey.
 - Une seule opération à la fois, et fermer WinForge pendant un travail demande confirmation.
 - Le nom d'un profil, d'une application ou d'un dossier ne peut plus faire exécuter une commande.
@@ -50,22 +83,35 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Les réglages et les favoris ne se perdent plus ; un fichier de réglages illisible est mis de côté et signalé.
 - WinForge ne s'ouvre qu'une fois par session, et les applications lancées depuis lui ne sont pas en administrateur.
 - Une désinstallation qui laisse une entrée dans Chocolatey le dit et donne la commande à lancer.
-- Les anciennes planifications sont à recréer, les refus affichent leur cause et une heure passée est rejetée.
-- Une détection qui n'a pas abouti est journalisée, et une vérification en échec garde les mises à jour connues.
+- Les anciennes planifications sont signalées comme à recréer dans la liste et les refus affichent leur cause. Une planification unique dans le passé est rejetée, et une planification quotidienne ou hebdomadaire commence à sa prochaine occurrence.
+- Dans l'application, l'heure saisie pour une planification est prise en compte, et une planification hebdomadaire s'exécute le jour de la date choisie au lieu de toujours le lundi.
+- Une détection qui n'a pas abouti est journalisée, et une vérification des mises à jour en échec garde les mises à jour connues.
+- F1 et Ctrl+1 à Ctrl+7 fonctionnent dès le démarrage.
+- Le menu des colonnes masque et affiche vraiment les colonnes ; elles sont toutes visibles par défaut.
+- La dernière page est mémorisée après un clic aussi.
+- Windows 11 est nommé correctement, et les dates de "Journaux" suivent le format régional.
+- L'aperçu du plan montre sa progression, et "Historique des exécutions" le dit quand il n'y en a aucune. En français, son bouton s'appelle maintenant "Aperçu du plan".
+- "Installer les outils" est désactivé quand Chocolatey et PowerShell 7 sont présents.
+- La page de création de profil (`Tools/ProfileCreator.html`, seulement dans le dépôt des sources) ouvre un profil qui contient des réglages Windows au lieu de s'arrêter sur une erreur, et conserve les valeurs qu'elle n'affiche pas. Sa commande contient `-ApplySystemConfig` seulement quand ces réglages sont remplis.
 
 ### Modifié
 
-- Les exécutions sans assistance installent .NET Desktop 10 à la place de .NET 6, 8 et 9. Ajouter `DotNetDesktopRuntime8` à un profil fait revenir .NET 8. Le pack de développement .NET Framework n'est plus installé.
-- Le bouton des outils installe seulement Chocolatey et PowerShell 7. PowerShell 7 et Chocolatey ne sont plus dits requis, et seul un WinGet absent bloque le tableau de bord.
-- Un déploiement en ligne de commande installe seulement des applications. Les réglages Windows et le menu Démarrer ne sont modifiés qu'avec `-ApplySystemConfig`, qui liste d'abord chaque changement ; `-TestMode` les liste sans rien modifier.
-- Les profils ne contiennent plus que des réglages réellement appliqués par WinForge. Le profil Enterprise n'annonce plus de durcissement, de politique de mots de passe, d'audit ou de conformité, qui n'étaient jamais appliqués.
+- L'éditeur d'application n'affiche plus les interrupteurs "Activer/Désactiver cette source d'installation", la version de WinGet et de Chocolatey, ni le dépôt WinGet : ils n'avaient aucun effet sur les installations. Pour ne plus utiliser une source, videz son identifiant ou son adresse. Une version enregistrée avec un WinForge précédent reste dans l'entrée et est affichée comme non appliquée.
+- Les exécutions sans assistance installent .NET Desktop 10 à la place de .NET 6, 8 et 9. La prise en charge de .NET 8 et de .NET 9 s'est terminée le 2026-11-10 ; si une application a encore besoin de .NET 8, ajoutez `DotNetDesktopRuntime8` à un profil. Le pack de développement .NET Framework n'est plus installé.
+- Le SDK .NET du catalogue est la version 10 au lieu de la 9. Un PC qui n'a qu'un SDK .NET plus ancien est maintenant affiché sans lui, et le profil Personnel installe la version 10.
+- À son premier démarrage sur un Windows affiché en français, WinForge utilise le français au lieu de l'anglais. Une mise à jour garde la langue enregistrée : changez-la dans "Paramètres" si besoin.
+- Le bouton des outils installe seulement Chocolatey et PowerShell 7. PowerShell 7 et Chocolatey ne sont plus dits requis, et seul un WinGet absent bloque le tableau de bord. Un déploiement planifié a toujours besoin de PowerShell 7, et sans lui `-Parallel` installe les applications une par une.
+- Un déploiement en ligne de commande, planifié ou par l'API installe seulement des applications. Les réglages Windows et le menu Démarrer ne sont modifiés qu'avec `-ApplySystemConfig`, qui liste d'abord chaque changement ; `-TestMode` les liste sans rien modifier. Les déploiements planifiés ou par l'API n'ont pas cette option.
+- Les profils ne contiennent plus que des réglages appliqués par WinForge, sauf `WindowsDefender`, qui ne change rien. Le profil Enterprise n'annonce plus de durcissement, de politique de mots de passe, d'audit ou de conformité, qui n'étaient jamais appliqués.
+- Dans vos propres profils, un réglage que WinForge ne connaît pas n'est pas appliqué, et `-ApplySystemConfig` le signale. `DeveloperOptimizations` a été retiré : utilisez `GamingOptimizations`, qui faisait la même chose. `DisableWidgets` masque maintenant les widgets pour tous les comptes du PC.
 - Les serveurs DNS ne sont modifiés que sur les cartes réseau utilisées, jamais sur un VPN ni sur un PC joint à un domaine. Les valeurs précédentes sont écrites dans le journal du déploiement.
-- La liste noire du démarrage n'est appliquée qu'avec `-ApplyStartupBlacklist`, et les entrées retirées peuvent être restaurées.
-- Le catalogue passe de 195 à 203 applications. Ajouts : System Informer, Yubico Authenticator, .NET Desktop Runtime 10 et 11, Eclipse Temurin JRE 21, Visual C++ x86, GitHub Desktop, Ubisoft Connect, LocalSend, ONLYOFFICE et ChatGPT. Retraits, faute de source valide : LDPlayer, Windsurf et Perplexity.
-- System Informer remplace Process Hacker, et Yubico Authenticator remplace YubiKey Manager, dans les profils fournis.
+- La liste noire du démarrage n'est appliquée qu'avec `-ApplyStartupBlacklist`. Les entrées retirées sont enregistrées dans `%LOCALAPPDATA%\WinForge\Backups\Startup` et peuvent être restaurées à la main.
+- Le catalogue passe de 195 à 203 applications. Ajouts : System Informer, Yubico Authenticator, .NET Desktop Runtime 10 et 11, Eclipse Temurin JRE 21, Visual C++ x86, GitHub Desktop, Ubisoft Connect, LocalSend, ONLYOFFICE et ChatGPT. Retraits, faute de source valide : LDPlayer, Windsurf et Perplexity ; vos propres profils les ignorent avec un avertissement.
+- System Informer remplace Process Hacker, et Yubico Authenticator remplace YubiKey Manager, dans les profils fournis. Le profil Enterprise n'installe plus Azure Data Studio, qui reste dans le catalogue, et le profil Personnel n'installe plus LDPlayer.
 - Les contrôles hebdomadaires ont leur propre workflow : une période calme ne coupe plus les contrôles obligatoires des pull requests.
 - Une couverture absente ou insuffisante et les fichiers non analysés font maintenant échouer la construction.
 - Le rapport de fraîcheur du catalogue ignore les sources déjà déclarées indisponibles et signale les identifiants du Store déclarés comme paquets winget.
+- Un test du paquet de version s'exécute sur une machine GitHub jetable : le workflow "Release acceptance", lancé à la main avec le numéro d'une exécution de la CI. Il n'accepte qu'une exécution réussie de la CI pour une version non encore publiée, et exige des sources saines et des dossiers de téléchargement protégés. `Tools/Test-GuestAcceptance.ps1` accepte une VM VMware ou une machine hébergée par GitHub.
 
 ## [2026090801] - 2026-09-08
 

@@ -30,6 +30,7 @@ namespace WinForge.GUI.Tests;
 /// A name stays one string literal in every script, whatever quotes it holds. The scripts
 /// are only parsed, never run.
 /// </summary>
+[Collection("Messenger")]
 public sealed class ScriptQuotingTests
 {
     private const string Crafted = "x\u2019; $global:hit = 1; \u2019";

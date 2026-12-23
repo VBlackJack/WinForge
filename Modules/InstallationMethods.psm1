@@ -102,6 +102,8 @@ if (-not (Get-Command -Name Get-InstalledAppVersion -ErrorAction SilentlyContinu
 
 # Only a judged choco is run
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+# Installers are prepared where only administrators can change them
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1') -ErrorAction Stop
 
 # === TIMEOUT CONFIGURATION ===
 # A retry after a busy installer needs at least this long, or it is only killed.
@@ -143,13 +145,17 @@ $script:WingetFinalFailureExitCodes = @(
 # Import TimeoutSettings module for centralized timeout configuration
 $script:TimeoutSettingsPath = Join-Path $script:RepositoryRoot 'Core\TimeoutSettings.psm1'
 if (Test-Path -Path $script:TimeoutSettingsPath) {
-    Import-Module -Name $script:TimeoutSettingsPath -Force -ErrorAction SilentlyContinue
+    Import-Module -Name $script:TimeoutSettingsPath -ErrorAction SilentlyContinue
 }
+
+# TEMP of the installers started by the current direct download, or $null to inherit it
+$script:InstallerTemporaryFolder = $null
 
 # Time budget of one application, all package manager attempts included. It is the slowest
 # configured install timeout (45 minutes by default), so a long install still finishes and
 # the total stays below the GUI limit, which is that value plus 150 seconds of headroom.
 # Nothing else is started after a timeout: the first installer may still be running.
+
 function Get-InstallTimeBudget {
     <#
     .SYNOPSIS
@@ -831,6 +837,11 @@ function Start-ProcessWithTimeout {
     )
 
     try {
+        # By its bare name, Start-Process would look for it through PATH before System32
+        if ($FilePath -eq 'msiexec.exe') {
+            $FilePath = [System.IO.Path]::Combine([Environment]::SystemDirectory, 'msiexec.exe')
+        }
+
         $processParams = @{
             FilePath = $FilePath
             NoNewWindow = $NoNewWindow.IsPresent
@@ -841,7 +852,17 @@ function Start-ProcessWithTimeout {
             $processParams['ArgumentList'] = $ArgumentList
         }
 
-        $process = Start-Process @processParams
+        $process = if ($script:InstallerTemporaryFolder) {
+            # Given to the child alone: parallel installations share the environment of this process
+            $startInfo = [System.Diagnostics.ProcessStartInfo]::new($FilePath, ($ArgumentList -join ' '))
+            $startInfo.UseShellExecute = $false
+            $startInfo.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+            $startInfo.EnvironmentVariables['TEMP'] = $script:InstallerTemporaryFolder
+            $startInfo.EnvironmentVariables['TMP'] = $script:InstallerTemporaryFolder
+            [System.Diagnostics.Process]::Start($startInfo)
+        } else {
+            Start-Process @processParams
+        }
 
         # Wait for process with timeout
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
@@ -1154,7 +1175,7 @@ function Invoke-FileDownloadWithProgress {
             Remove-Item -Path $OutputPath -Force -ErrorAction SilentlyContinue
         }
         try {
-            $curlPath = [System.IO.Path]::Combine($env:SystemRoot, 'System32', 'curl.exe')
+            $curlPath = [System.IO.Path]::Combine([Environment]::SystemDirectory, 'curl.exe')
             if (Test-Path $curlPath) {
                 Write-Output "[INFO] $(Get-LogString -Key 'download.method.curl')"
                 Write-Status -Message (Get-LogString -Key 'download.method.curl') -Level 'Verbose'
@@ -1163,6 +1184,8 @@ function Invoke-FileDownloadWithProgress {
                 # Build curl arguments - User-Agent must be quoted due to spaces
                 $userAgent = '"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0"'
                 $curlArgs = @(
+                    # First, or ignored: the user's .curlrc could name files to write as administrator
+                    '-q'
                     '-L'                          # Follow redirects
                     '-o', "`"$OutputPath`""       # Output file (quoted for paths with spaces)
                     '-A', $userAgent              # User agent (pre-quoted)
@@ -1972,15 +1995,18 @@ function Install-ZipPackage {
     # ZIP contains portable tools - deploy to destination
     Write-Status -Message (Get-LogString -Key 'install.method.zip_deploying_portable') -Level 'Info'
 
+    # Not the environment variable, which a user can set: this session writes there
+    $programFiles = Get-ProgramFilesDirectory
     $destinationPath = $null
     if ($DetectionPath) {
-        $expandedDetectionPath = [Environment]::ExpandEnvironmentVariables($DetectionPath)
+        $trustedDetectionPath = $DetectionPath -replace '%ProgramFiles%', $programFiles.Replace('$', '$$')
+        $expandedDetectionPath = [Environment]::ExpandEnvironmentVariables($trustedDetectionPath)
         $destinationPath = Split-Path $expandedDetectionPath -Parent
         Write-Status -Message (Get-LogString 'install.method.debug.direct_path_verbose' -Parameters @{ Path = $DetectionPath }) -Level 'Verbose'
     }
 
     if (-not $destinationPath) {
-        $destinationPath = Join-Path ${env:ProgramFiles} ([System.IO.Path]::GetFileNameWithoutExtension($InstallerPath))
+        $destinationPath = Join-Path $programFiles ([System.IO.Path]::GetFileNameWithoutExtension($InstallerPath))
     }
 
     Write-Status -Message (Get-LogString -Key 'install.method.zip_deploying_to' -Parameters @{ Path = $destinationPath }) -Level 'Info'
@@ -2036,6 +2062,7 @@ function Install-ViaDirectDownload {
     Write-Verbose (Get-LogString 'install.method.debug.attempting_direct' -Parameters @{ Url = $Url })
     Write-Verbose (Get-LogString 'install.method.debug.direct_custom_args_status' -Parameters @{ Arguments = $CustomArguments })
 
+    $tempDir = $null
     try {
         # Validate URL before download
         if (-not (Test-ValidDownloadUrl -Url $Url)) {
@@ -2058,8 +2085,12 @@ function Install-ViaDirectDownload {
 
         Write-Status -Message (Get-LogString 'install.method.direct_downloading' -Parameters @{ Url = $Url }) -Level 'Info'
 
-        $tempDir = Join-Path -Path (Get-ShellFolder -FolderType 'Temp') -ChildPath "WinForge_$([guid]::NewGuid().ToString('N'))"
-        New-Item -Path $tempDir -ItemType Directory -Force | Out-Null
+        try {
+            $tempDir = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp')
+        } catch [System.UnauthorizedAccessException] {
+            Write-InstallFailure -Message $_.Exception.Message
+            return $false
+        }
         Write-Verbose (Get-LogString 'install.method.debug.direct_path_verbose' -Parameters @{ Path = $tempDir })
 
         # Extract filename from URL, handling query parameters properly
@@ -2164,9 +2195,28 @@ function Install-ViaDirectDownload {
 
         # An installer killed in the middle of its work is worse than one never started.
         if (($deadline - [datetime]::UtcNow).TotalSeconds -lt $script:MinimumRetrySeconds) {
-            Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
             Write-InstallFailure -Message (Get-LogString -Key 'install.method.time_budget_exhausted')
             return $false
+        }
+
+        # An installer unpacks into TEMP and runs what it unpacked. In an elevated session that
+        # folder must be protected too, else the swap is only moved one step further.
+        if ((Split-Path $tempDir -Leaf) -like 'WinForge-staging-*') {
+            $temporaryRoot = $tempDir
+            # A program an EXE leaves running keeps this TEMP, and nothing tells reliably that
+            # none does. It gets a folder of its own, not removed here: a later run removes it
+            # after a day. msiexec leaves nothing behind.
+            if ($InstallerType -ne 'msi') {
+                try {
+                    # What stays there is not readable by every user of the PC
+                    $temporaryRoot = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp') -Private
+                } catch [System.UnauthorizedAccessException] {
+                    Write-InstallFailure -Message $_.Exception.Message
+                    return $false
+                }
+            }
+            $script:InstallerTemporaryFolder = Join-Path $temporaryRoot 'temp'
+            $null = [System.IO.Directory]::CreateDirectory($script:InstallerTemporaryFolder)
         }
 
         Write-Host ('[STATUS] ' + (Get-LogString 'install.method.direct_running_installer' -Parameters @{ Type = $InstallerType; FileName = $filename }))
@@ -2192,8 +2242,6 @@ function Install-ViaDirectDownload {
         }
         Write-Status -Message (Get-LogString 'install.method.debug.direct_final_result' -Parameters @{ Result = "$installed" }) -Level 'Verbose'
 
-        Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
-
         if ($installed -eq $true) {
             Write-Verbose (Get-LogString 'install.method.debug.direct_success_verbose')
             Write-Status -Message (Get-LogString 'install.method.direct_success') -Level 'Success'
@@ -2208,6 +2256,9 @@ function Install-ViaDirectDownload {
         Write-Verbose (Get-LogString 'install.method.debug.direct_error_verbose' -Parameters @{ Error = $_.Exception.Message })
         Write-Status -Message (Get-LogString 'install.method.direct_error' -Parameters @{ Error = $_.Exception.Message }) -Level 'Verbose'
         return $false
+    } finally {
+        $script:InstallerTemporaryFolder = $null
+        Remove-ProtectedStagingDirectory -Path $tempDir
     }
 }
 
@@ -2320,9 +2371,25 @@ function Invoke-CustomInstallMethod {
     $installMethod = $Application.InstallMethod
     Clear-InstallOutcome
 
+    # Each method reads one value of the detection rule, which an edited entry may not have
+    $property = @{ WindowsFeature = 'Feature'; WindowsCapability = 'Capability' }[[string]$installMethod]
+    $target = $null
+    if ($property) {
+        $detection = $Application.PSObject.Properties['Detection']
+        if ($detection -and $detection.Value -and $detection.Value.PSObject.Properties[$property]) {
+            $target = $detection.Value.$property
+        }
+        if (-not $target) {
+            $result.Method = $installMethod
+            $result.Message = Get-LogString -Key 'install.method.custom_missing_rule' -Parameters @{ Method = $installMethod; Property = $property }
+            Write-Status -Message $result.Message -Level 'Error'
+            return $result
+        }
+    }
+
     switch ($installMethod) {
         'WindowsFeature' {
-            $installed = Install-WindowsFeature -FeatureName $Application.Detection.Feature
+            $installed = Install-WindowsFeature -FeatureName $target
             $result.Method = 'WindowsFeature'
             if ($installed) {
                 $result.Success = $true
@@ -2332,7 +2399,7 @@ function Invoke-CustomInstallMethod {
             }
         }
         'WindowsCapability' {
-            $installed = Install-WindowsCapability -CapabilityName $Application.Detection.Capability
+            $installed = Install-WindowsCapability -CapabilityName $target
             $result.Method = 'WindowsCapability'
             if ($installed) {
                 $result.Success = $true

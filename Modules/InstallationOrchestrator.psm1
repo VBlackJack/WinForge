@@ -317,6 +317,25 @@ function Resume-Deployment {
 
 # === ENVIRONMENT RESTRICTION HELPER ===
 
+function Get-OptionalValue {
+    <# .SYNOPSIS Returns a field of a catalog object or table, or $null when it is not stored. #>
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [AllowNull()]
+        $InputObject,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    if ($null -eq $InputObject) { return $null }
+    if ($InputObject -is [System.Collections.IDictionary]) { return $InputObject[$Name] }
+    $property = $InputObject.PSObject.Properties[$Name]
+    if ($property) { return $property.Value }
+    return $null
+}
+
 function Test-EnvironmentRestriction {
     <#
     .SYNOPSIS
@@ -345,7 +364,8 @@ function Test-EnvironmentRestriction {
         Message = ''
     }
 
-    if (-not $Application.EnvironmentRestrictions -or $Application.EnvironmentRestrictions.Count -eq 0) {
+    $restrictions = @(Get-OptionalValue -InputObject $Application -Name 'EnvironmentRestrictions' | Where-Object { $_ })
+    if ($restrictions.Count -eq 0) {
         return $result
     }
 
@@ -360,7 +380,7 @@ function Test-EnvironmentRestriction {
         $currentEnv = Get-SystemEnvironmentType
         $result.Environment = $currentEnv.ToString()
 
-        if ($Application.EnvironmentRestrictions -contains $currentEnv) {
+        if ($restrictions -contains $currentEnv) {
             $result.Restricted = $true
             $result.Message = (Get-LogString -Key 'engine.env_restricted' -Parameters @{ AppName = $Application.Name; Environment = $currentEnv })
             Write-Status -Message $result.Message -Level 'Warning'
@@ -426,7 +446,7 @@ function Invoke-InstallationMethodSequence {
         ExitCode = $null
     }
 
-    $sources = $Application.Sources
+    $sources = Get-OptionalValue -InputObject $Application -Name 'Sources'
 
     if (-not $sources) {
         $result.Message = (Get-LogString -Key 'orchestrator.no_sources')
@@ -434,18 +454,23 @@ function Invoke-InstallationMethodSequence {
     }
 
     $testIgnoreExitCode = {
-        if ($Application.PSObject.Properties['InstallationOptions']) {
-            if ($Application.InstallationOptions.IgnoreExitCodeIfFileExists) {
-                if (Test-ApplicationInstalled -Application $Application) {
-                    return $true
-                }
+        $options = Get-OptionalValue -InputObject $Application -Name 'InstallationOptions'
+        if (Get-OptionalValue -InputObject $options -Name 'IgnoreExitCodeIfFileExists') {
+            if (Test-ApplicationInstalled -Application $Application) {
+                return $true
             }
         }
         return $false
     }
 
-    $isOfficeApp = $sources.Winget -eq 'Microsoft.Office' -or
-                   $sources.Chocolatey -eq 'microsoft-office-deployment' -or
+    # An entry saved by an older editor lacks the sources it has none for
+    $wingetId = Get-OptionalValue -InputObject $sources -Name 'Winget'
+    $chocolateyId = Get-OptionalValue -InputObject $sources -Name 'Chocolatey'
+    $storeId = Get-OptionalValue -InputObject $sources -Name 'Store'
+    $directUrl = Get-OptionalValue -InputObject $sources -Name 'DirectUrl'
+
+    $isOfficeApp = $wingetId -eq 'Microsoft.Office' -or
+                   $chocolateyId -eq 'microsoft-office-deployment' -or
                    $Application.Name -match 'Office\s*(365|2019|2021|2024)'
 
     $getInstallResult = {
@@ -491,7 +516,7 @@ function Invoke-InstallationMethodSequence {
     $installMethods = @(
         @{
             Name = 'Winget'
-            Source = $sources.Winget
+            Source = $wingetId
             AttemptKey = 'install.orchestrator.attempting_winget'
             AttemptParameters = { param($source) @{ PackageId = $source } }
             Invoke = {
@@ -508,7 +533,7 @@ function Invoke-InstallationMethodSequence {
         },
         @{
             Name = 'Chocolatey'
-            Source = $sources.Chocolatey
+            Source = $chocolateyId
             AttemptKey = 'install.orchestrator.attempting_choco'
             AttemptParameters = { param($source) @{ PackageId = $source } }
             Invoke = {
@@ -525,7 +550,7 @@ function Invoke-InstallationMethodSequence {
         },
         @{
             Name = 'Store'
-            Source = $sources.Store
+            Source = $storeId
             AttemptKey = 'install.orchestrator.attempting_store'
             AttemptParameters = { param($source) @{ ProductId = $source } }
             Invoke = { param($source) @(Install-ViaStore -ProductId $source -Force:$Force -TimeoutSeconds $secondsLeft) }
@@ -537,7 +562,7 @@ function Invoke-InstallationMethodSequence {
         },
         @{
             Name = 'DirectDownload'
-            Source = $sources.DirectUrl
+            Source = $directUrl
             AttemptKey = 'install.orchestrator.attempting_direct'
             AttemptParameters = { param($source) @{ Url = $source } }
             Invoke = {
@@ -551,8 +576,10 @@ function Invoke-InstallationMethodSequence {
                     & $writeLog (Get-LogString -Key 'install.orchestrator.custom_args_detected' -Parameters @{ Arguments = $installArgs }) 'Verbose'
                 }
 
-                if ($Application.Detection -and $Application.Detection.Path) {
-                    $installParams['DetectionPath'] = $Application.Detection.Path
+                # Command and StoreApp rules have no path
+                $detectionPath = Get-OptionalValue -InputObject (Get-OptionalValue -InputObject $Application -Name 'Detection') -Name 'Path'
+                if ($detectionPath) {
+                    $installParams['DetectionPath'] = $detectionPath
                 }
 
                 # Canonical checksum accessor (shared: DownloadValidation\Get-ExpectedChecksum).
@@ -563,8 +590,9 @@ function Invoke-InstallationMethodSequence {
                     $installParams['ExpectedSHA256'] = $expectedChecksum
                 }
 
-                if ($sources.PSObject.Properties['ExpectedPublisher'] -and $sources.ExpectedPublisher) {
-                    $installParams['ExpectedPublisher'] = $sources.ExpectedPublisher
+                $expectedPublisher = Get-OptionalValue -InputObject $sources -Name 'ExpectedPublisher'
+                if ($expectedPublisher) {
+                    $installParams['ExpectedPublisher'] = $expectedPublisher
                 }
 
                 Write-Verbose "Calling Install-ViaDirectDownload"
@@ -585,7 +613,7 @@ function Invoke-InstallationMethodSequence {
     if ($Application.PSObject.Properties['SourceLock'] -and $Application.SourceLock) {
         $sourceLock = $Application.SourceLock
         if ($sourceLock.Method -notin @('Winget','Chocolatey') -or -not $sourceLock.Version -or
-            $sourceLock.Identifier -cne $sources.($sourceLock.Method)) {
+            $sourceLock.Identifier -cne (Get-OptionalValue -InputObject $sources -Name $sourceLock.Method)) {
             throw 'Invalid source lock: method, identifier and version must match a supported catalog source.'
         }
         $installMethods = @($installMethods | Where-Object { $_.Name -eq $sourceLock.Method })
@@ -676,7 +704,7 @@ function Get-ApplicationSources {
         return $null
     }
 
-    return $Application.Sources
+    return Get-OptionalValue -InputObject $Application -Name 'Sources'
 }
 
 function Get-UpgradeFailureReason {
@@ -745,6 +773,8 @@ function Invoke-ApplicationUpgrade {
     }
 
     $sources = Get-ApplicationSources -Application $Application
+    $wingetId = Get-OptionalValue -InputObject $sources -Name 'Winget'
+    $chocolateyId = Get-OptionalValue -InputObject $sources -Name 'Chocolatey'
     $deadline = [datetime]::UtcNow.AddSeconds((Get-InstallTimeBudget))
 
     $completeUpgrade = {
@@ -768,13 +798,13 @@ function Invoke-ApplicationUpgrade {
         return $result
     }
 
-    if ($sources.Winget -and (Test-CommandExists -Name 'winget')) {
+    if ($wingetId -and (Test-CommandExists -Name 'winget')) {
         try {
-            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.attempting_winget' -Parameters @{ PackageId = $sources.Winget }) -Level 'Info'
+            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.attempting_winget' -Parameters @{ PackageId = $wingetId }) -Level 'Info'
 
             $arguments = @(
                 'upgrade',
-                '--id', $sources.Winget,
+                '--id', $wingetId,
                 '--exact',
                 '--source', 'winget',
                 '--accept-package-agreements',
@@ -824,14 +854,14 @@ function Invoke-ApplicationUpgrade {
 
     $choco = $null
     $held = $false
-    if ($sources.Chocolatey -and (Test-CommandExists -Name 'choco')) {
+    if ($chocolateyId -and (Test-CommandExists -Name 'choco')) {
         # The library folder says who holds the package, without starting anything. The judgement
         # rewrites or removes ChocolateyInstall: asked before it, and again when it refuses
-        $held = Test-ChocolateyPackageInstalled -Id $sources.Chocolatey
+        $held = Test-ChocolateyPackageInstalled -Id $chocolateyId
         $choco = Get-RunnableChocolatey
     }
     if ($choco -and $choco.Refusal) {
-        if ($held -or (Test-ChocolateyPackageInstalled -Id $sources.Chocolatey)) {
+        if ($held -or (Test-ChocolateyPackageInstalled -Id $chocolateyId)) {
             return (& $failUpgrade 'Chocolatey' $choco.Refusal)
         }
         $result.ExitCode = $null
@@ -842,11 +872,11 @@ function Invoke-ApplicationUpgrade {
     }
     if ($choco -and $choco.Program) {
         try {
-            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.attempting_choco' -Parameters @{ PackageId = $sources.Chocolatey }) -Level 'Info'
+            Write-Status -Message (Get-LogString -Key 'orchestrator.upgrade.attempting_choco' -Parameters @{ PackageId = $chocolateyId }) -Level 'Info'
 
             $arguments = @(
                 'upgrade',
-                $sources.Chocolatey,
+                $chocolateyId,
                 '-y',
                 '--no-progress',
                 '--fail-on-not-installed'
@@ -867,9 +897,9 @@ function Invoke-ApplicationUpgrade {
             }
 
             # A failure only means "not managed" when the local list proves the package is absent.
-            $listArguments = @(Get-ChocolateyListArguments -PackageName $sources.Chocolatey -Exact)
+            $listArguments = @(Get-ChocolateyListArguments -PackageName $chocolateyId -Exact)
             $list = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList $listArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
-            $packageLine = '(?im)^\s*' + [regex]::Escape($sources.Chocolatey) + '[\s|]+\d'
+            $packageLine = '(?im)^\s*' + [regex]::Escape($chocolateyId) + '[\s|]+\d'
             $isManaged = -not ($list.Output -match '(?im)^\s*\d+ packages? installed' -and $list.Output -notmatch $packageLine)
             if ($isManaged) {
                 return (& $failUpgrade 'Chocolatey' (Get-UpgradeFailureReason -ExitCode $process.ExitCode))
@@ -942,7 +972,7 @@ function Install-Application {
         if ($lock.Method -notin @('Winget','Chocolatey') -or
             $lock.Version -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
             ($Application.PSObject.Properties['InstallMethod'] -and $Application.InstallMethod) -or
-            -not $Application.Sources -or $lock.Identifier -cne $Application.Sources.($lock.Method)) {
+            $lock.Identifier -cne (Get-OptionalValue -InputObject (Get-ApplicationSources -Application $Application) -Name $lock.Method)) {
             $result.Message = 'Invalid source lock: use an exact supported package source and version without a custom installer.'
             return $result
         }

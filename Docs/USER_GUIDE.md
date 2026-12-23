@@ -18,11 +18,11 @@ limitations under the License.
 
 [Français](USER_GUIDE.fr.md)
 
-Current framework display version: `2026090801`.
+Current framework display version: `2026122301`.
 
 ## Quick Start
-1. Extract the release archive.
-2. Run `WinForge.cmd` or start the GUI executable.
+1. Extract the release archive (see [Security Limits](#security-limits) for the folder).
+2. Run `WinForge.cmd` or `GUI\WinForge.GUI.exe`, and accept the administrator prompt of Windows.
 3. Select a profile or adjust the application selection manually.
 4. Start deployment and monitor progress.
 
@@ -32,15 +32,16 @@ WinForge starts on a new PC without any runtime already installed. On the **Prer
 
 - **Runtimes**: one line per runtime, with its state and, for .NET, the end of support. The runtimes that are needed by default, still supported and not found are ticked: .NET Desktop Runtime 10 and the Visual C++ redistributables. Tick or untick, then **Install selected runtimes**.
 - A line marked **Could not be checked** means the detection failed or was refused, not that the runtime is absent. **Check Status** looks again at the PC itself, so a runtime installed or removed outside WinForge is seen.
-- **Tools**: **Install tools** installs Chocolatey and PowerShell 7. Only WinGet is required. It comes with "App Installer" from the Microsoft Store; WinForge does not install it.
+- **Tools**: **Install tools** installs Chocolatey and PowerShell 7. It is disabled when both are there. Only WinGet is required to install applications; scheduled deployments also need PowerShell 7. WinGet comes with "App Installer" from the Microsoft Store; WinForge does not install it.
+- Chocolatey marked **Refused** was found but is not run: a standard user could change it, it is not on a fixed drive of the PC, or it is reached through a link. The page shows the reason and what an administrator must do, for example remove rights on a folder or take that folder out of PATH. WinGet and the other sources keep working.
 
-The command-line deployment installs the default runtimes and Java without asking. It no longer installs .NET 6, 8 or 9: add `DotNetDesktopRuntime8` to a profile to get .NET 8.
+The command-line deployment installs Chocolatey, PowerShell 7, the default runtimes and Java without asking. Started in Windows PowerShell, it then continues in PowerShell 7. Add `-SkipPrerequisites` to install none of them. It no longer installs .NET 6, 8 or 9: add `DotNetDesktopRuntime8` to a profile to get .NET 8, whose support ended on 2026-11-10.
 
 ## Profiles
 - `Base`: Core apps and utilities.
 - `Office`: Productivity-focused setup.
 - `Gaming`: Games and communication tools.
-- `Personnel`: Developer-oriented stack.
+- `Personnel`: Developer-oriented stack. It builds on `Gaming`, so it also installs the game platforms and Discord.
 - `Enterprise`: Security and IT management tools. Its privacy and firewall settings apply only with `-ApplySystemConfig`.
   It does not apply hardening, password, audit or compliance policies.
 
@@ -50,14 +51,32 @@ Profiles can inherit from other profiles. For example, `Gaming` builds on
 System settings are merged key by key: a child profile overrides only the keys it
 declares, and lists such as `DnsServers` are replaced as a whole.
 
+At its first start, the application copies the packaged profiles to `%LOCALAPPDATA%\WinForge\Profiles` and then uses these copies. An update of WinForge does not replace them. To get the new version of a packaged profile, close WinForge, then move its file (for example `Base.json`) out of that folder: the packaged version is used again. Any change you made to that profile is in the file you moved.
+
 ### Command-Line Options
 
-A deployment installs applications only, unless you ask for more.
+A deployment installs applications only, unless you ask it to change Windows with `-ApplySystemConfig` or `-ApplyStartupBlacklist`. These applications include the missing prerequisites.
+
+Open PowerShell as administrator in the WinForge folder, then run for example:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Deploy-Win11Environment.ps1 -ProfileName Base
+```
+
+Administrator rights are needed even with `-TestMode`. Without `-ProfileName`,
+the script uses `Base`.
+
+The script reads the profiles of its own `Profiles` folder. Profiles saved or
+updated in the application are in `%LOCALAPPDATA%\WinForge\Profiles` and are not
+found by name. To use one, give its full path, for example
+`-ProfileName "$env:LOCALAPPDATA\WinForge\Profiles\MyProfile.json"`; its parent
+profiles must be in the same folder.
 
 `Deploy-Win11Environment.ps1` accepts, among others:
 
-- `-ApplySystemConfig`: applies the Windows settings of the profile, organizes
-  the Start menu and pins it (which rewrites the layout of the default user). The
+- `-ApplySystemConfig`: applies the Windows settings of the profile, copies the
+  desktop shortcuts, grouped by category, into the Start menu of all users, and
+  pins the Start menu (which rewrites the layout of the default user). The
   changes are listed before they are made. There is no rollback: the deployment
   log records the previous DNS servers per adapter, service start types and
   firewall state, so that you can restore them by hand.
@@ -80,13 +99,22 @@ default gateway are changed; no other virtual adapter, such as a VPN, is touched
 
 ### Restoring Windows settings
 
-The deployment log records each value before it is changed. To undo, use the log
-of the **first** run: a later one records the values set by WinForge itself. In
-an elevated PowerShell, keeping the single quotes (a key can contain `{...}`):
+The deployment log records each value before it is changed. It is
+`%LOCALAPPDATA%\WinForge\Logs\deployment_<date>_<time>.log`, in the account that
+ran the deployment; the **Logs** page lists it. When a run started in Windows
+PowerShell continues in PowerShell 7, it writes two logs: the values are in the
+second one. For a scheduled deployment, look in
+`C:\Windows\System32\config\systemprofile\AppData\Local\WinForge\Logs` as
+administrator.
+
+To undo, use the log of the **first** run: a later one records the values set by
+WinForge itself. In an elevated PowerShell, keeping the single quotes (a key can contain `{...}`):
 
 - Registry value: `Set-ItemProperty -Path '<key>' -Name '<name>' -Value <data>`; if
   the log says it did not exist,
   `Remove-ItemProperty -Path '<key>' -Name '<name>'`.
+  The log shows `<key>\<name> : <type> <data>`, for example `DWord 1`: give only
+  the data, between single quotes when it is text.
 - DNS of an adapter on DHCP:
   `Set-DnsClientServerAddress -InterfaceIndex <index> -ResetServerAddresses`;
   otherwise `-ServerAddresses <addresses>` instead of the last switch.
@@ -94,8 +122,21 @@ an elevated PowerShell, keeping the single quotes (a key can contain `{...}`):
   `sc.exe config <name> start= delayed-auto`.
 - Firewall: `Set-NetFirewallProfile -Profile <profile> -Enabled False`.
 - Power plan: `powercfg.exe /setactive <guid>`.
-- Start menu layout: copy the file back from
-  `%LOCALAPPDATA%\WinForge\Backups\StartMenu`.
+- Start menu folders of your account: if the log of the first run says that
+  `LayoutModification.json` was backed up, copy the backup it names from
+  `%LOCALAPPDATA%\WinForge\Backups\StartMenu` to
+  `%LOCALAPPDATA%\Microsoft\Windows\Shell\LayoutModification.json`. If it says
+  nothing, the file did not exist before: delete it.
+- Start menu of new accounts: if the log of the first run says that the Default
+  profile layout was backed up, copy the `DefaultProfile_Backup_<date>.bin` file
+  it names from `%LOCALAPPDATA%\WinForge\Backups\StartMenuLayouts` to
+  `C:\Users\Default\AppData\Local\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start2.bin`
+  (`start.bin` on Windows 11 21H2). If it says nothing, delete that file.
+- Shortcuts copied into the Start menu of all users: delete them from the category
+  folders, for example `Browser`, in
+  `C:\ProgramData\Microsoft\Windows\Start Menu\Programs`. The log lists these
+  categories.
+
 ### Edit an Existing Profile
 
 1. Open `Applications`.
@@ -115,24 +156,58 @@ those inherited applications, or save a new profile without that parent.
 3. Choose a new profile name and optional parent profile.
 4. Save.
 
+## Updates, Selection Files and Failed Items
+
+On the **Applications** page:
+
+- **Scan for Updates** looks for updates. **Select updates** then ticks the applications that have one.
+- **Selection file** exports the selection to a file, or imports one.
+- After an operation, the summary names what failed and why. **Retry failed** runs those items again. **Execution history** keeps the results.
+- **Installed, WinForge cannot update it** means that no source of the catalog can update this copy. When the reason is known, for example a pinned package, it is shown instead. Otherwise, use the updater of the application.
+- Only one operation runs at a time. Closing WinForge during work asks first. WinForge opens once per session.
+- **Update profile** keeps the previous profile file as a `.bak` file.
+
+## Keyboard Shortcuts and Columns
+
+Press **F1** to see the list of keyboard shortcuts. To open a page, hold `Ctrl` and press a number of the top row:
+
+| Shortcut | Page |
+|---|---|
+| `Ctrl+1` | **Dashboard** |
+| `Ctrl+2` | **Prerequisites** |
+| `Ctrl+3` | **Applications** |
+| `Ctrl+4` | **Monitoring** |
+| `Ctrl+5` | **Settings** |
+| `Ctrl+6` | **App Catalog** |
+| `Ctrl+7` | **Logs** |
+
+To choose the columns of the **Applications** page:
+
+1. Click the **Columns** button (table icon).
+2. Tick or untick **Favorites**, **Version**, **Status**, **Category**, **Sources** or **Logs**.
+
+All these columns are shown by default, and your choice is kept. **Reset to defaults** shows them all again.
+
 ## Typical Workflow
 1. Install the runtimes you need on the Prerequisites page.
 2. Review selected apps.
 3. Launch deployment.
 4. Check logs if any step fails.
-5. Use rollback if needed.
+5. To remove what WinForge installed, see [Rollback and Recovery](#rollback-and-recovery).
 
 ## Scheduled Deployments
 
-Open the scheduled deployments tab in Settings with administrator privileges. Select a profile, a trigger and a date/time, then create the deployment.
+In **Settings**, open the **Schedule** tab. Select a profile, a schedule type and a date and time, then click **Schedule**. A weekly schedule runs on the weekday of the chosen date. **At Startup** and **At Logon** ignore the date and time. A one-time schedule in the past is refused. PowerShell 7 must be installed for all users (`C:\Program Files\PowerShell\7\pwsh.exe`), otherwise the schedule is refused.
 
-Scheduling captures the selected user profile and all inherited profiles. User profiles take precedence over packaged defaults. Later profile edits do not change an existing schedule; recreate the schedule to use those edits.
+Scheduling captures the selected user profile and all inherited profiles. User profiles take precedence over packaged defaults. Later changes to profiles or to App Catalog do not change an existing schedule; recreate the schedule to use them.
 
-The task runs as SYSTEM, so it does not run the installation folder. Scheduling copies the engine and the profiles into `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`, which only administrators and SYSTEM can access, and checks every copied file against its source. A schedule therefore keeps the WinForge version it was created with: recreate it after an update. The installation folder can then be moved or removed. Removing a schedule deletes its folder, and is refused while the task is running. A one-time schedule that has already run stays until you remove it. During a scheduled run, the temporary folder is inside the deployment folder.
+The task runs as SYSTEM, so it does not run the installation folder. Scheduling copies the engine, the application catalog and the profiles into `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`, which only administrators and SYSTEM can access, and checks every copied file against its source. A schedule therefore keeps the WinForge version it was created with: recreate it after an update. The installation folder can then be moved or removed. Removing a schedule deletes its folder, and is refused while the task is running. A one-time schedule that has already run stays until you remove it. During a scheduled run, the temporary folder is inside the deployment folder.
 
-Scheduling is refused when a folder under `%ProgramData%\WinForgeProtected` is owned by another account, or can be changed by anybody other than administrators and SYSTEM. The message names the folder: an administrator must delete it, then create the schedules again. Schedules made by an earlier version used `%ProgramData%\WinForge\ScheduledProfiles`. That folder is no longer used and is never changed, even when such a schedule is removed: you may delete it by hand.
+A scheduled deployment installs the applications of the profile and, like the command line, Chocolatey, the default runtimes and Java. It never applies Windows settings, the Start menu or the startup blacklist. A deployment started from the application does not apply them either: use the command line with `-ApplySystemConfig` or `-ApplyStartupBlacklist`. If the PC is off at the chosen time, Windows starts the deployment as soon as it can afterwards. A run is stopped after 4 hours.
 
-A schedule created by an earlier version still runs from the installation folder, which a standard user may be able to modify. It is reported as needing to be recreated (`NeedsRecreation`); remove it and create it again. It is never changed automatically.
+Scheduling is refused when a folder under `%ProgramData%\WinForgeProtected` is owned by another account, or can be changed by anybody other than administrators and SYSTEM. The message names the folder: an administrator must delete it, then create the schedules again. Schedules made by an earlier version read their profile from `%ProgramData%\WinForge\ScheduledProfiles`. New schedules do not use that folder, and WinForge never changes it, even when such a schedule is removed. Keep it, and the old installation folder, until you have recreated these schedules; an administrator can then delete it.
+
+A schedule created by an earlier version still runs from the installation folder, which a standard user may be able to modify. In the list, the **Attention** column says "Old, unprotected schedule: delete it, then create it again." (in PowerShell, the property `NeedsRecreation` is true). Select it, click **Remove**, then create it again. It is never changed automatically. If WinForge is updated in the same folder, such a schedule, which used to stop at once, can start to install applications: check the list after an update.
 
 New Start menu layout backups are written to `%LOCALAPPDATA%\WinForge\Backups\StartMenuLayouts`, or to `%ProgramData%\WinForge\Backups\StartMenuLayouts` for a SYSTEM deployment. Backups in the `Backups` folder of the installation are still listed.
 
@@ -142,17 +217,50 @@ New successful installations are recorded as they finish, including parallel ins
 
 Automatic rollback supports Winget and Chocolatey. Other installation methods remain listed for manual recovery. A partial failure keeps the failed entries for a later attempt and reports the number actually removed. An unreadable or unwritable recovery file raises an error; preserve the file and resolve the storage problem before retrying.
 
+The application has no rollback button. On the **Applications** page, select the applications you no longer want, then click **Uninstall Selected**. A plan applied with the [PowerShell workbench](DEPLOYMENT_WORKBENCH.md) can be rolled back alone, after a confirmation.
+
+To remove at once everything the journal lists, open PowerShell as administrator in the WinForge folder, with the account that made the installations, and look at the list first:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Import-Module .\Modules\StateManager.psm1
+(Get-RollbackState).InstalledApps | ForEach-Object { [pscustomobject]$_ } | Format-Table AppName, Method, InstalledAt
+```
+
+The list covers all the installations recorded so far for this account, not only the last one. Those of a scheduled deployment are in the journal of SYSTEM. The next command uninstalls every Winget and Chocolatey entry without asking; the other entries stay in the list and are reported as failed:
+
+```powershell
+Import-Module .\Modules\InstallationOrchestrator.psm1
+Invoke-Rollback
+```
+
 ## Application Catalog
 - Browse and edit the application database from the GUI.
 - Edits preserve verification metadata when the application payload does not change.
-- Use `Tools/Validate-AppDatabase.ps1` after database changes.
+- Edits are saved in `Apps\Database\applications.json` of the WinForge folder. A new release extracted into another folder comes with its own catalog. To carry your changes over, keep in mind that App Catalog selects one application at a time. In the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
+- In the source repository, run `Tools/Validate-AppDatabase.ps1` after database changes. This script is not in the release archive.
 
 ## Troubleshooting
 - Verify admin rights for system-level operations.
 - Ensure internet connectivity for package sources.
-- Re-run checks with `Run-All-Checks.ps1`.
-- Validate the app database with `Tools/Validate-AppDatabase.ps1`.
-- Run the opt-in GUI smoke with `Tools/Invoke-WinsightSmoke.ps1` when changing desktop UI workflows.
+- Read the reason of a failure in the summary shown after the operation, then use **Retry failed**. **Execution history** on the **Applications** page keeps the results.
+- Open the **Logs** page, or the folder `%LOCALAPPDATA%\WinForge\Logs`.
+
+For contributors, the source repository (not the release archive) also contains `Run-All-Checks.ps1`, `Tools/Validate-AppDatabase.ps1` and `Tools/Invoke-WinsightSmoke.ps1`.
+
+## Security Limits
+
+- In an elevated session, the installers that WinForge downloads itself (direct downloads, the Chocolatey package, the PowerShell 7 MSI) are prepared in a new folder of `%ProgramFiles%\WinForge-staging` that only administrators can change, and deleted afterwards. If WinForge cannot prepare this folder, it runs nothing. After each EXE or ZIP installer that WinForge downloads itself, its temporary folder stays, in case a program it started still uses it. Only administrators and the account that ran it can read it, and a later run that downloads an installer removes it once it is more than a day old.
+- WinForge runs as administrator and, to detect applications, starts tools found through PATH (winget, git, python, node, dotnet, java, code, codex, claude and others), including those stored in folders of your own account. A program without administrator rights that can already change one of these folders, or the WinForge folder, can therefore get its code run as administrator at the next scan. Extract WinForge into a folder that only administrators can change, for example under `C:\Program Files`, and do not run it on an account where you do not trust every program.
+- On a PC without Chocolatey, a folder of PATH that ordinary users can write to can make an application read as already installed, so it is skipped.
+
+## Other Known Limits
+
+- App Catalog cannot install a chosen version: WinGet and Chocolatey install the latest one. A version typed in an earlier WinForge was never applied.
+- In the application editor, the installer type of a direct download and the minimum version of the detection are saved but not used. WinForge finds the installer type from the file name in the address. Clearing the silent arguments of a direct download keeps the previous ones.
+- The breadcrumb is not visible.
+- The navigation menu exposes no usable action to assistive technologies.
+- The visual tests of this release use screenshots of a Windows Server machine only, not of Windows 11 or Windows 10.
 
 ## Additional References
 - API documentation: `Docs/API_DOCUMENTATION.md`
@@ -167,4 +275,4 @@ See [deployment previews, execution history and the PowerShell workbench](DEPLOY
 
 The 2026-09-08 VMware campaign does not validate operation of a hypervisor or emulator requiring hardware virtualization inside the guest. Installing and detecting a package does not prove that its engine can start. This environment boundary alone is not a WinForge defect.
 
-Runtime acceptance requires suitable physical hardware or a nested-virtualization configuration explicitly supported by the vendor. No nested-virtualization change or new trial of these applications was performed for this release. See [Microsoft's requirements for nested Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Historical installation statuses remain unchanged; this exclusion does not imply success.
+Runtime acceptance requires suitable physical hardware or a nested-virtualization configuration explicitly supported by the vendor. No nested-virtualization change or new trial of these applications was performed for the release of 2026-09-08. See [Microsoft's requirements for nested Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/enable-nested-virtualization). Historical installation statuses remain unchanged; this exclusion does not imply success.
