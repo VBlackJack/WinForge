@@ -213,10 +213,12 @@ public sealed class WinForgeReleaseAcceptanceTests
         app.WaitForElementByAutomationId("PageSettings", PageTimeout);
         Assert.Equal("Folio", SelectedItemName(app.WaitForElementByAutomationId("ThemePicker", PageTimeout)));
 
-        AutomationElement tab = app.WaitForElementByName("Performance", PageTimeout);
+        // The tab and the list share their name with a label
+        AutomationElement tab = app.WaitForElementByName("Performance", ControlType.TabItem, PageTimeout);
         ((SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         app.WaitForIdle();
-        Assert.Equal("3", SelectedItemName(app.WaitForElementByName("Installations parall\u00e8les", PageTimeout)));
+        AutomationElement list = app.WaitForElementByName("Installations parall\u00e8les", ControlType.ComboBox, PageTimeout);
+        Assert.Equal("3", SelectedItemName(list));
     }
 
     private static string SelectedItemName(AutomationElement comboBox)
@@ -243,7 +245,7 @@ public sealed class WinForgeReleaseAcceptanceTests
 
         if (!WaitUntilTrue(() => Headers().Contains("Version"), PageTimeout))
         {
-            return "The Version column header is not shown.";
+            return $"The Version column header is not shown. Headers: {string.Join(", ", Headers())}";
         }
 
         return Headers().Contains("Cat\u00e9gorie") ? "The hidden category column is shown." : null;
@@ -319,22 +321,29 @@ public sealed class WinForgeReleaseAcceptanceTests
         // The list is filled by the engine some time after the page is shown
         while (DateTime.UtcNow < deadline)
         {
-            foreach (AutomationElement comboBox in app.MainWindow.FindAll(TreeScope.Descendants, isComboBox))
+            try
             {
-                if (!comboBox.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object? pattern) || !comboBox.Current.IsEnabled)
+                foreach (AutomationElement comboBox in app.MainWindow.FindAll(TreeScope.Descendants, isComboBox))
                 {
-                    continue;
-                }
+                    if (!comboBox.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object? pattern) || !comboBox.Current.IsEnabled)
+                    {
+                        continue;
+                    }
 
-                ExpandCollapsePattern list = (ExpandCollapsePattern)pattern;
-                list.Expand();
-                Thread.Sleep(300);
-                bool found = comboBox.FindFirst(TreeScope.Descendants, isProfile) is not null;
-                list.Collapse();
-                if (found)
-                {
-                    return;
+                    ExpandCollapsePattern list = (ExpandCollapsePattern)pattern;
+                    list.Expand();
+                    Thread.Sleep(300);
+                    bool found = comboBox.FindFirst(TreeScope.Descendants, isProfile) is not null;
+                    list.Collapse();
+                    if (found)
+                    {
+                        return;
+                    }
                 }
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or ElementNotEnabledException)
+            {
+                // The page replaces its lists while it loads: look again
             }
 
             app.WaitForIdle();

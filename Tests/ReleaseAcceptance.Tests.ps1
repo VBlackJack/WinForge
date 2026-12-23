@@ -43,7 +43,8 @@ BeforeAll {
 
     $release = script:Get-FunctionSource 'Test-ReleaseAcceptance.ps1' 'Test-AcceptanceHostAllowed', 'Get-AcceptanceApplication',
     'New-AcceptanceProfile', 'New-AcceptanceReport', 'Add-AcceptanceCheck', 'Invoke-AcceptanceCheck', 'Test-AcceptancePassed',
-    'ConvertTo-AcceptanceSummary', 'Get-AcceptanceErrorLine', 'Save-AcceptanceReport', 'Get-PrerequisiteProblemLine'
+    'ConvertTo-AcceptanceSummary', 'Get-AcceptanceErrorLine', 'Save-AcceptanceReport', 'Get-PrerequisiteProblemLine',
+    'Get-DownloadFolder', 'Get-DownloadPlace', 'Get-StagingSecurityProblem', 'Test-WindowsPowerShellLog', 'Format-DeploymentDuration'
     $guest = script:Get-FunctionSource 'Test-GuestAcceptance.ps1' 'Test-GuestAcceptanceHost'
     . ([scriptblock]::Create((@($release) + @($guest)) -join "`n"))
 }
@@ -199,6 +200,60 @@ Describe 'Acceptance evidence' {
         "C:\Temp\WinForge_$id\" | Should -Match $pattern
         "C:\ProgramData\WinForge-staging\WinForge-staging-$id\" | Should -Match $pattern
         'C:\Users\x\AppData\Local\Temp\WinGet\WinDirStat\' | Should -Not -Match $pattern
+    }
+}
+
+Describe 'Download places and staging folder' {
+    BeforeAll {
+        # The constants the functions read, taken from the script
+        $ast = script:Get-ScriptAst 'Test-ReleaseAcceptance.ps1'
+        foreach ($name in 'DownloadFolderPattern', 'StagingRootName', 'WindowsPowerShellHeader', 'AdministratorsSid', 'UserSids', 'WriteRightsMask') {
+            $assignment = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq "`$$name" }, $true)
+            . ([scriptblock]::Create($assignment.Extent.Text))
+        }
+        $script:Id = '0' * 32
+    }
+
+    It 'names the place of <Folder> as <Expected>' -ForEach @(
+        @{ Folder = 'C:\Temp\WinForge_{0}\'; Expected = 'TEMP' }
+        @{ Folder = 'C:\Program Files\WinForge-staging\WinForge-staging-{0}\'; Expected = 'Program Files' }
+        @{ Folder = 'C:\ProgramData\WinForge-staging\WinForge-staging-{0}'; Expected = 'ProgramData' }
+        @{ Folder = 'C:\Users\Public\WinForge_{0}\'; Expected = $null }
+        @{ Folder = 'C:\Temp\WinGet\'; Expected = $null }
+        @{ Folder = ''; Expected = $null }
+    ) {
+        $roots = [ordered]@{ 'TEMP' = 'C:\Temp'; 'ProgramData' = 'C:\ProgramData'; 'Program Files' = 'C:\Program Files' }
+        Get-DownloadPlace -Folder ($Folder -f $script:Id) -Root $roots | Should -Be $Expected
+    }
+
+    It 'lists the download folders of both ages below each root' {
+        $root = Join-Path $TestDrive 'roots'
+        $old = New-Item -ItemType Directory -Force (Join-Path $root "temp\WinForge_$($script:Id)")
+        $new = New-Item -ItemType Directory -Force (Join-Path $root "programs\WinForge-staging\WinForge-staging-$($script:Id)")
+        $null = New-Item -ItemType Directory -Force (Join-Path $root 'temp\other')
+        $found = @(Get-DownloadFolder -Root (Join-Path $root 'temp'), (Join-Path $root 'programs'), (Join-Path $root 'absent'))
+        $found | Should -Be @($old.FullName, $new.FullName)
+    }
+
+    It 'finds <Count> problems in <Label>' -ForEach @(
+        @{ Label = 'a closed folder'; Sddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)'; Count = 0 }
+        @{ Label = 'a folder Users may add files to'; Sddl = 'O:BAD:P(A;OICI;FA;;;BA)(A;CI;0x100116;;;BU)'; Count = 1 }
+        @{ Label = 'a folder everyone controls'; Sddl = 'O:BAD:P(A;OICI;GA;;;WD)'; Count = 1 }
+        @{ Label = 'a folder owned by a user'; Sddl = 'O:BUD:P(A;OICI;FA;;;BA)'; Count = 1 }
+    ) {
+        $security = [System.Security.AccessControl.DirectorySecurity]::new()
+        $security.SetSecurityDescriptorSddlForm($Sddl)
+        @(Get-StagingSecurityProblem -Security $security).Count | Should -Be $Count
+    }
+
+    It 'tells the log of Windows PowerShell from the one of PowerShell 7' {
+        Test-WindowsPowerShellLog -Line 'x', 'PowerShell: 5.1.26100.1' | Should -BeTrue
+        Test-WindowsPowerShellLog -Line 'PowerShell: 7.6.1', '[x] [Info] PowerShell version: 5.1' | Should -BeFalse
+    }
+
+    It 'writes a duration in hours, minutes and seconds' {
+        Format-DeploymentDuration -Label 'deployment' -Duration ([timespan]::FromSeconds(605)) |
+            Should -Be "Duration of the deployment 'deployment': 00:10:05"
     }
 }
 

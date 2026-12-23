@@ -167,6 +167,22 @@ internal sealed class WinForgeAppSession : IDisposable
             $"Timed out waiting for element named '{name}'.");
     }
 
+    /// <summary>For a name that a label shares with its control.</summary>
+    public AutomationElement WaitForElementByName(string name, ControlType controlType, TimeSpan timeout)
+    {
+        AndCondition condition = new(
+            new PropertyCondition(AutomationElement.NameProperty, name),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, controlType));
+        return WaitUntil(
+            () =>
+            {
+                RefreshMainWindow();
+                return MainWindow.FindFirst(TreeScope.Descendants, condition);
+            },
+            timeout,
+            $"Timed out waiting for the {controlType.ProgrammaticName} named '{name}'.");
+    }
+
     public int ProcessId => _process.Id;
 
     /// <summary>Sends real key presses to the application window, which must be in front.</summary>

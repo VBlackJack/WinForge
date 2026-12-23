@@ -16,8 +16,9 @@
     Deploys three real applications with an extracted release package, on a disposable machine only.
 .DESCRIPTION
     Runs the package's Deploy-Win11Environment.ps1 from Windows PowerShell 5.1: test mode,
-    real deployment, second deployment. Checks the results without trusting WinForge, then
-    with the package's own detection. A failed check does not stop the following ones.
+    real deployment, second deployment, source validation in test mode. Checks the results without
+    trusting WinForge, then with the package's own detection. A failed check does not stop the
+    following ones.
     Precondition: PowerShell 7 is up to date. The deployment runs "winget install" for it, and
     an upgrade of the PowerShell that hosts this script can close the script.
 .PARAMETER PackagePath
@@ -50,8 +51,9 @@ $UninstallKeys = @(
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
-# Where the engine prepares a download: TEMP, or the protected folder of an elevated run
-$DownloadFolderPattern = '^WinForge_[0-9a-f]{32}$'
+# Where the engine prepares a download: TEMP for a published package, a protected folder of
+# Program Files for an elevated run of a newer one
+$DownloadFolderPattern = '^(WinForge_|WinForge-staging-)[0-9a-f]{32}$'
 $StagingRootName = 'WinForge-staging'
 $DownloadSourcePattern = '\\WinForge(_|-staging-)[0-9a-f]{32}(\\|$)'
 # Files whose removal harms nothing and that any installer would write again
@@ -63,6 +65,13 @@ $VCRuntimeKeys = @(
 )
 $RestartLine = 'Restarting the deployment in PowerShell 7'
 $PrerequisiteCompletedLine = 'Prerequisite installation workflow completed'
+# Header of a log written by the Windows PowerShell part of a run
+$WindowsPowerShellHeader = '^PowerShell: 5\.'
+$AdministratorsSid = 'S-1-5-32-544'
+# Everyone, Authenticated Users, Users
+$UserSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545')
+# Write, append, attributes, delete, change permissions, take ownership, generic write and all
+$WriteRightsMask = 0x500D0156
 
 function Test-AcceptanceHostAllowed {
     [OutputType([bool])]
@@ -191,6 +200,61 @@ function ConvertTo-AcceptanceSummary {
     }
 }
 
+function Get-DownloadFolder {
+    # Download folders below each root, directly or in its staging folder
+    param([Parameter(Mandatory)][string[]]$Root)
+    foreach ($path in $Root) {
+        @(Get-ChildItem -LiteralPath $path -Directory -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match $DownloadFolderPattern } | ForEach-Object FullName)
+        @(Get-ChildItem -LiteralPath (Join-Path $path $StagingRootName) -Force -ErrorAction SilentlyContinue |
+                ForEach-Object FullName)
+    }
+}
+
+function Get-DownloadPlace {
+    # Name of the root that holds a download folder, or nothing
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Folder,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Root
+    )
+    $path = $Folder.TrimEnd('\')
+    if (-not $path -or (Split-Path $path -Leaf) -notmatch $DownloadFolderPattern) { return }
+    $parent = Split-Path $path -Parent
+    if ((Split-Path $parent -Leaf) -eq $StagingRootName) { $parent = Split-Path $parent -Parent }
+    # Full paths: an installer may record the short form of TEMP
+    $parent = [IO.Path]::GetFullPath($parent).TrimEnd('\')
+    foreach ($place in $Root.Keys) {
+        if ([IO.Path]::GetFullPath($Root[$place]).TrimEnd('\') -ieq $parent) { return $place }
+    }
+}
+
+function Get-StagingSecurityProblem {
+    param([Parameter(Mandatory)][System.Security.AccessControl.FileSystemSecurity]$Security)
+    $sidType = [Security.Principal.SecurityIdentifier]
+    $owner = $Security.GetOwner($sidType).Value
+    if ($owner -ne $AdministratorsSid) { "owned by $owner, not by Administrators" }
+    foreach ($rule in $Security.GetAccessRules($true, $true, $sidType)) {
+        if ($rule.AccessControlType -eq 'Allow' -and $UserSids -contains $rule.IdentityReference.Value -and
+            ([int]$rule.FileSystemRights -band $WriteRightsMask)) {
+            "$($rule.IdentityReference.Value) may write: $($rule.FileSystemRights)"
+        }
+    }
+}
+
+function Test-WindowsPowerShellLog {
+    [OutputType([bool])]
+    param([AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line)
+    return [bool]@($Line -match $WindowsPowerShellHeader).Count
+}
+
+function Format-DeploymentDuration {
+    param(
+        [Parameter(Mandatory)][string]$Label,
+        [Parameter(Mandatory)][timespan]$Duration
+    )
+    "Duration of the deployment '$Label': $($Duration.ToString('hh\:mm\:ss'))"
+}
+
 function Get-AcceptanceErrorLine {
     param([AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line)
     # The deployment summary writes "Failed: 0" at error level: a count of zero is not an error
@@ -217,6 +281,9 @@ $reportRoot = (New-Item -ItemType Directory -Force -Path $ReportDirectory).FullN
 $logDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WinForge\Logs'
 $report = New-AcceptanceReport -Path (Join-Path $reportRoot 'release-acceptance.json')
 $applications = @(Get-AcceptanceApplication -DirectUrl $DirectDownloadUrl -Sha256 $DirectDownloadSha256)
+# The 64-bit Program Files, whatever process asks
+$programFiles = $env:ProgramW6432
+$downloadRoots = [ordered]@{ 'TEMP' = $env:TEMP; 'ProgramData' = $env:ProgramData; 'Program Files' = $programFiles }
 
 function Get-UninstallEntry {
     Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
@@ -262,13 +329,6 @@ function Assert-SameLine {
     }
 }
 
-function Get-DownloadFolder {
-    @(Get-ChildItem -LiteralPath $env:TEMP -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match $DownloadFolderPattern } | ForEach-Object FullName)
-    @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramData $StagingRootName) -Force -ErrorAction SilentlyContinue |
-            ForEach-Object FullName)
-}
-
 function Get-ChocolateyPackageFolder {
     # Read from the folders of Chocolatey, without asking WinForge
     param([Parameter(Mandatory)]$Application)
@@ -289,7 +349,9 @@ function Assert-InstallationSource {
         $sources = @((Get-ApplicationState $Application).Entries | ForEach-Object InstallSource)
         $match = @($sources | Where-Object { $_ -match $DownloadSourcePattern })
         if (-not $match.Count) { throw "Not installed from a download folder of WinForge: '$($sources -join "', '")'" }
-        return "installed from $($match[0])"
+        $place = Get-DownloadPlace -Folder $match[0] -Root $downloadRoots
+        if (-not $place) { throw "Unexpected place for a download folder: $($match[0])" }
+        return "installed from $($match[0]), place used: $place"
     }
     $listed = & winget.exe list --exact --id $Application.Identifier --accept-source-agreements 2>&1
     if ($LASTEXITCODE -ne 0) { throw "winget does not list it (exit code $LASTEXITCODE): $(@($listed)[-1])" }
@@ -327,15 +389,27 @@ function Invoke-Deployment {
     )
     $known = @(Get-ChildItem -LiteralPath $logDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue | ForEach-Object Name)
     Write-Host "::group::Deployment: $Label"
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $deployScript -ProfileName $ProfilePath @Switches 2>&1 |
         Tee-Object -FilePath (Join-Path $reportRoot "$Label.console.txt") | Out-Host
     $exitCode = $LASTEXITCODE
     Write-Host '::endgroup::'
+    $report.Notes.Add((Format-DeploymentDuration -Label $Label -Duration $watch.Elapsed))
     $new = @(Get-ChildItem -LiteralPath $logDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue |
             Where-Object { $known -notcontains $_.Name })
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $windowsPowerShellLines = [System.Collections.Generic.List[string]]::new()
+    foreach ($log in $new) {
+        $content = [string[]]@(Get-Content -LiteralPath $log.FullName -Encoding UTF8)
+        $lines.AddRange($content)
+        if (Test-WindowsPowerShellLog -Line $content) { $windowsPowerShellLines.AddRange($content) }
+    }
     [pscustomobject]@{
         ExitCode = $exitCode
-        Lines = @($new | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding UTF8 })
+        Lines = $lines.ToArray()
+        WindowsPowerShellLines = $windowsPowerShellLines.ToArray()
+        # Some reports go to the console only
+        ConsoleLines = @(Get-Content -LiteralPath (Join-Path $reportRoot "$Label.console.txt") -Encoding UTF8)
     }
 }
 
@@ -375,7 +449,7 @@ try {
         ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $profilePath -Encoding utf8
 
     $settings = @(Get-SettingSnapshot)
-    $downloadsBefore = @(Get-DownloadFolder)
+    $downloadsBefore = @(Get-DownloadFolder -Root @($downloadRoots.Values))
 
     # Without this, an exit code of 0 below would prove nothing
     $missing = Invoke-Deployment -Label 'missing-profile' -ProfilePath (Join-Path $profileDirectory 'Missing.json') -Switches '-TestMode', '-SkipPrerequisites'
@@ -498,8 +572,38 @@ try {
     Invoke-AcceptanceCheck $report 'No download folder is left' {
         # Without a download, an empty result would mean nothing
         foreach ($application in @($applications | Where-Object Source -EQ 'DirectUrl')) { $null = Assert-InstallationSource $application }
-        $left = @(Get-DownloadFolder | Where-Object { $downloadsBefore -notcontains $_ })
+        $left = @(Get-DownloadFolder -Root @($downloadRoots.Values) | Where-Object { $downloadsBefore -notcontains $_ })
         if ($left.Count) { throw "Left behind: $($left -join ', ')" }
+        "no new folder below $($downloadRoots.Keys -join ', ')"
+    }
+    $stagingRoot = Join-Path $programFiles $StagingRootName
+    if (Test-Path -LiteralPath $stagingRoot) {
+        Invoke-AcceptanceCheck $report 'The staging folder of Program Files is closed to Users' {
+            $problems = @(Get-StagingSecurityProblem -Security (Get-Acl -LiteralPath $stagingRoot))
+            if ($problems.Count) { throw "$stagingRoot is $($problems -join '; ')" }
+            $stagingRoot
+        }
+    } else {
+        $report.Notes.Add("No $stagingRoot folder, so its protection is not checked.")
+    }
+    Invoke-AcceptanceCheck $report 'Java step: the second deployment says Java is already installed' {
+        $locale = Get-Content -LiteralPath (Join-Path $packageRoot 'Config\Locales\en.json') -Raw -Encoding UTF8 |
+            ConvertFrom-Json -AsHashtable
+        $expected = $locale.prerequisites.java.already_installed
+        if (-not $second.WindowsPowerShellLines.Count) { throw 'No log of the Windows PowerShell part of the run.' }
+        if (-not ($second.WindowsPowerShellLines -match [regex]::Escape($expected))) { throw "No line '$expected'." }
+    }
+
+    # Last, so that a failure here leaves the checks above untouched
+    $validation = Invoke-Deployment -Label 'validate-sources' -ProfilePath $profilePath -Switches '-ValidateSources', '-TestMode'
+    Invoke-AcceptanceCheck $report 'Source validation succeeds' { Assert-ExitCode $validation 0 }
+    Invoke-AcceptanceCheck $report 'Source validation reports the three applications' {
+        foreach ($application in $applications) {
+            # "name [healthy sources/sources]", as Get-SourceHealthReport writes it
+            $found = @($validation.ConsoleLines -match "^\s*$([regex]::Escape($application.Name)) \[\d+/\d+\]")
+            if (-not $found.Count) { throw "The report does not name $($application.Name)." }
+            "$($found[0].Trim());"
+        }
     }
 } catch {
     Add-AcceptanceCheck -Report $report -Name 'The acceptance ran to its end' -Passed $false -Detail $_.Exception.Message
