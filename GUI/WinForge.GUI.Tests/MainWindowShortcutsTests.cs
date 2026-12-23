@@ -27,6 +27,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
+using WinForge.GUI.Services.Implementations;
 using WinForge.GUI.Services.PowerShell;
 using WinForge.GUI.Services.Resume;
 using WinForge.GUI.Tests.TestInfrastructure;
@@ -142,6 +143,53 @@ public sealed class MainWindowShortcutsTests
             Assert.Equal(6, settings.LastSavedSettings?.LastNavigationIndex);
             Assert.True(logs.IsActive);
             Assert.True(window.CanGoBack);
+        });
+    }
+
+    [Fact]
+    public void DashboardVisit_ReadsTheNumbersAgain()
+    {
+        RunWithWindow((window, _, _) =>
+        {
+            Mock<IPowerShellBridge> bridge = Mock.Get(App.GetService<IPowerShellBridge>());
+            List<string> profiles = ["Office"];
+            List<ApplicationModel> applications = [new ApplicationModel { AppId = "One" }];
+            bridge.Setup(x => x.GetAvailableProfilesAsync()).ReturnsAsync(() => profiles);
+            bridge.Setup(x => x.GetAllApplicationsAsync()).ReturnsAsync(() => applications);
+            // Without WinGet no update scan starts
+            bridge.Setup(x => x.CheckPrerequisitesAsync())
+                .ReturnsAsync(new PrerequisitesStatus { WingetInstalled = false });
+            DashboardViewModel dashboard = App.GetService<MainWindowViewModel>().DashboardViewModel;
+
+            window.InitializeDashboardAsync().GetAwaiter().GetResult();
+
+            Assert.Equal(1, dashboard.ProfileCount);
+            Assert.Equal(1, dashboard.AppCount);
+
+            profiles = ["Office", "Home"];
+            applications = [new ApplicationModel { AppId = "One" }, new ApplicationModel { AppId = "Two" },
+                new ApplicationModel { AppId = "Three" }];
+            window.InitializeDashboardAsync().GetAwaiter().GetResult();
+
+            Assert.Equal(2, dashboard.ProfileCount);
+            Assert.Equal(3, dashboard.AppCount);
+            bridge.Verify(x => x.CheckPrerequisitesAsync(), Times.Once);
+
+            // A catalogue change reaches the numbers of the window without another visit
+            profiles = ["Office"];
+            applications = [new ApplicationModel { AppId = "One" }, new ApplicationModel { AppId = "Two" }];
+            try
+            {
+                App.GetService<CatalogRefresher>().Invalidate();
+                Pump();
+
+                Assert.Equal(1, dashboard.ProfileCount);
+                Assert.Equal(2, dashboard.AppCount);
+            }
+            finally
+            {
+                PackageMatcher.InvalidateIdentities();
+            }
         });
     }
 

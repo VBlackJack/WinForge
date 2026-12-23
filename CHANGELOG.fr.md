@@ -21,6 +21,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
 - Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
+- Les nombres d'applications et de profils du tableau de bord suivent une modification du catalogue et un profil enregistré, sans redémarrage.
+- Dans une fenêtre étroite, les filtres des Journaux et les boutons de profil d'Applications restent visibles, le badge de prérequis et les valeurs du tableau de bord sont entiers, et les descriptions des pages ne sont plus coupées.
+- Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.
+- L'en-tête "Journaux" de la liste des applications est entier, et une date choisie dans les Journaux s'affiche en format court.
 
 ### Supprimé
 

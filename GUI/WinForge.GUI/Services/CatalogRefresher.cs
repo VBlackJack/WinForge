@@ -48,6 +48,9 @@ public sealed class CatalogRefresher
     /// <summary>Raised when the catalogue file has been written.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>Raised when the earlier state has been dropped: what is read from here on is the new catalogue.</summary>
+    public event EventHandler? Invalidated;
+
     /// <summary>Drops the cached entries, the identities, the detection rules and the detection results.</summary>
     public void Invalidate()
     {
@@ -55,5 +58,6 @@ public sealed class CatalogRefresher
         PackageMatcher.InvalidateIdentities(_pathService);
         _ruleDetection.ReloadDatabase();
         _detectionService.ClearCache();
+        Invalidated?.Invoke(this, EventArgs.Empty);
     }
 }

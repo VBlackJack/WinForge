@@ -16,6 +16,8 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -324,7 +326,8 @@ public partial class DashboardViewModel : ViewModelBase
         IAppSettingsService settingsService,
         IAppScanCoordinator? scanCoordinator = null,
         IUpdateScanStateService? updateScanStateService = null,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        CatalogRefresher? catalogRefresher = null)
     {
         _powerShellBridge = powerShellBridge;
         _historyService = historyService;
@@ -332,6 +335,12 @@ public partial class DashboardViewModel : ViewModelBase
         _scanCoordinator = scanCoordinator;
         _updateScanStateService = updateScanStateService;
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<DashboardViewModel>();
+
+        if (catalogRefresher is not null)
+        {
+            // Not Changed: the old catalogue is still served then, until a running operation ends
+            catalogRefresher.Invalidated += (_, _) => RefreshCountsAsync().SafeFireAndForget(onException: LogCountsFailure);
+        }
     }
 
     /// <summary>
@@ -371,12 +380,7 @@ public partial class DashboardViewModel : ViewModelBase
             AppVersion = await _powerShellBridge.GetWinForgeVersionAsync();
             await LoadSystemInfoAsync();
 
-            // Load stats
-            List<string> profiles = await _powerShellBridge.GetAvailableProfilesAsync();
-            ProfileCount = profiles.Count;
-
-            List<ApplicationModel> apps = await _powerShellBridge.GetAllApplicationsAsync();
-            AppCount = apps.Count;
+            await LoadCountsAsync();
 
             // Load recent deployments
             await RefreshHistoryAsync();
@@ -532,9 +536,44 @@ public partial class DashboardViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Reads the recent deployments again. Called each time the dashboard is shown.
+    /// Reads again what other pages can change: the recent deployments and the numbers of profiles
+    /// and applications. Called each time the dashboard is shown; the tools and the updates keep their last check.
     /// </summary>
-    public async Task RefreshHistoryAsync()
+    public async Task RefreshAsync()
+    {
+        await RefreshHistoryAsync();
+        await RefreshCountsAsync();
+    }
+
+    private async Task RefreshCountsAsync()
+    {
+        try
+        {
+            await LoadCountsAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            // The last known numbers stay
+            LogCountsFailure(ex);
+        }
+    }
+
+    private void LogCountsFailure(Exception ex) =>
+        _logger.LogError("The numbers of profiles and applications could not be read", ex);
+
+    private async Task LoadCountsAsync()
+    {
+        List<string> profiles = await _powerShellBridge.GetAvailableProfilesAsync();
+        ProfileCount = profiles.Count;
+
+        List<ApplicationModel> apps = await _powerShellBridge.GetAllApplicationsAsync();
+        AppCount = apps.Count;
+    }
+
+    /// <summary>
+    /// Reads the recent deployments again.
+    /// </summary>
+    private async Task RefreshHistoryAsync()
     {
         try
         {
