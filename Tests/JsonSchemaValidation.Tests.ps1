@@ -342,4 +342,96 @@ Describe 'JsonSchemaValidation Module' {
             $result.IsValid | Should -Be $false
         }
     }
+
+    Context 'Schema that cannot be used' {
+        BeforeAll {
+            $script:ProfileValidator = Get-Module JsonSchemaValidation
+            $script:ShippedSchema = & $script:ProfileValidator { $script:ProfileSchemaPath }
+            $script:ValidProfile = Join-Path $TestDrive 'valid-profile.json'
+            Set-Content -LiteralPath $script:ValidProfile -Value '{ "Name": "Valid", "Applications": [] }'
+
+            function New-SchemaFile {
+                param([string]$Case)
+                $file = Join-Path $TestDrive "schema-$([guid]::NewGuid().ToString('N')).json"
+                switch ($Case) {
+                    'missing' { }
+                    'oversized' { [System.IO.File]::WriteAllText($file, [string]::new(' ', 10MB + 1)) }
+                    'empty' { [System.IO.File]::WriteAllText($file, '') }
+                    'damaged' { [System.IO.File]::WriteAllText($file, '{"type":') }
+                }
+                $file
+            }
+
+            function Test-ProfileWithSchema {
+                param([string]$ProfilePath, [string]$SchemaPath)
+                try {
+                    & $script:ProfileValidator { param($p) $script:ProfileSchemaPath = $p } $SchemaPath
+                    Test-DeploymentProfile -ProfilePath $ProfilePath
+                } finally {
+                    & $script:ProfileValidator { param($p) $script:ProfileSchemaPath = $p } $script:ShippedSchema
+                }
+            }
+        }
+
+        It 'Test-JsonAgainstSchema reports a <Case> schema as unavailable' -ForEach @(
+            @{ Case = 'missing' }, @{ Case = 'oversized' }, @{ Case = 'empty' }, @{ Case = 'damaged' }
+        ) {
+            $result = Test-JsonAgainstSchema -JsonPath $script:ValidProfile -SchemaPath (New-SchemaFile $Case)
+
+            $result.SchemaUnavailable | Should -BeTrue
+            $result.IsValid | Should -BeFalse
+        }
+
+        It 'Test-DeploymentProfile reports a <Case> schema as unavailable' -ForEach @(
+            @{ Case = 'missing' }, @{ Case = 'oversized' }, @{ Case = 'empty' }, @{ Case = 'damaged' }
+        ) {
+            $result = Test-ProfileWithSchema -ProfilePath $script:ValidProfile -SchemaPath (New-SchemaFile $Case)
+
+            $result.SchemaUnavailable | Should -BeTrue
+            $result.IsValid | Should -BeFalse
+        }
+
+        It 'Keeps the schema available for a file that is <Case>' -ForEach @(
+            @{ Case = 'an invalid profile'; Content = '{ "Name": "A" }' }
+            @{ Case = 'not JSON'; Content = '{ invalid json' }
+        ) {
+            $file = Join-Path $TestDrive 'refused.json'
+            Set-Content -LiteralPath $file -Value $Content
+
+            foreach ($result in (Test-JsonAgainstSchema -JsonPath $file -SchemaPath $script:ShippedSchema), (Test-DeploymentProfile -ProfilePath $file)) {
+                $result.SchemaUnavailable | Should -BeFalse
+                $result.IsValid | Should -BeFalse
+            }
+        }
+
+        It 'Names the missing property of an empty object' {
+            $file = Join-Path $TestDrive 'empty-object.json'
+            Set-Content -LiteralPath $file -Value '{}'
+
+            (Test-DeploymentProfile -ProfilePath $file).Errors -join '; ' | Should -Match "Required property 'Name' is missing"
+        }
+    }
+
+    Context 'Profile examples of the documents' {
+        It 'Accepts the profile made by <Document>' -ForEach @(
+            @{ Document = 'Apps\QUICK_START.md'; Pattern = '(?s)\$deploymentProfile = @\{.*?\n\}'; IsScript = $true }
+            @{ Document = 'Apps\README.md'; Pattern = '(?s)(?<=```json\r?\n).*?(?=```)'; IsScript = $false }
+        ) {
+            $text = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\$Document") -Raw -Encoding UTF8
+            $example = [regex]::Match($text, $Pattern)
+            $example.Success | Should -BeTrue
+            $json = if ($IsScript) {
+                . ([scriptblock]::Create($example.Value))
+                $deploymentProfile | ConvertTo-Json -Depth 10
+            } else {
+                $example.Value
+            }
+            $file = Join-Path $TestDrive 'example.json'
+            Set-Content -LiteralPath $file -Value $json -Encoding UTF8
+
+            $result = Test-JsonAgainstSchema -JsonPath $file -SchemaPath (Join-Path $script:SchemasDirectory 'deployment-profile.schema.json')
+
+            $result.IsValid | Should -BeTrue -Because ($result.Errors -join '; ')
+        }
+    }
 }

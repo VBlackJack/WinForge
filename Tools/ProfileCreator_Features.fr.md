@@ -6,7 +6,7 @@ Ouvrez `Tools/ProfileCreator.html` dans un navigateur. L'assistant fonctionne lo
 
 ## Parcours
 
-1. Renseigner le nom et la description du profil. Le champ version est sans effet : le fichier exporté indique toujours `2.4.0`. Modifiez `Version` dans le JSON si vous en voulez une autre.
+1. Renseigner le nom et la description du profil. Le champ version est sans effet : le fichier exporté indique toujours `2.4.0`. Modifiez `Version` dans le JSON si vous en voulez une autre : un texte entre guillemets qui commence par un nombre, par exemple `"1.0"` ou `"1.0.0-beta.1"`.
 2. Choisir éventuellement un parent, comme Base ou Office.
 3. Sélectionner les applications intégrées par catégorie.
 4. Ajouter les applications personnalisées avec un nom, une catégorie, au moins une source et, si nécessaire, des arguments d'installation.
@@ -32,6 +32,8 @@ Import-Module .\Modules\JsonSchemaValidation.psm1 -Force
 Test-JsonAgainstSchema -JsonPath 'Profiles/MyProfile.json' -SchemaPath 'Schemas/deployment-profile.schema.json'
 .\Deploy-Win11Environment.ps1 -ProfileName 'MyProfile' -TestMode
 ```
+
+Le déploiement fait le même contrôle que `Test-JsonAgainstSchema` et refuse le profil en cas d'échec.
 
 Examinez le résultat, puis relancez la commande sans `-TestMode`. Elle installe seulement les applications. Pour appliquer aussi les réglages Windows de l'étape 5, ajoutez `-ApplySystemConfig` : chaque changement est d'abord listé, et il n'y a pas de retour arrière automatique. Cette option organise aussi le menu Démarrer et ses épingles, y compris pour les nouveaux comptes. `-TestMode` liste les changements et n'en fait aucun. Les contrôles actuels refusent les commandes de détection arbitraires et les téléchargements directs dépourvus des métadonnées de confiance requises.
 

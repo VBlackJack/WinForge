@@ -28,7 +28,7 @@ Les textes affichés proviennent de `Resources.resx` et `Resources.fr.resx`. Les
 
 ## Profils
 
-Un profil contient `Name`, `Description`, `Version`, `Inherits`, `Applications` et éventuellement `SystemConfig`. Un déploiement installe seulement les applications. `SystemConfig` n'est appliqué qu'avec `-ApplySystemConfig` de `Deploy-Win11Environment.ps1`, qui organise aussi le menu Démarrer. Un réglage hérité est fusionné clé par clé. Au premier lancement, les profils intégrés sont migrés vers le dossier utilisateur.
+Un profil contient `Name`, `Description`, `Inherits`, `Applications` et éventuellement `Version` et `SystemConfig`. Le chargeur vérifie le niveau racine de chaque profil avec `Schemas/deployment-profile.schema.json`. Un profil qui échoue est refusé, de même qu'un profil qui en hérite. Un parent absent, ou un schéma illisible, donne un avertissement. Le refus est une `InvalidDataException` : aucun code ne doit décider d'après le texte d'un message. Un déploiement installe seulement les applications. `SystemConfig` n'est appliqué qu'avec `-ApplySystemConfig` de `Deploy-Win11Environment.ps1`, qui organise aussi le menu Démarrer. Un réglage hérité est fusionné clé par clé. Au premier lancement, les profils intégrés sont migrés vers le dossier utilisateur.
 
 La page Applications permet d'appliquer un profil, d'enregistrer une sélection et de mettre à jour le profil sélectionné. Les applications héritées restent définies dans le parent. La mise à jour d'un enfant écrit sa sélection directe, préserve les autres propriétés, dont `SystemConfig`, et remplace atomiquement le fichier complet.
 

@@ -69,6 +69,8 @@ class JsonValidationResult {
     [string]$SchemaPath
     [System.Collections.Generic.List[string]]$Errors
     [System.Collections.Generic.List[string]]$Warnings
+    # The schema could not be used: the errors say nothing about the file
+    [bool]$SchemaUnavailable
 
     JsonValidationResult() {
         $this.IsValid = $true
@@ -184,6 +186,7 @@ function Test-JsonAgainstSchema {
 
     if (-not (Test-Path $SchemaPath)) {
         $result.AddError((Get-LogString 'validation.schema.file_not_found' @{ Path = $SchemaPath }))
+        $result.SchemaUnavailable = $true
         return $result
     }
 
@@ -197,6 +200,7 @@ function Test-JsonAgainstSchema {
     $schemaFileInfo = Get-Item -Path $SchemaPath -ErrorAction SilentlyContinue
     if ($schemaFileInfo -and $schemaFileInfo.Length -gt $script:MaxJsonFileSizeBytes) {
         $result.AddError("Schema file exceeds maximum allowed size of $($script:MaxJsonFileSizeBytes / 1MB) MB: $SchemaPath")
+        $result.SchemaUnavailable = $true
         return $result
     }
 
@@ -210,8 +214,14 @@ function Test-JsonAgainstSchema {
         }
         $json = $jsonContent | ConvertFrom-Json -ErrorAction Stop
 
+        $result.SchemaUnavailable = $true
         $schemaContent = Get-Content -Path $SchemaPath -Raw -ErrorAction Stop
         $schema = $schemaContent | ConvertFrom-Json -ErrorAction Stop
+        # An empty or damaged file can be read without any error
+        if ($schema -isnot [System.Management.Automation.PSCustomObject] -or @($schema.PSObject.Properties).Count -eq 0) {
+            throw "The schema file holds no schema: $SchemaPath"
+        }
+        $result.SchemaUnavailable = $false
 
         # Perform validation
         $validationErrors = Test-ObjectAgainstSchema -Object $json -Schema $schema -Path '$'
@@ -315,7 +325,7 @@ function Test-ObjectAgainstSchema {
         $requiredProps = Get-SchemaProperty -Schema $Schema -PropertyName 'required'
         if ($requiredProps) {
             foreach ($requiredProp in $requiredProps) {
-                if (-not ($Object.PSObject.Properties.Name -contains $requiredProp)) {
+                if ($null -eq $Object.PSObject.Properties[$requiredProp]) {
                     Add-ValidationError (Get-LogString 'validation.schema.required_missing' @{ Property = $requiredProp; Path = $Path })
                 }
             }
@@ -502,6 +512,7 @@ function Test-DeploymentProfile {
         $result = [JsonValidationResult]::new()
         $result.FilePath = $ProfilePath
         $result.AddError((Get-LogString 'validation.schema.file_not_found' @{ Path = $script:ProfileSchemaPath }))
+        $result.SchemaUnavailable = $true
         return $result
     }
 

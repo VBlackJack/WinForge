@@ -353,21 +353,27 @@ function Import-ProfileJson {
         throw (Get-LogString -Key 'profile.not_found' -Parameters @{ Name = $Path })
     }
 
-    # Validate profile against schema before loading (security check)
+    # Validate the profile against the schema before loading
     if ($script:UseSchemaValidation) {
+        $validationResult = $null
+        $skipReason = $null
         try {
             $validationResult = Test-DeploymentProfile -ProfilePath $Path
-            if (-not $validationResult.IsValid) {
-                $errorMessages = $validationResult.Errors -join '; '
-                throw (Get-LogString -Key 'profile.validation.schema_failed' -Parameters @{ Path = $Path; Errors = $errorMessages })
-            }
-            Write-Verbose "Profile schema validation passed: $Path"
         } catch {
-            if ($_.Exception.Message -like '*schema validation failed*') {
-                throw
-            }
-            # Log validation errors but continue if schema module has issues
-            Write-Status -Message (Get-LogString -Key 'profile.validation.schema_skipped' -Parameters @{ Error = $_.Exception.Message }) -Level 'Warning'
+            $skipReason = $_.Exception.Message
+        }
+        # Outside the try: an error here must not be taken for a skipped check
+        if ($null -eq $skipReason -and $validationResult.SchemaUnavailable) {
+            $skipReason = $validationResult.Errors -join '; '
+        }
+
+        # A check that could not run does not block the profile; a profile that fails it is refused
+        if ($null -ne $skipReason) {
+            Write-Status -Message (Get-LogString -Key 'profile.validation.schema_skipped' -Parameters @{ Error = $skipReason }) -Level 'Warning'
+        } elseif (-not $validationResult.IsValid) {
+            throw [System.IO.InvalidDataException]::new((Get-LogString -Key 'profile.validation.schema_failed' -Parameters @{ Path = $Path; Errors = ($validationResult.Errors -join '; ') }))
+        } else {
+            Write-Verbose "Profile schema validation passed: $Path"
         }
     }
 
@@ -639,8 +645,8 @@ function Resolve-ProfileInheritance {
                 $result += $parentChain
 
             } catch {
-                # Re-throw cycle detection errors
-                if ($_.Exception -is [System.InvalidOperationException]) {
+                # A cycle or a refused parent stops the child; a missing parent stays a warning
+                if ($_.Exception -is [System.InvalidOperationException] -or $_.Exception -is [System.IO.InvalidDataException]) {
                     throw
                 }
                 Write-Status -Message (Get-LogString -Key 'profile.inheritance.parent_load_failed' -Parameters @{ Parent = $parentName; Error = $_.Exception.Message }) -Level 'Warning'

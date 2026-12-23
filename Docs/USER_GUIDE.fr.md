@@ -59,6 +59,24 @@ utiliser un, donner son chemin complet, par exemple
 `-ProfileName "$env:LOCALAPPDATA\WinForge\Profiles\MyProfile.json"` ; ses profils
 parents doivent être dans le même dossier.
 
+WinForge refuse un profil qui ne respecte pas son schéma, affiche la raison et
+renvoie 1. Ses profils parents sont vérifiés aussi. L'application ne fait pas ce
+contrôle : elle peut afficher ou planifier un profil que la ligne de commande
+refuse. La planification est alors créée, mais son exécution se termine avec le
+code 1 et n'installe rien. Pour lister les profils refusés du dossier `Profiles`
+et de l'application, lancez ceci depuis le dossier de WinForge. La commande
+n'affiche rien quand tous les profils sont valides :
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Import-Module .\Modules\JsonSchemaValidation.psm1
+'.\Profiles', "$env:LOCALAPPDATA\WinForge\Profiles" | ForEach-Object { Test-AllProfiles -ProfilesDirectory $_ } | Where-Object { -not $_.IsValid } | ForEach-Object { $_.FilePath; $_.Errors }
+```
+
+Un profil que le menu en console d'une version précédente a créé avec une seule
+application est refusé tant que vous ne mettez pas l'application entre crochets,
+par exemple `"Applications": ["VSCode"]`.
+
 `Deploy-Win11Environment.ps1` accepte notamment :
 
 - `-ApplySystemConfig` : applique les réglages Windows du profil, copie les

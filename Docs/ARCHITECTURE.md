@@ -55,10 +55,12 @@ Profiles are JSON documents with:
 
 - `Name`
 - `Description`
-- `Version`
+- optional `Version`
 - `Inherits`
 - `Applications`
 - optional `SystemConfig`
+
+The loader checks the root level of each profile against `Schemas/deployment-profile.schema.json`. A profile that fails is refused, and so is a profile that inherits from it. A missing parent, or a schema that cannot be read, gives a warning. The refusal is an `InvalidDataException`: no code may decide on the text of a message.
 
 A deployment installs the applications only. `SystemConfig` is applied only with `-ApplySystemConfig` of `Deploy-Win11Environment.ps1`, which also organizes the Start menu. A setting that a child inherits is merged key by key.
 

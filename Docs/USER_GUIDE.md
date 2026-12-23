@@ -72,6 +72,23 @@ found by name. To use one, give its full path, for example
 `-ProfileName "$env:LOCALAPPDATA\WinForge\Profiles\MyProfile.json"`; its parent
 profiles must be in the same folder.
 
+WinForge refuses a profile that does not match its schema, shows the reason and
+returns 1. Its parent profiles are checked too. The application itself does not
+make this check: it can show or schedule a profile that the command line refuses.
+The schedule is then created, but its run ends with code 1 and installs nothing.
+To list the refused profiles of the `Profiles` folder and of the application, run
+this from the WinForge folder. It prints nothing when every profile is valid:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Import-Module .\Modules\JsonSchemaValidation.psm1
+'.\Profiles', "$env:LOCALAPPDATA\WinForge\Profiles" | ForEach-Object { Test-AllProfiles -ProfilesDirectory $_ } | Where-Object { -not $_.IsValid } | ForEach-Object { $_.FilePath; $_.Errors }
+```
+
+A profile that the console menu of an earlier version made with one application
+is refused until you put the application in brackets, for example
+`"Applications": ["VSCode"]`.
+
 `Deploy-Win11Environment.ps1` accepts, among others:
 
 - `-ApplySystemConfig`: applies the Windows settings of the profile, copies the
