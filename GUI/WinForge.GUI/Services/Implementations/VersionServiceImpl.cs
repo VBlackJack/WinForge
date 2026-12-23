@@ -339,6 +339,10 @@ public partial class VersionServiceImpl : IVersionService
         return string.Empty;
     }
 
+    /// <summary>Whether a text holds a version that can be compared: a word such as "Installed" does not.</summary>
+    internal static bool IsVersion(string? version)
+        => version?.Any(char.IsAsciiDigit) == true;
+
     /// <summary>
     /// Compares two version strings.
     /// Returns -1 if v1 &lt; v2, 0 if equal, 1 if v1 &gt; v2.

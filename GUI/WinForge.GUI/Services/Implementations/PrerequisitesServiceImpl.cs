@@ -41,6 +41,7 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
     private readonly ISystemInfoService _systemInfoService;
     private readonly IAppSettingsService _settingsService;
     private readonly IChocolateyProgramService _chocolatey;
+    private readonly ILoggingService _logger;
 
     /// <summary>
     /// Initializes a new instance of the PrerequisitesServiceImpl.
@@ -51,8 +52,10 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
         IVersionService versionService,
         ISystemInfoService systemInfoService,
         IAppSettingsService settingsService,
-        IChocolateyProgramService? chocolatey = null)
+        IChocolateyProgramService? chocolatey = null,
+        ILoggerFactory? loggerFactory = null)
     {
+        _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PrerequisitesServiceImpl>();
         _chocolatey = chocolatey ?? new ChocolateyProgramService();
         _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
         _executionService = executionService ?? throw new ArgumentNullException(nameof(executionService));
@@ -64,6 +67,9 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
     /// <summary>Where PowerShell 7 is looked for.</summary>
     internal string ProgramFilesDirectory { get; init; } =
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
+    /// <summary>What the elevated judgement of dotnet and java reads. Tests replace single members.</summary>
+    internal ChocolateyHost CommandHost { get; init; } = new();
 
     /// <inheritdoc/>
     public async Task<PrerequisitesStatus> CheckPrerequisitesAsync()
@@ -80,6 +86,16 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
             ? "Not installed"
             : PowerShellHost.ReadPowerShell7Version(powerShell7);
 
+        // An elevated process runs dotnet and java only by the path of a program it has judged.
+        // JAVA_HOME is not read: PATH alone is searched.
+        (ElevatedCommand? dotnet, ElevatedCommand? java) = await Task.Run(() =>
+        {
+            if (!CommandHost.IsElevated()) return ((ElevatedCommand?)null, (ElevatedCommand?)null);
+
+            ElevatedCommandResolver resolver = new(CommandHost, _logger);
+            return (resolver.Resolve("dotnet"), resolver.Resolve("java"));
+        });
+
         string script = @"
 $result = @{}
 
@@ -95,9 +111,9 @@ try {
 }
 
 " + BuildChocolateyStep(chocolatey.Path) + @"
-# Check .NET Core
+" + BuildRuntimeStep("DotNet", "dotnet", dotnet, command => @"# Check .NET Core
 try {
-    $runtimes = dotnet --list-runtimes 2>$null
+    $runtimes = " + command + @" --list-runtimes 2>$null
     $result.DotNetInstalled = $null -ne $runtimes -and $runtimes.Count -gt 0
     if ($result.DotNetInstalled) {
         $versions = @($runtimes | ForEach-Object { if ($_ -match 'Microsoft\.NETCore\.App (\d+\.\d+)') { $matches[1] } }) | Select-Object -Unique
@@ -110,7 +126,7 @@ try {
     $result.DotNetInstalled = $false
     $result.DotNetVersion = 'Not installed'
 }
-
+") + @"
 # Check .NET Framework
 try {
     $fxKey = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
@@ -160,9 +176,9 @@ try {
     $result.VCRedistVersion = 'Not installed'
 }
 
-# Check Java
+" + BuildRuntimeStep("Java", "java", java, command => @"# Check Java
 try {
-    $javaVer = java -version 2>&1 | Select-Object -First 1
+    $javaVer = " + command + @" -version 2>&1 | Select-Object -First 1
     if ($LASTEXITCODE -eq 0 -and $javaVer) {
         $result.JavaInstalled = $true
         $result.JavaVersion = $javaVer.ToString().Trim()
@@ -175,7 +191,7 @@ try {
     $result.JavaInstalled = $false
     $result.JavaVersion = 'Not installed'
 }
-
+") + @"
 $result | ConvertTo-Json -Compress
 ";
 
@@ -192,6 +208,11 @@ $result | ConvertTo-Json -Compress
                     using JsonDocument doc = JsonDocument.Parse(trimmed);
                     JsonElement root = doc.RootElement;
 
+                    (bool dotnetInstalled, string dotnetVersion) = ReadRuntime(
+                        root, "DotNet", dotnet, dotnet?.LeadingVersion);
+                    (bool javaInstalled, string javaVersion) = ReadRuntime(
+                        root, "Java", java, java?.Text);
+
                     return new PrerequisitesStatus
                     {
                         PowerShell7Installed = powerShell7 is not null,
@@ -204,14 +225,14 @@ $result | ConvertTo-Json -Compress
                             ? string.Empty
                             : JsonHelper.GetJsonString(root, "ChocolateyVersion") ?? string.Empty,
                         ChocolateyRefusal = chocolatey.Refusal,
-                        DotNetInstalled = JsonHelper.GetJsonBool(root, "DotNetInstalled"),
-                        DotNetVersion = JsonHelper.GetJsonString(root, "DotNetVersion") ?? string.Empty,
+                        DotNetInstalled = dotnetInstalled,
+                        DotNetVersion = dotnetVersion,
                         DotNetFrameworkInstalled = JsonHelper.GetJsonBool(root, "DotNetFrameworkInstalled"),
                         DotNetFrameworkVersion = JsonHelper.GetJsonString(root, "DotNetFrameworkVersion") ?? string.Empty,
                         VCRedistInstalled = JsonHelper.GetJsonBool(root, "VCRedistInstalled"),
                         VCRedistVersion = JsonHelper.GetJsonString(root, "VCRedistVersion") ?? string.Empty,
-                        JavaInstalled = JsonHelper.GetJsonBool(root, "JavaInstalled"),
-                        JavaVersion = JsonHelper.GetJsonString(root, "JavaVersion") ?? string.Empty
+                        JavaInstalled = javaInstalled,
+                        JavaVersion = javaVersion
                     };
                 }
             }
@@ -222,6 +243,36 @@ $result | ConvertTo-Json -Compress
         }
 
         return new PrerequisitesStatus { CheckFailed = true };
+    }
+
+    // Not elevated, the script runs the program by name; elevated, the judged one, or nothing.
+    private static string BuildRuntimeStep(
+        string resultName, string name, ElevatedCommand? judged, Func<string, string> step)
+    {
+        if (judged is null) return step(name);
+
+        if (judged.State == ElevatedCommandState.Trusted)
+        {
+            return step($"& '{PowerShellValidation.EscapeSingleQuoted(judged.Path!)}'");
+        }
+
+        return $@"# {resultName} is not run
+$result.{resultName}Installed = $false
+$result.{resultName}Version = 'Not installed'
+";
+    }
+
+    // A program that was not run, or passed over before one that answers no, is not an absent one.
+    private static (bool Installed, string Version) ReadRuntime(
+        JsonElement root, string resultName, ElevatedCommand? judged, string? readVersion)
+    {
+        bool installed = JsonHelper.GetJsonBool(root, resultName + "Installed");
+        bool unproved = !installed && judged is not null &&
+            (judged.State is ElevatedCommandState.Present or ElevatedCommandState.Undecided ||
+                judged.Refusal is not null);
+        return unproved
+            ? (true, readVersion ?? string.Empty)
+            : (installed, JsonHelper.GetJsonString(root, resultName + "Version") ?? string.Empty);
     }
 
     // The script never looks for Chocolatey itself: it runs the judged program, or nothing.

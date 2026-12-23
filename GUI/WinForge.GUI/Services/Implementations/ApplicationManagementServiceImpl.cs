@@ -1429,6 +1429,12 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         (bool Success, int ExitCode, string Output) detectionResult =
             await ExecuteCommandDetectionAsync(commandLine, logBuilder);
 
+        if (detectionResult.ExitCode == VendorCommandRunner.NotVerifiedExitCode)
+        {
+            // Not looked at is not failed; the reason is already in the log.
+            return true;
+        }
+
         if (!detectionResult.Success)
         {
             logBuilder.AppendLine($"Post-update command detection failed (exit code: {detectionResult.ExitCode})");

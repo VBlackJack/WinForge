@@ -15,9 +15,11 @@
  */
 
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using WinForge.GUI.Services.PowerShell;
+using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Services.Implementations;
 
@@ -59,6 +61,12 @@ internal sealed class VendorCommandRunner
     private readonly IChocolateyProgramService _chocolatey;
 
     private const string ChocolateyAbsent = "Chocolatey was not found";
+
+    /// <summary>Exit code of a verification that was not made: it says nothing of the update.</summary>
+    internal const int NotVerifiedExitCode = int.MinValue;
+
+    /// <summary>Whether this process is elevated. Tests replace it.</summary>
+    internal Func<bool> IsElevated { get; init; } = SystemInfoServiceImpl.IsRunningAsAdministrator;
 
     private HashSet<string>? _allowedExecutables;
     private HashSet<string>? _allowedArguments;
@@ -202,6 +210,13 @@ internal sealed class VendorCommandRunner
                 }
 
                 program = chocolatey.Path;
+            }
+            else if (IsElevated())
+            {
+                // Only Chocolatey reaches this check: any other program is left alone.
+                string notVerified = string.Format(CultureInfo.CurrentCulture, Loc.Command_NotVerified, program);
+                logBuilder.AppendLine(notVerified);
+                return new VendorCommandResult(false, NotVerifiedExitCode, notVerified, NotStarted: true);
             }
 
             using Process process = new Process

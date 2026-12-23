@@ -143,6 +143,9 @@ public sealed class DetectionProbe : IDetectionProbe
         (_allowedRegistryPatterns, _blockedRegistryPatterns) = LoadRegistryPolicy(repositoryPathService);
     }
 
+    /// <summary>What the elevated judgement of a command reads. Tests replace single members.</summary>
+    internal ChocolateyHost CommandHost { get; init; } = new();
+
     /// <summary>
     /// Loads the registry-path validation policy from the shared configuration file.
     /// Fails closed: a missing, unreadable, or malformed file (or one with no usable
@@ -498,7 +501,10 @@ public sealed class DetectionProbe : IDetectionProbe
         {
             string[] parts = config.Command.Split(' ', 2);
             // The service finds choco itself: PATH and PATHEXT could lead this name elsewhere.
-            string executable = ChocolateyProgramService.IsChocolateyCommand(parts[0])
+            // An elevated process finds every other program itself too, without PATHEXT.
+            bool isChocolatey = ChocolateyProgramService.IsChocolateyCommand(parts[0]);
+            bool elevated = !isChocolatey && CommandHost.IsElevated();
+            string executable = isChocolatey || elevated
                 ? parts[0]
                 : ResolveExecutablePath(parts[0], Environment.GetEnvironmentVariable);
 
@@ -545,68 +551,12 @@ public sealed class DetectionProbe : IDetectionProbe
                 executable = chocolatey.Path;
             }
 
-            ProcessStartInfo processStartInfo = CreateStartInfo(executable, arguments);
-            DetectionProcessResult run = await _processRunner.RunAsync(processStartInfo, CommandTimeoutMs, cancellationToken);
-            if (run.StartError != null)
+            if (elevated)
             {
-                _logger.LogWarning($"Command detection: '{executable}' not found: {run.StartError}");
-                return DetectionProbeResult.NotFound(run.StartError);
+                return await DetectElevatedCommandAsync(config, executable, arguments, cancellationToken);
             }
 
-            if (run.TimedOut)
-            {
-                // A command stopped by the time limit proves nothing either way.
-                return DetectionProbeResult.Error("Command timed out.");
-            }
-
-            // Without an expected output pattern only a successful exit proves presence:
-            // placeholders such as the Store python.exe stub print text and fail.
-            if (string.IsNullOrEmpty(config.Arguments) && run.ExitCode != SuccessExitCode)
-            {
-                return DetectionProbeResult.NotFound($"Command exited with code {run.ExitCode}.");
-            }
-
-            string output = run.Output;
-            string errorOutput = run.Error;
-            string combinedOutput = output + "\n" + errorOutput;
-
-            if (!string.IsNullOrEmpty(config.Arguments) &&
-                !combinedOutput.Contains(config.Arguments, StringComparison.OrdinalIgnoreCase))
-            {
-                return DetectionProbeResult.NotFound();
-            }
-
-            string? version = null;
-
-            if (!string.IsNullOrEmpty(config.VersionRegex))
-            {
-                string searchText = combinedOutput;
-                if (!string.IsNullOrEmpty(config.Arguments))
-                {
-                    string[] lines = combinedOutput.Split('\n');
-                    string? matchingLine = lines.FirstOrDefault(line =>
-                        line.Contains(config.Arguments, StringComparison.OrdinalIgnoreCase));
-                    if (matchingLine != null)
-                    {
-                        searchText = matchingLine;
-                    }
-                }
-
-                try
-                {
-                    Match match = Regex.Match(searchText, config.VersionRegex, RegexOptions.None, RegexTimeout);
-                    if (match.Success)
-                    {
-                        version = match.Groups.Count > 1 ? match.Groups[1].Value : match.Value;
-                    }
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    _logger.LogWarning("Version regex timed out during command detection - possible ReDoS pattern");
-                }
-            }
-
-            return DetectionProbeResult.Found(DetectionSource.Command, version);
+            return await RunCommandRuleAsync(config, executable, arguments, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -617,6 +567,126 @@ public sealed class DetectionProbe : IDetectionProbe
             _logger.LogError("Command detection failed", ex);
             return DetectionProbeResult.Error(ex.Message);
         }
+    }
+
+    // Only a program that no standard user can change is run. For any other, the rule is answered
+    // from the file, and a "no" that was not proved is a refusal, never an absence.
+    private async Task<DetectionProbeResult> DetectElevatedCommandAsync(
+        DetectionConfiguration config,
+        string command,
+        string arguments,
+        CancellationToken cancellationToken)
+    {
+        ElevatedCommand found = await Task.Run(
+            () => new ElevatedCommandResolver(CommandHost, _logger)
+                .Resolve(command, GetKnownExecutablePaths(command, CommandHost.ReadVariable)),
+            cancellationToken);
+
+        switch (found.State)
+        {
+            case ElevatedCommandState.Trusted:
+                DetectionProbeResult result =
+                    await RunCommandRuleAsync(config, found.Path!, arguments, cancellationToken);
+                return result.Outcome == DetectionOutcome.NotFound && found.Refusal is not null
+                    ? DetectionProbeResult.Refused(found.Refusal)
+                    : result;
+
+            case ElevatedCommandState.Absent:
+                return DetectionProbeResult.NotFound("Command was not found.");
+
+            case ElevatedCommandState.Present
+                when string.IsNullOrEmpty(config.Arguments) ||
+                    found.Text?.StartsWith(config.Arguments, StringComparison.OrdinalIgnoreCase) == true:
+                return DetectionProbeResult.Found(
+                    DetectionSource.Command,
+                    (found.Text is null ? null : ReadCommandVersion(config.VersionRegex, found.Text))
+                        ?? found.LeadingVersion);
+
+            default:
+                return DetectionProbeResult.Refused(found.Refusal!);
+        }
+    }
+
+    private string? ReadCommandVersion(string? versionRegex, string text)
+    {
+        if (string.IsNullOrEmpty(versionRegex))
+        {
+            return null;
+        }
+
+        try
+        {
+            Match match = Regex.Match(text, versionRegex, RegexOptions.None, RegexTimeout);
+            if (match.Success)
+            {
+                return match.Groups.Count > 1 ? match.Groups[1].Value : match.Value;
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            _logger.LogWarning("Version regex timed out during command detection - possible ReDoS pattern");
+        }
+
+        return null;
+    }
+
+    private async Task<DetectionProbeResult> RunCommandRuleAsync(
+        DetectionConfiguration config,
+        string executable,
+        string arguments,
+        CancellationToken cancellationToken)
+    {
+        ProcessStartInfo processStartInfo = CreateStartInfo(executable, arguments);
+        DetectionProcessResult run = await _processRunner.RunAsync(processStartInfo, CommandTimeoutMs, cancellationToken);
+        if (run.StartError != null)
+        {
+            _logger.LogWarning($"Command detection: '{executable}' not found: {run.StartError}");
+            return DetectionProbeResult.NotFound(run.StartError);
+        }
+
+        if (run.TimedOut)
+        {
+            // A command stopped by the time limit proves nothing either way.
+            return DetectionProbeResult.Error("Command timed out.");
+        }
+
+        // Without an expected output pattern only a successful exit proves presence:
+        // placeholders such as the Store python.exe stub print text and fail.
+        if (string.IsNullOrEmpty(config.Arguments) && run.ExitCode != SuccessExitCode)
+        {
+            return DetectionProbeResult.NotFound($"Command exited with code {run.ExitCode}.");
+        }
+
+        string output = run.Output;
+        string errorOutput = run.Error;
+        string combinedOutput = output + "\n" + errorOutput;
+
+        if (!string.IsNullOrEmpty(config.Arguments) &&
+            !combinedOutput.Contains(config.Arguments, StringComparison.OrdinalIgnoreCase))
+        {
+            return DetectionProbeResult.NotFound();
+        }
+
+        string? version = null;
+
+        if (!string.IsNullOrEmpty(config.VersionRegex))
+        {
+            string searchText = combinedOutput;
+            if (!string.IsNullOrEmpty(config.Arguments))
+            {
+                string[] lines = combinedOutput.Split('\n');
+                string? matchingLine = lines.FirstOrDefault(line =>
+                    line.Contains(config.Arguments, StringComparison.OrdinalIgnoreCase));
+                if (matchingLine != null)
+                {
+                    searchText = matchingLine;
+                }
+            }
+
+            version = ReadCommandVersion(config.VersionRegex, searchText);
+        }
+
+        return DetectionProbeResult.Found(DetectionSource.Command, version);
     }
 
     /// <summary>
@@ -1019,6 +1089,20 @@ public sealed class DetectionProbe : IDetectionProbe
             return pathResolvedExecutable;
         }
 
+        foreach (string path in GetKnownExecutablePaths(executableLower, readVariable))
+        {
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return executable;
+    }
+
+    // Where a program is usually installed, searched after PATH.
+    private static IReadOnlyList<string> GetKnownExecutablePaths(string executable, Func<string, string?> readVariable)
+    {
         Dictionary<string, string[]> knownPaths = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
             ["dotnet"] = new[]
@@ -1090,18 +1174,7 @@ public sealed class DetectionProbe : IDetectionProbe
             }
         };
 
-        if (knownPaths.TryGetValue(executableLower, out string[]? paths))
-        {
-            foreach (string path in paths)
-            {
-                if (!string.IsNullOrEmpty(path) && File.Exists(path))
-                {
-                    return path;
-                }
-            }
-        }
-
-        return executable;
+        return knownPaths.TryGetValue(executable, out string[]? paths) ? paths : [];
     }
 
     private static string? ResolveExecutableFromPath(string executable, Func<string, string?> readVariable)

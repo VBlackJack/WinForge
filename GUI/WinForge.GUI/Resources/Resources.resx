@@ -4624,4 +4624,19 @@ This action cannot be undone.</value>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
     <value>Not in Program Files. Applications still install, with Windows PowerShell. Scheduled and parallel deployments need it: use Install tools.</value>
   </data>
+  <data name="Command_NotRun" xml:space="preserve">
+    <value>{0} is not run in an elevated session: {1}</value>
+  </data>
+  <data name="Command_NotRun_Script" xml:space="preserve">
+    <value>a script starts programs that are not checked.</value>
+  </data>
+  <data name="Command_NotRun_Alias" xml:space="preserve">
+    <value>it is an alias or an empty file.</value>
+  </data>
+  <data name="Command_NotRun_Relative" xml:space="preserve">
+    <value>it is not a full path.</value>
+  </data>
+  <data name="Command_NotVerified" xml:space="preserve">
+    <value>Update not verified: {0} is not run in an elevated session.</value>
+  </data>
 </root>
