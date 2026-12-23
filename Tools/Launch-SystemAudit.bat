@@ -104,7 +104,7 @@ echo Report will be generated automatically.
 echo.
 pause
 
-powershell.exe -NoExit -ExecutionPolicy Bypass -File "%SCRIPT_DIR%System-Audit.ps1" -MonitorLogPath "%SCRIPT_DIR%..\Logs" -LogCompletionMarkers "Deployment completed|Summary" -GenerateReport -AuditName "WinForgeDeployment"
+powershell.exe -NoExit -ExecutionPolicy Bypass -File "%SCRIPT_DIR%System-Audit.ps1" -MonitorLogPath "%LOCALAPPDATA%\WinForge\Logs" -LogCompletionMarkers "Deployment completed|Summary" -GenerateReport -AuditName "WinForgeDeployment"
 goto :End
 
 REM ============================================================
