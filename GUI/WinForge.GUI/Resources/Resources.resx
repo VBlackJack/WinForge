@@ -3139,7 +3139,7 @@ This action cannot be undone.</value>
     <comment>Chocolatey package name field</comment>
   </data>
   <data name="AppEditor_StoreAppId" xml:space="preserve">
-    <value>Store App ID (12 characters)</value>
+    <value>Store App ID (12 characters, or XP and 12 characters)</value>
     <comment>Microsoft Store app ID field</comment>
   </data>
   <data name="AppEditor_DirectDownload" xml:space="preserve">
@@ -3292,7 +3292,7 @@ This action cannot be undone.</value>
     <comment>Test package button tooltip</comment>
   </data>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
-    <value>Format: 12 alphanumeric characters (e.g., 9NBLGGH4NNS1)</value>
+    <value>Format: 12 alphanumeric characters, optionally prefixed with XP (e.g., 9NBLGGH4NNS1)</value>
     <comment>Store ID format hint</comment>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
