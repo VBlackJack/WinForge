@@ -4,9 +4,18 @@
 
 ## v2026122301 : recette sur une machine jetable
 
-Ce fichier fait partie de l'étiquette de version : il est écrit avant la recette et ne donne aucun
-résultat. La version n'est publiée que si la recette a réussi sur son ZIP exact. La page de la
-version donne l'exécution de la recette et le SHA256 de ce ZIP.
+Publiée le 2026-12-23. L'[exécution de la recette](https://github.com/VBlackJack/WinForge/actions/runs/51298558760) a testé le ZIP construit par l'[exécution de l'étiquette](https://github.com/VBlackJack/WinForge/actions/runs/51296477789) sur le commit `1aec43917ee8414c732066feea67934f304676cc`, et c'est ce fichier exact qui a été publié. SHA256 : `EF7BA6067F4E877B2EDD0F78A233DF497ECB2F6383D59EE8BF9FDA4E79B39F83`.
+
+| Partie | Résultat |
+|---|---|
+| Moteur | 41 contrôles sur 41 |
+| Installation, mise à jour, retour arrière partiel, tâche SYSTEM | 4 scénarios sur 4 |
+| Vrai déploiement planifié sous SYSTEM | 11 contrôles sur 11 |
+| Application, dont la mise à jour depuis la v2026090801 publiée | 9 tests sur 9 |
+
+Dans le déploiement planifié, SYSTEM n'a pas trouvé WinGet : LocalSend, que seul WinGet fournit, n'a pas été installé, a été signalé en échec, et la tâche s'est terminée avec 1. C'est la limite documentée, pas une installation acceptée. Les captures des sept pages ont été regardées dans les deux langues.
+
+Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10 et 11. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
 
 Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, chacun sur une machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
 

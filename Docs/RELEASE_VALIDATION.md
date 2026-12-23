@@ -4,9 +4,18 @@
 
 ## v2026122301: acceptance on a disposable machine
 
-This file is part of the tag, so it is written before the acceptance runs and gives no result.
-The release is published only if the acceptance passed on its exact ZIP. The release page gives
-the run of the acceptance and the SHA256 of that ZIP.
+Published on 2026-12-23. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51298558760) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51296477789) on commit `1aec43917ee8414c732066feea67934f304676cc`, and that exact file was published. SHA256: `EF7BA6067F4E877B2EDD0F78A233DF497ECB2F6383D59EE8BF9FDA4E79B39F83`.
+
+| Part | Result |
+|---|---|
+| Engine | 41 checks of 41 |
+| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
+| Real scheduled deployment as SYSTEM | 11 checks of 11 |
+| Application, upgrade from the published v2026090801 included | 9 tests of 9 |
+
+In the scheduled deployment, SYSTEM did not find WinGet: LocalSend, which only WinGet provides, was not installed, was reported as failed, and the task ended with 1. This is the documented limit, not an accepted installation. The screenshots of the seven pages were looked at in both languages.
+
+Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10 and 11. The command line was tested with `-ExecutionPolicy Bypass`.
 
 The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, each on a disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
 
