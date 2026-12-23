@@ -636,3 +636,103 @@ Describe 'The restart notice of PowerShell 7' {
         Should -Invoke Write-Status -ModuleName Prerequisites -Times $expected -Exactly -ParameterFilter { $Message -eq 'prerequisites.powershell.restart_required' }
     }
 }
+
+Describe 'Install-Chocolatey and the temporary folder of the process' {
+    BeforeAll {
+        $script:TemporaryNames = @('TEMP', 'TMP')
+    }
+
+    BeforeEach {
+        $script:SavedEnvironment = @{}
+        foreach ($name in $script:TemporaryNames + @('ChocolateyInstall', 'Path')) {
+            $script:SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        }
+
+        $caseRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $script:InstallRoot = Join-Path $caseRoot 'chocolatey'
+        $script:StagingRoot = Join-Path $caseRoot 'staging'
+        $script:PackageSource = Join-Path $caseRoot 'package'
+        $script:OtherTemporary = Join-Path $caseRoot 'other'
+        $script:SetupMarker = Join-Path $caseRoot 'setup-ran.txt'
+        New-Item -ItemType Directory -Path $script:StagingRoot, (Join-Path $script:PackageSource 'tools') | Out-Null
+
+        # A setup that reloads the environment from the registry changes these two variables
+        $script:SetupLines = @(
+            "Set-Content -LiteralPath '$($script:SetupMarker.Replace("'", "''"))' -Value 'executed'"
+            "`$env:TEMP = '$($script:OtherTemporary.Replace("'", "''"))'"
+            "`$env:TMP = '$($script:OtherTemporary.Replace("'", "''"))'"
+        )
+
+        # Nothing of this PC is read or written: no machine PATH, folder, policy or download
+        Mock Write-Status { } -ModuleName Prerequisites
+        Mock Set-ExecutionPolicy { } -ModuleName Prerequisites
+        Mock Test-CommandAvailable { $false } -ModuleName Prerequisites
+        Mock Get-ChocolateyInstallFolder { $script:InstallRoot } -ModuleName Prerequisites
+        Mock Assert-ChocolateyDirectoryTrusted { } -ModuleName Prerequisites
+        Mock New-ChocolateyDirectory { } -ModuleName Prerequisites
+        Mock New-ProtectedStagingDirectory { $script:StagingRoot } -ModuleName Prerequisites
+        Mock Remove-ProtectedStagingDirectory { } -ModuleName Prerequisites
+        Mock Add-ChocolateyToMachinePath { } -ModuleName Prerequisites
+        Mock Invoke-EnvironmentRefresh { } -ModuleName Prerequisites
+        Mock Copy-Item { } -ModuleName Prerequisites
+        Mock Test-InstallerSignature { $true } -ModuleName Prerequisites
+        Mock Get-DownloadSources {
+            [pscustomobject]@{
+                prerequisites = [pscustomobject]@{
+                    chocolatey = [pscustomobject]@{
+                        downloadUrl       = 'https://example.test/chocolatey'
+                        expectedPublisher = 'Chocolatey Software'
+                    }
+                }
+            }
+        } -ModuleName Prerequisites
+        Mock Invoke-WebRequest {
+            Set-Content -LiteralPath (Join-Path $script:PackageSource 'tools\chocolateyInstall.ps1') -Value $script:SetupLines
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::CreateFromDirectory($script:PackageSource, $OutFile)
+        } -ModuleName Prerequisites
+    }
+
+    AfterEach {
+        foreach ($name in $script:SavedEnvironment.Keys) {
+            if ($null -eq $script:SavedEnvironment[$name]) {
+                Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $script:SavedEnvironment[$name], 'Process')
+            }
+        }
+    }
+
+    It 'Should give TEMP and TMP their former values after the setup of Chocolatey' {
+        $env:TEMP = $script:StagingRoot
+        $env:TMP = $script:InstallRoot
+
+        $null = Install-Chocolatey -Force
+
+        $script:SetupMarker | Should -Exist
+        $env:TEMP | Should -BeExactly $script:StagingRoot
+        $env:TMP | Should -BeExactly $script:InstallRoot
+    }
+
+    It 'Should put TEMP and TMP back when the setup of Chocolatey throws, and report the error' {
+        $script:SetupLines += "throw 'setup stopped here'"
+        $env:TEMP = $script:StagingRoot
+        $env:TMP = $script:InstallRoot
+
+        { Install-Chocolatey -Force } | Should -Throw -ExpectedMessage '*setup stopped here*'
+
+        $script:SetupMarker | Should -Exist
+        $env:TEMP | Should -BeExactly $script:StagingRoot
+        $env:TMP | Should -BeExactly $script:InstallRoot
+    }
+
+    It 'Should leave unset a variable that was not set before the setup of Chocolatey' {
+        # TEMP stays set: the process still has a temporary folder meanwhile
+        Remove-Item -LiteralPath Env:\TMP -ErrorAction SilentlyContinue
+
+        $null = Install-Chocolatey -Force
+
+        $script:SetupMarker | Should -Exist
+        Test-Path -LiteralPath Env:\TMP | Should -BeFalse
+    }
+}

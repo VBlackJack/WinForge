@@ -137,6 +137,9 @@ $script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
 # installed for one account only, which a schedule cannot use
 $script:PowerShell7InstallerType = 'wix'
 
+# The setup of Chocolatey reloads these from the registry: WinGet is refused in the folder of the machine
+$script:TemporaryFolderVariables = @('TEMP', 'TMP')
+
 # Catalogue entries that describe the runtime base of a fresh PC
 $script:ApplicationDatabasePath = Join-Path $script:RepositoryRoot 'Apps\Database\applications.json'
 $script:RuntimeBaseTag = 'runtime-base'
@@ -610,7 +613,22 @@ function Install-Chocolatey {
 
             # Run the chocolatey install script
             Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.running_setup') -Level 'Info'
-            & $installScript
+            $temporaryFolders = @{}
+            foreach ($name in $script:TemporaryFolderVariables) {
+                $temporaryFolders[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            }
+            try {
+                & $installScript
+            } finally {
+                foreach ($name in $script:TemporaryFolderVariables) {
+                    # Removed, not set to $null: newer .NET would keep an empty variable
+                    if ($null -eq $temporaryFolders[$name]) {
+                        Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
+                    } else {
+                        [Environment]::SetEnvironmentVariable($name, $temporaryFolders[$name], 'Process')
+                    }
+                }
+            }
 
             # Add Chocolatey to PATH unless the machine PATH already leads to it
             Add-ChocolateyToMachinePath -Folder $chocoBinPath
