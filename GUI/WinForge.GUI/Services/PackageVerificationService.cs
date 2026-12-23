@@ -21,6 +21,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using WinForge.GUI.Configuration;
+using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Services;
 
@@ -157,11 +158,11 @@ public partial class PackageVerificationService : IPackageVerificationService
             return PackageVerificationResult.Error(packageName, PackageSource.Chocolatey, "Invalid package name format");
         }
 
-        ChocolateyProgram chocolatey = _chocolatey.Find();
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find, cancellationToken);
         if (chocolatey.Path is null)
         {
-            return PackageVerificationResult.Error(
-                packageName, PackageSource.Chocolatey, chocolatey.Refusal ?? "Chocolatey is not available");
+            return PackageVerificationResult.Unchecked(
+                packageName, PackageSource.Chocolatey, chocolatey.Refusal ?? Loc.Verify_ChocoUnavailable);
         }
 
         try

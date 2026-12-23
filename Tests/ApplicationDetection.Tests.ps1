@@ -1028,3 +1028,37 @@ Describe 'ApplicationDetection without a choco to run' {
         Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times 2 -Exactly -ParameterFilter { $FilePath -eq $script:Judged }
     }
 }
+
+Describe 'The Chocolatey library after a refusal' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1') -Force
+    }
+
+    It 'still finds a package when the judgement removed ChocolateyInstall' {
+        $root = Join-Path $TestDrive "d $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'lib\fixture'), (Join-Path $root 'bin') -Force
+        'package' | Set-Content -LiteralPath (Join-Path $root 'lib\fixture\fixture.nupkg')
+        'program' | Set-Content -LiteralPath (Join-Path $root 'bin\choco.exe')
+        Mock Write-Status { } -ModuleName ChocolateyTrust
+        Mock Test-ElevatedProcess { $true } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-ChocolateyDriveType { [System.IO.DriveType]::Network } -ModuleName ChocolateyTrust
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:PATH = Join-Path $root 'bin'
+            $env:ChocolateyInstall = $root
+
+            $answer = & (Get-Module ApplicationDetection) { Get-RunnableChocolatey }
+
+            $answer.Refusal | Should -Not -BeNullOrEmpty
+            $env:ChocolateyInstall | Should -BeNullOrEmpty
+            Test-ChocolateyPackageInstalled -Id 'fixture' | Should -BeTrue
+            Test-ChocolateyPackageInstalled -Id 'absent' | Should -BeFalse
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+    }
+}

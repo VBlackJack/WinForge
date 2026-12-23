@@ -3346,6 +3346,18 @@ This action cannot be undone.</value>
     <value>Winget is not available on this system</value>
     <comment>Winget not available warning</comment>
   </data>
+  <data name="Verify_NotChecked" xml:space="preserve">
+    <value>Not checked: {0}</value>
+    <comment>Source not checked (0=reason)</comment>
+  </data>
+  <data name="Verify_NotCheckedSummary" xml:space="preserve">
+    <value>{0}. {1} not checked: {2}</value>
+    <comment>Batch summary with unchecked entries (0=summary,1=count,2=reason)</comment>
+  </data>
+  <data name="Verify_NotCheckedSource" xml:space="preserve">
+    <value>{0}. Source not checked: {1}</value>
+    <comment>Result with an unchecked source (0=result,1=reason)</comment>
+  </data>
   <data name="Verify_ChocoUnavailable" xml:space="preserve">
     <value>Chocolatey is not available on this system</value>
     <comment>Chocolatey not available warning</comment>
@@ -4546,10 +4558,10 @@ This action cannot be undone.</value>
     <value>Chocolatey was found but is not run: {0}</value>
   </data>
   <data name="Chocolatey_Refused_Changeable" xml:space="preserve">
-    <value>{0} can be changed by {1}, who could replace the program. An administrator must remove these rights, or take {2} out of PATH.</value>
+    <value>{0} can be changed by {1}, who could replace the program. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {2} out of PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Parent" xml:space="preserve">
-    <value>{0}, above {2}, can be changed by {1}, who could replace this folder. An administrator must remove these rights, or take {2} out of PATH.</value>
+    <value>{0}, above {2}, can be changed by {1}, who could replace this folder. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {2} out of PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Link" xml:space="preserve">
     <value>{0} is a link or junction, so what it leads to can change. An administrator must remove it, or take {1} out of PATH.</value>

@@ -2268,6 +2268,15 @@ Cette action est irréversible.</value>
   <data name="Verify_WingetUnavailable" xml:space="preserve">
     <value>Winget n'est pas disponible sur ce système</value>
   </data>
+  <data name="Verify_NotChecked" xml:space="preserve">
+    <value>Non vérifié : {0}</value>
+  </data>
+  <data name="Verify_NotCheckedSummary" xml:space="preserve">
+    <value>{0}. {1} non vérifiées : {2}</value>
+  </data>
+  <data name="Verify_NotCheckedSource" xml:space="preserve">
+    <value>{0}. Source non vérifiée : {1}</value>
+  </data>
   <data name="Verify_ChocoUnavailable" xml:space="preserve">
     <value>Chocolatey n'est pas disponible sur ce système</value>
   </data>
@@ -3518,10 +3527,10 @@ Cette action est irréversible.</value>
     <value>Chocolatey a été trouvé mais n'est pas exécuté : {0}</value>
   </data>
   <data name="Chocolatey_Refused_Changeable" xml:space="preserve">
-    <value>{0} peut être modifié par {1}, qui pourrait remplacer le programme. Un administrateur doit retirer ces droits, ou enlever {2} du PATH.</value>
+    <value>{0} peut être modifié par {1}, qui pourrait remplacer le programme. Un administrateur doit retirer ces droits et, si un de ces comptes est propriétaire, donner la propriété au groupe Administrateurs, ou enlever {2} du PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Parent" xml:space="preserve">
-    <value>{0}, au-dessus de {2}, peut être modifié par {1}, qui pourrait remplacer ce dossier. Un administrateur doit retirer ces droits, ou enlever {2} du PATH.</value>
+    <value>{0}, au-dessus de {2}, peut être modifié par {1}, qui pourrait remplacer ce dossier. Un administrateur doit retirer ces droits et, si un de ces comptes est propriétaire, donner la propriété au groupe Administrateurs, ou enlever {2} du PATH.</value>
   </data>
   <data name="Chocolatey_Refused_Link" xml:space="preserve">
     <value>{0} est un lien ou une jonction : ce vers quoi il mène peut changer. Un administrateur doit le supprimer, ou enlever {1} du PATH.</value>

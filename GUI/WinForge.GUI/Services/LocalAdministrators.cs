@@ -57,7 +57,7 @@ internal static class LocalAdministrators
         return sids;
     }
 
-    private static List<string> ReadMembers()
+    internal static List<string> ReadMembers()
     {
         // The group name depends on the language of Windows.
         string account = new SecurityIdentifier(AdministratorsGroupSid).Translate(typeof(NTAccount)).Value;

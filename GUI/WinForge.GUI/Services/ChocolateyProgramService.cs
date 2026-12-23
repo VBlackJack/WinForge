@@ -103,7 +103,7 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         string? reason;
         try
         {
-            program = Lookup();
+            program = FindOnPath(_host, message => _logger.LogDebug(message));
             if (program is null) return default;
             if (!_host.IsElevated()) return new ChocolateyProgram(program, null);
 
@@ -124,14 +124,17 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
         return new ChocolateyProgram(null, refusal);
     }
 
-    // The first folder of PATH that holds choco.exe. PATHEXT is not read: the user controls it,
-    // and an entry such as "\..\cmd.exe" led the lookup to another trusted program. No other
-    // extension either: a .cmd would go through cmd.exe, which runs commands the user can register.
-    private string? Lookup()
+    /// <summary>
+    /// Returns the choco.exe found through PATH, or null. Nothing is run or judged.
+    /// </summary>
+    internal static string? FindOnPath(ChocolateyHost host, Action<string>? skipped = null)
     {
+        // The first folder of PATH that holds choco.exe. PATHEXT is not read: the user controls it,
+        // and an entry such as "\..\cmd.exe" led the lookup to another trusted program. No other
+        // extension either: a .cmd would go through cmd.exe, which runs commands the user can register.
         // Only full paths are followed: a relative one leads elsewhere from another folder.
         // Quoted and padded entries are skipped too. The engine does the same.
-        foreach (string folder in (_host.ReadVariable(PathVariable) ?? string.Empty)
+        foreach (string folder in (host.ReadVariable(PathVariable) ?? string.Empty)
             .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Where(entry => entry == entry.Trim() && IsFullPath(entry)))
         {
@@ -149,7 +152,7 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
             {
-                _logger.LogDebug(ex.Message);
+                skipped?.Invoke(ex.Message);
             }
         }
 
@@ -179,13 +182,18 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
 
         // bin\choco.exe is a shim that starts ..\choco.exe: that folder and that program run too.
         DirectoryInfo? parent = folder.Parent;
-        if (parent is null) return null;
+        if (parent is null || !IsShimFolder(folder.Name)) return null;
 
         FileInfo target = new FileInfo(System.IO.Path.Join(parent.FullName, ProgramFileName));
         return target.Exists
             ? JudgeItem(parent, folder.FullName, above: false) ?? JudgeItem(target, folder.FullName, above: false)
             : null;
     }
+
+    /// <summary>Whether a folder of that name holds shims of the programs above it.</summary>
+    internal static bool IsShimFolder(string name)
+        => name.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("redirects", StringComparison.OrdinalIgnoreCase);
 
     private string? JudgeWithParents(DirectoryInfo folder)
     {

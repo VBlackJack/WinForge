@@ -822,10 +822,16 @@ function Invoke-ApplicationUpgrade {
         }
     }
 
-    $choco = if ($sources.Chocolatey -and (Test-CommandExists -Name 'choco')) { Get-RunnableChocolatey }
+    $choco = $null
+    $held = $false
+    if ($sources.Chocolatey -and (Test-CommandExists -Name 'choco')) {
+        # The library folder says who holds the package, without starting anything. Asked first:
+        # the judgement rewrites or removes ChocolateyInstall
+        $held = Test-ChocolateyPackageInstalled -Id $sources.Chocolatey
+        $choco = Get-RunnableChocolatey
+    }
     if ($choco -and $choco.Refusal) {
-        # The library folder says who holds the package, without starting anything
-        if (Test-ChocolateyPackageInstalled -Id $sources.Chocolatey) {
+        if ($held) {
             return (& $failUpgrade 'Chocolatey' $choco.Refusal)
         }
         $result.ExitCode = $null

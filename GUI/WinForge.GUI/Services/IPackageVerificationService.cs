@@ -91,6 +91,9 @@ public record PackageVerificationResult(
     /// <summary>Whether the verification was successful (no errors).</summary>
     public bool IsSuccess => ErrorMessage == null;
 
+    /// <summary>Whether the source could not be asked: the package is neither found nor missing.</summary>
+    public bool NotChecked { get; init; }
+
     /// <summary>Creates a success result.</summary>
     public static PackageVerificationResult Found(string packageId, PackageSource source, string? version = null) =>
         new(true, packageId, source, version);
@@ -102,6 +105,10 @@ public record PackageVerificationResult(
     /// <summary>Creates an error result.</summary>
     public static PackageVerificationResult Error(string packageId, PackageSource source, string error) =>
         new(false, packageId, source, ErrorMessage: error);
+
+    /// <summary>Creates a result for a source that was not asked.</summary>
+    public static PackageVerificationResult Unchecked(string packageId, PackageSource source, string reason) =>
+        new(false, packageId, source, ErrorMessage: reason) { NotChecked = true };
 }
 
 /// <summary>
@@ -148,6 +155,15 @@ public record ApplicationSourcesVerificationResult(
         (ChocolateyResult?.Exists ?? false) ||
         (StoreResult?.Exists ?? false) ||
         (DirectUrlResult?.Exists ?? false);
+
+    /// <summary>Whether sources are configured and none of them was checked.</summary>
+    public bool NoSourceChecked => CheckedCount > 0 && Results.All(result => result.NotChecked);
+
+    /// <summary>Why the first unchecked source was not checked, or null.</summary>
+    public string? NotCheckedReason => Results.FirstOrDefault(result => result.NotChecked)?.ErrorMessage;
+
+    private IEnumerable<PackageVerificationResult> Results =>
+        new[] { WingetResult, ChocolateyResult, StoreResult, DirectUrlResult }.OfType<PackageVerificationResult>();
 
     /// <summary>Count of valid sources.</summary>
     public int ValidSourceCount

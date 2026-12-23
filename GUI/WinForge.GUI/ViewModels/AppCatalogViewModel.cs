@@ -598,6 +598,8 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
         int validCount = 0;
         int invalidCount = 0;
         int errorCount = 0;
+        int notCheckedCount = 0;
+        string? notCheckedReason = null;
 
         try
         {
@@ -631,9 +633,19 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
                     ApplicationSourcesVerificationResult result = await _verificationService.VerifyAllSourcesAsync(sources, _verificationCts.Token);
 
-                    app.Verified = result.HasValidSource;
-                    if (result.HasValidSource) validCount++;
-                    else invalidCount++;
+                    notCheckedReason ??= result.NotCheckedReason;
+
+                    // Not checked is not invalid: what was known about the entry stays.
+                    if (result.NoSourceChecked)
+                    {
+                        notCheckedCount++;
+                    }
+                    else
+                    {
+                        app.Verified = result.HasValidSource;
+                        if (result.HasValidSource) validCount++;
+                        else invalidCount++;
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -664,6 +676,16 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
                         "Verification complete: {0} valid, {1} invalid",
                         validCount,
                         invalidCount);
+
+                if (notCheckedCount > 0)
+                {
+                    StatusMessage = string.Format(
+                        Loc.Verify_NotCheckedSummary, StatusMessage, notCheckedCount, notCheckedReason);
+                }
+                else if (notCheckedReason != null)
+                {
+                    StatusMessage = string.Format(Loc.Verify_NotCheckedSource, StatusMessage, notCheckedReason);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -715,15 +737,30 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
             ApplicationSourcesVerificationResult result = await _verificationService.VerifyAllSourcesAsync(sources);
 
+            if (result.NoSourceChecked)
+            {
+                StatusMessage = string.Format(Loc.Verify_NotChecked, result.NotCheckedReason);
+                return;
+            }
+
             SelectedApplication.Verified = result.HasValidSource;
 
             if (result.HasValidSource)
             {
-                StatusMessage = string.Format(Loc.Verify_AllSourcesValid, result.ValidSourceCount, result.CheckedCount);
+                // A source that was not checked keeps "all verified" from being true.
+                StatusMessage = string.Format(
+                    result.NotCheckedReason is null ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
+                    result.ValidSourceCount,
+                    result.CheckedCount);
             }
             else
             {
                 StatusMessage = Loc.Verify_NoValidSources;
+            }
+
+            if (result.NotCheckedReason != null)
+            {
+                StatusMessage = string.Format(Loc.Verify_NotCheckedSource, StatusMessage, result.NotCheckedReason);
             }
         }
         catch (Exception ex)
