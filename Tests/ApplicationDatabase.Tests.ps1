@@ -932,6 +932,39 @@ Describe 'ApplicationDatabase Extended Coverage' {
             $db.Applications.DepApp.Sources.Winget | Should -Be 'Contoso.DepApp'
         }
 
+        It 'Should refuse an entry whose <Field> has the wrong type (<Json>)' -ForEach @(
+            @{ Field = 'Tags'; Json = '["office",365]' }
+            @{ Field = 'EnvironmentRestrictions'; Json = '[1]' }
+            @{ Field = 'DefaultPriority'; Json = '12.5' }
+            @{ Field = 'DefaultPriority'; Json = '"12"' }
+        ) {
+            $entry = '{ "AppId": "Odd", "Name": "Odd", "Category": "Utilities", "Sources": { "Winget": "Contoso.Odd" } }' | ConvertFrom-Json
+            $value = ConvertFrom-Json -InputObject "{ `"V`": $Json }"
+            $entry | Add-Member -NotePropertyName $Field -NotePropertyValue $value.V
+
+            $validation = Test-ApplicationConfiguration -Application $entry
+
+            $validation.IsValid | Should -Be $false
+            @($validation.Errors.Field) | Should -Be $Field
+        }
+
+        It 'Should import a priority written 12.0 as a whole number' {
+            Set-Content -Path $script:ImportPath -Encoding UTF8 -Value '{ "Applications": { "Old": { "Name": "Old", "Category": "Utilities", "DefaultPriority": 12.0, "Sources": { "Winget": "Contoso.Old" } } } }'
+
+            (Import-ApplicationsFromFile -Path $script:ImportPath -Mode Merge).Added | Should -Be 1
+
+            Get-Content -Path $script:TempDatabasePath -Raw | Should -Match '"DefaultPriority":\s*12\s*[,\r\n}]'
+        }
+
+        It 'Should enforce the hash an older editor stored as SHA256 only' {
+            $hash = 'a' * 64
+            Set-Content -Path $script:ImportPath -Encoding UTF8 -Value "{ `"Applications`": { `"Old`": { `"Name`": `"Old`", `"Category`": `"Utilities`", `"Sources`": { `"DirectUrl`": `"https://example.com/a.exe`", `"SHA256`": `"$hash`" } } } }"
+
+            (Import-ApplicationsFromFile -Path $script:ImportPath -Mode Merge).Added | Should -Be 1
+
+            (Get-ApplicationDatabase -ForceReload).Applications.Old.Sources.ExpectedSHA256 | Should -Be $hash
+        }
+
         It 'Should leave the database unchanged when the file is not JSON' {
             Set-Content -Path $script:ImportPath -Value 'not json' -Encoding UTF8
             $before = (Get-FileHash -Path $script:TempDatabasePath).Hash

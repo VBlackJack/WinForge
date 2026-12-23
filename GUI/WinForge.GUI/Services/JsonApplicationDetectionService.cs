@@ -37,6 +37,7 @@ public class JsonApplicationDetectionService
     private Dictionary<string, ApplicationJsonEntry>? _applicationDatabase;
     private Dictionary<string, string>? _wingetIdToJsonKey;
     private readonly object _loadLock = new();
+    private volatile bool _readFailed;
     private readonly string _databasePath;
     private readonly ILoggingService _logger;
     private readonly IDetectionProbe _probe;
@@ -62,59 +63,93 @@ public class JsonApplicationDetectionService
     /// </summary>
     private void EnsureDatabaseLoaded()
     {
-        if (_applicationDatabase != null) return;
+        if (_applicationDatabase != null && !_readFailed) return;
 
         lock (_loadLock)
         {
-            if (_applicationDatabase != null) return;
-
-            try
+            if (_applicationDatabase == null || _readFailed)
             {
-                if (!File.Exists(_databasePath))
-                {
-                    _logger.LogWarning($"Applications database not found at: {_databasePath}");
-                    _applicationDatabase = new Dictionary<string, ApplicationJsonEntry>();
-                    _wingetIdToJsonKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    return;
-                }
+                LoadDatabase();
+            }
+        }
+    }
 
-                string json = File.ReadAllText(_databasePath);
+    /// <summary>
+    /// Reads the file and then swaps the result in: a detection running meanwhile never
+    /// finds the rules missing. A file that cannot be read leaves the earlier rules and
+    /// is read again at the next use. The caller holds the lock.
+    /// </summary>
+    private void LoadDatabase()
+    {
+        Dictionary<string, ApplicationJsonEntry> database = new Dictionary<string, ApplicationJsonEntry>();
+        Dictionary<string, string> idToKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            if (!File.Exists(_databasePath))
+            {
+                _logger.LogWarning($"Applications database not found at: {_databasePath}");
+            }
+            else
+            {
                 JsonSerializerOptions options = new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true,
                     ReadCommentHandling = JsonCommentHandling.Skip
                 };
 
-                // Parse the root structure which contains "Applications" property
-                ApplicationsDatabase? root = JsonSerializer.Deserialize<ApplicationsDatabase>(json, options);
+                using JsonDocument document = JsonDocument.Parse(
+                    File.ReadAllText(_databasePath),
+                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
 
-                _applicationDatabase = root?.Applications
-                    ?? new Dictionary<string, ApplicationJsonEntry>();
+                if (document.RootElement.TryGetProperty("Applications", out JsonElement applications))
+                {
+                    foreach (JsonProperty application in applications.EnumerateObject())
+                    {
+                        // One entry at a time: a bad one does not take the other rules with it.
+                        try
+                        {
+                            if (application.Value.Deserialize<ApplicationJsonEntry>(options) is ApplicationJsonEntry entry)
+                            {
+                                database[application.Name] = entry;
+                            }
+                        }
+                        catch (JsonException ex)
+                        {
+                            _logger.LogError($"Unreadable catalogue entry: {application.Name}", ex);
+                        }
+                    }
+                }
 
                 // Build reverse lookup: WinGet ID -> JSON key
-                _wingetIdToJsonKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (KeyValuePair<string, ApplicationJsonEntry> kvp in _applicationDatabase)
+                foreach (KeyValuePair<string, ApplicationJsonEntry> kvp in database)
                 {
                     string? wingetId = kvp.Value.Sources?.Winget;
                     if (!string.IsNullOrEmpty(wingetId))
                     {
-                        _wingetIdToJsonKey[wingetId] = kvp.Key;
+                        idToKey[wingetId] = kvp.Key;
                     }
                     // Also index by Chocolatey ID
                     string? chocoId = kvp.Value.Sources?.Chocolatey;
-                    if (!string.IsNullOrEmpty(chocoId) && !_wingetIdToJsonKey.ContainsKey(chocoId))
+                    if (!string.IsNullOrEmpty(chocoId) && !idToKey.ContainsKey(chocoId))
                     {
-                        _wingetIdToJsonKey[chocoId] = kvp.Key;
+                        idToKey[chocoId] = kvp.Key;
                     }
                 }
             }
-            catch (Exception ex)
-            {
-                _logger.LogError("Error loading applications database", ex);
-                _applicationDatabase = new Dictionary<string, ApplicationJsonEntry>();
-                _wingetIdToJsonKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            }
         }
+        catch (Exception ex)
+        {
+            _logger.LogError("Error loading applications database", ex);
+            _wingetIdToJsonKey ??= idToKey;
+            _applicationDatabase ??= database;
+            _readFailed = true;
+            return;
+        }
+
+        _wingetIdToJsonKey = idToKey;
+        _applicationDatabase = database;
+        _readFailed = false;
     }
 
     /// <summary>
@@ -287,9 +322,7 @@ public class JsonApplicationDetectionService
     {
         lock (_loadLock)
         {
-            _applicationDatabase = null;
-            _wingetIdToJsonKey = null;
+            LoadDatabase();
         }
-        EnsureDatabaseLoaded();
     }
 }

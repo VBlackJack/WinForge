@@ -313,6 +313,7 @@ public partial class AppsViewModel
     private async Task RefreshAsync()
     {
         // Clear cache to force reload
+        _catalogRefresher?.Invalidate();
         await InitializeAsync();
     }
 

@@ -759,6 +759,7 @@ public class Resources
     public static string AppCatalog_ImportReasonsTruncated => ResourceManager.GetString("AppCatalog_ImportReasonsTruncated", resourceCulture);
     public static string AppCatalog_ExportSuccess => ResourceManager.GetString("AppCatalog_ExportSuccess", resourceCulture);
     public static string AppCatalog_ExportError => ResourceManager.GetString("AppCatalog_ExportError", resourceCulture);
+    public static string AppCatalog_ExportNoReason => ResourceManager.GetString("AppCatalog_ExportNoReason", resourceCulture);
     public static string AppCatalog_Import => ResourceManager.GetString("AppCatalog_Import", resourceCulture);
     public static string AppCatalog_Export => ResourceManager.GetString("AppCatalog_Export", resourceCulture);
     public static string AppCatalog_ExportSelected => ResourceManager.GetString("AppCatalog_ExportSelected", resourceCulture);

@@ -138,9 +138,6 @@ public class ApplicationJsonEntry
     [JsonPropertyName("Detection")]
     public DetectionConfiguration? Detection { get; set; }
 
-    [JsonPropertyName("Tags")]
-    public List<string>? Tags { get; set; }
-
     /// <summary>
     /// Gets the primary identifier for this application (WinGet ID preferred).
     /// </summary>

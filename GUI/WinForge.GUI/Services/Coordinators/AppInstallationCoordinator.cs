@@ -75,9 +75,15 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
             using JsonDocument catalog = JsonDocument.Parse(catalogText);
             foreach (ApplicationModel app in apps)
             {
-                using JsonDocument definition = JsonDocument.Parse(app.FrozenDefinitionJson ??
-                    catalog.RootElement.GetProperty("Applications").GetProperty(app.AppId).GetRawText());
-                definitions.Add(app.AppId, definition.RootElement.Clone());
+                if (app.FrozenDefinitionJson is string frozen)
+                {
+                    using JsonDocument definition = JsonDocument.Parse(frozen);
+                    definitions.Add(app.AppId, definition.RootElement.Clone());
+                }
+                else if (catalog.RootElement.GetProperty("Applications").TryGetProperty(app.AppId, out JsonElement entry))
+                {
+                    definitions.Add(app.AppId, entry.Clone());
+                }
             }
         }
 
@@ -146,6 +152,17 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
         if (definitions.TryGetValue(app.AppId, out JsonElement definition))
         {
             app.FrozenDefinitionJson = definition.GetRawText();
+        }
+        else if (_pathService is not null)
+        {
+            // Removed from the catalogue since the list was shown: this one fails, the others run.
+            app.Status = ApplicationStatus.Failed;
+            app.StatusMessage = Resources.Resources.Status_Failed;
+            app.ErrorMessage = Resources.Resources.InstallResult_NotInCatalog;
+            return AppInstallationItemResult.Failed() with
+            {
+                Observation = new BatchObservation(null, string.Empty, app.ErrorMessage)
+            };
         }
         try { return await InstallApplicationAsync(app, options, notes, cancellationToken).ConfigureAwait(false); }
         finally { app.FrozenDefinitionJson = previous; }

@@ -2013,6 +2013,9 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="AppCatalog_ExportError" xml:space="preserve">
     <value>Échec de l'export des applications : {0}</value>
   </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>Aucune raison n'a été donnée. Consultez le journal.</value>
+  </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Importer</value>
   </data>

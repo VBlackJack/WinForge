@@ -476,9 +476,9 @@ public partial class ApplicationEditorViewModel : ObservableObject
             if (result.HasValidSource)
             {
                 VerificationSuccess = true;
-                // A source that was not checked keeps "all verified" from being true.
+                // A source that is missing or was not checked keeps "all verified" from being true.
                 VerificationResult = string.Format(
-                    result.NotCheckedReason is null ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
+                    result.AllSourcesValid ? Loc.Verify_AllSourcesValid : Loc.Verify_SomeSourcesInvalid,
                     result.ValidSourceCount,
                     result.CheckedCount);
             }

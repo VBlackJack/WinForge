@@ -1003,6 +1003,14 @@ function Complete-ApplicationSources {
     return $complete
 }
 
+# JSON reads 12 as an integer and 12.0, as some editors write it, as a fraction type.
+function Test-WholeNumber {
+    param([Parameter(Mandatory)][AllowNull()][object]$Value)
+
+    if ($Value -is [int] -or $Value -is [long]) { return $true }
+    return ($Value -is [double] -or $Value -is [decimal]) -and [Math]::Floor($Value) -eq $Value
+}
+
 # An imported file holds only the fields its writer used, while the catalogue readers
 # expect the others. Values the file does hold are kept.
 function Complete-ApplicationEntry {
@@ -1029,7 +1037,19 @@ function Complete-ApplicationEntry {
         }
     }
 
+    if (Test-WholeNumber -Value $Entry.DefaultPriority) {
+        $Entry.DefaultPriority = [int]$Entry.DefaultPriority
+    }
+
     $sources = Complete-ApplicationSources -Sources (Get-ObjectPropertyValue -InputObject $Entry -PropertyName 'Sources')
+
+    # Older editors stored the hash as SHA256 only, which the engine does not enforce.
+    $legacyHash = [string](Get-ObjectPropertyValue -InputObject $sources -PropertyName 'SHA256')
+    if ($legacyHash -match '^[A-Fa-f0-9]{64}$' -and
+        -not (Get-ObjectPropertyValue -InputObject $sources -PropertyName 'ExpectedSHA256')) {
+        $sources | Add-Member -NotePropertyName 'ExpectedSHA256' -NotePropertyValue $legacyHash -Force
+    }
+
     $Entry | Add-Member -NotePropertyName 'Sources' -NotePropertyValue $sources -Force
 }
 
@@ -1525,8 +1545,19 @@ function Test-ApplicationConfiguration {
         $errors += [PSCustomObject]@{ Field = 'Homepage'; Message = (Get-LogString 'database.validation.homepage_format') }
     }
 
+    # The page reads these as text and as a whole number: any other type is refused.
+    foreach ($listName in @('Tags', 'EnvironmentRestrictions')) {
+        $items = Get-ObjectPropertyValue -InputObject $Application -PropertyName $listName
+        if ($null -ne $items -and @(@($items) | Where-Object { $_ -isnot [string] }).Count -gt 0) {
+            $errors += [PSCustomObject]@{ Field = $listName; Message = (Get-LogString 'database.validation.list_text' @{ Name = $listName }) }
+        }
+    }
+
     # Validate Priority
-    if ($priority -and ($priority -lt $script:MinimumPriority -or $priority -gt $script:MaximumPriority)) {
+    if ($null -ne $priority -and -not (Test-WholeNumber -Value $priority)) {
+        $errors += [PSCustomObject]@{ Field = 'DefaultPriority'; Message = (Get-LogString 'database.validation.priority_invalid' @{ Value = $priority; Type = $priority.GetType().Name }) }
+    }
+    elseif ($priority -and ($priority -lt $script:MinimumPriority -or $priority -gt $script:MaximumPriority)) {
         $errors += [PSCustomObject]@{ Field = 'DefaultPriority'; Message = (Get-LogString 'database.validation.priority_range' @{ Minimum = $script:MinimumPriority; Maximum = $script:MaximumPriority }) }
     }
 

@@ -2173,6 +2173,7 @@
     "validation": {
       "priority_invalid": "Priority must be a valid integer, got: {Value} ({Type})",
       "required_invalid": "Required must be a valid boolean (true/false/0/1), got: {Value} ({Type})",
+      "list_text": "{Name} must contain text values only",
       "appid_required": "Application ID is required",
       "appid_format": "Application ID must start with a letter or a number and contain only letters, numbers, dots, dashes, and underscores",
       "appid_exists": "Application ID '{AppId}' already exists",

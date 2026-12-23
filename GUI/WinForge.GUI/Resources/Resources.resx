@@ -2982,6 +2982,9 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Failed to export applications: {0}</value>
     <comment>Export error message (0=error details)</comment>
   </data>
+  <data name="AppCatalog_ExportNoReason" xml:space="preserve">
+    <value>No reason was given. See the log.</value>
+  </data>
   <data name="AppCatalog_Import" xml:space="preserve">
     <value>Import</value>
     <comment>Import button text</comment>

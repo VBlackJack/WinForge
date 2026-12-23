@@ -2173,6 +2173,7 @@
     "validation": {
       "priority_invalid": "La priorite doit etre un entier valide, recu : {Value} ({Type})",
       "required_invalid": "Required doit etre un booleen valide (true/false/0/1), recu : {Value} ({Type})",
+      "list_text": "{Name} ne doit contenir que des valeurs texte",
       "appid_required": "L'identifiant de l'application est requis",
       "appid_format": "L'identifiant de l'application doit commencer par une lettre ou un chiffre et ne contenir que des lettres, chiffres, points, tirets et underscores",
       "appid_exists": "L'identifiant d'application '{AppId}' existe deja",
