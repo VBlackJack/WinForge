@@ -39,7 +39,7 @@ Chaque travail note dans ses résultats l'exécution, le commit, la version et l
 
 Ensuite, `Tools/Test-GuestAcceptance.ps1` exécute quatre scénarios avec les modules du paquet : installation d'un 7-Zip plus ancien, sa mise à jour, un retour arrière partiel (une fonctionnalité Windows reste), et une tâche planifiée exécutée en SYSTEM depuis la copie protégée. Dans ce dernier scénario, un script de substitution remplace le script de déploiement et note le compte et le profil reçus.
 
-- Déploiement planifié : `Tools/Test-ScheduledAcceptance.ps1` planifie 7-Zip, LocalSend (seul WinGet le fournit) et FluentCleaner (téléchargement direct avec son SHA256) avec le paquet, puis exécute la tâche en SYSTEM jusqu'à sa fin, sans rien remplacer. Il note ce que dit le journal, ce que montre la machine et si SYSTEM trouve WinGet, contrôle qu'ils concordent avec le résultat de la tâche et qu'aucun réglage n'a changé, puis supprime la planification.
+- Déploiement planifié : `Tools/Test-ScheduledAcceptance.ps1` planifie 7-Zip, LocalSend (seul WinGet le fournit) et FluentCleaner (téléchargement direct avec son SHA256) avec le paquet, puis exécute la tâche en SYSTEM jusqu'à sa fin, sans rien remplacer. Il note ce que dit le journal, ce que montre la machine, si SYSTEM trouve WinGet et quel WinGet le moteur utilise. Les trois applications doivent être installées pour tous les utilisateurs, LocalSend comprise, sans copie réservée à SYSTEM, le résultat de la tâche doit être 0 et aucun réglage ne doit changer. Il supprime ensuite la planification.
 
 ### Application
 

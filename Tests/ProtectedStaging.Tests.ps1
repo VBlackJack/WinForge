@@ -684,6 +684,7 @@ Describe 'Prerequisite installers and their staging folder' {
         } -ModuleName Prerequisites
         Mock Invoke-WebRequest { [System.IO.File]::WriteAllText($OutFile, 'payload') } -ModuleName Prerequisites
         Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
+        Mock Test-PowerShell7InProgramFiles { $true } -ModuleName Prerequisites
     }
 
     It 'installs PowerShell 7 from that folder and removes it' {

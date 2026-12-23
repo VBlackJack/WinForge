@@ -10,20 +10,31 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 - **Vos propres profils** : la ligne de commande et les planifications refusent un profil qui ne respecte pas son schéma. Depuis la version 3.6.8, elles le chargeaient avec un simple avertissement. Le [guide utilisateur](Docs/USER_GUIDE.fr.md) donne une commande qui liste les profils refusés : lancez-la depuis la nouvelle version, après y avoir copié vos profils. Dans un profil que le menu en console a créé avec une seule application, mettez l'application entre crochets : `"Applications": ["VSCode"]`. Une planification créée avant garde l'ancien comportement tant que vous ne la recréez pas.
 
+### Ajouté
+
+- Une planification installe les applications proposées seulement par WinGet ; les applications du Store seulement, proposées pour un seul compte ou livrées en fichier ZIP restent signalées en échec ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
+
 ### Modifié
 
 - L'application ne lance PowerShell 7 que depuis `C:\Program Files\PowerShell\7`, sinon elle utilise Windows PowerShell. Un déploiement en ligne de commande ne continue lui aussi que dans ce PowerShell 7. Un PowerShell 7 installé depuis le Microsoft Store, ou par WinGet pour un seul compte, n'est plus lancé. Pour retrouver PowerShell 7, cliquez sur **Installer les outils** sur la page **Prérequis**. La page et le journal de l'application disent quand il manque.
 - Dans un profil, `Version` est facultatif et peut être `1.0`, `2026122301` ou `1.0.0-beta.1`, et `Name` accepte les caractères qu'un nom de fichier accepte.
 
+### Supprimé
+
+- L'ancien code qui mettait à jour WinForge depuis son propre menu console. Aucun menu n'y menait, donc rien de visible ne change.
+
 ### Sécurité
 
 - Dans une session élevée, les outils qui détectent les applications (git, python, node, dotnet, java et d'autres) ne sont lancés que si seuls les administrateurs peuvent les modifier. Les autres ne sont pas lancés : WinForge lit leur fichier, donc une application peut s'afficher comme installée sans version ([détails](Docs/USER_GUIDE.fr.md#limites-de-sécurité)).
+- Une planification n'exécute WinGet que depuis le dossier de son paquet, après un contrôle de son propriétaire et de ses droits, de sa signature, de sa version, du runtime Visual C++ et du dossier temporaire.
 - Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
 - Dans l'application, une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
 - Les liens, les journaux et les dossiers sont ouverts avec les droits du bureau. Quand WinForge ne peut pas savoir à qui est le bureau, il n'ouvre rien et affiche l'adresse ou le chemin, pour que vous l'ouvriez vous-même. Quand WinForge s'exécute avec un autre compte que celui du bureau, il les ouvre toujours lui-même, dans ce compte.
 
 ### Corrigé
 
+- Un déploiement en ligne de commande et **Installer les outils** installent de nouveau PowerShell 7 pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11. L'entrée PowerShell 7 du catalogue installe encore ce que WinGet choisit : avant de créer une planification, utilisez plutôt **Installer les outils**.
+- Une application du Microsoft Store dans une planification échoue aussitôt avec la raison, au lieu d'ouvrir une page du Store que personne ne voit.
 - Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
 - Une application dont la version est inconnue ne reçoit plus une proposition de mise à jour pour cette seule raison.
@@ -36,10 +47,6 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Dans une fenêtre étroite, les filtres des Journaux et les boutons de profil d'Applications restent visibles, le badge de prérequis et les valeurs du tableau de bord sont entiers, et les descriptions des pages ne sont plus coupées.
 - Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.
 - L'en-tête "Journaux" de la liste des applications est entier, et une date choisie dans les Journaux s'affiche en format court.
-
-### Supprimé
-
-- L'ancien code qui mettait à jour WinForge depuis son propre menu console. Aucun menu n'y menait, donc rien de visible ne change.
 
 ## [2026122301] - 2026-12-23
 

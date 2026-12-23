@@ -102,6 +102,8 @@ if (-not (Get-Command -Name Get-InstalledAppVersion -ErrorAction SilentlyContinu
 
 # Only a judged choco is run
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+# Only a judged winget is run by SYSTEM
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1') -ErrorAction Stop
 # Installers are prepared where only administrators can change them
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1') -ErrorAction Stop
 
@@ -139,7 +141,9 @@ $script:WingetFinalFailureExitCodes = @(
     $script:WingetCodes.NoApplicableInstaller,
     $script:WingetCodes.PackageInUse,
     $script:WingetCodes.FileInUse,
-    $script:WingetCodes.Downgrade
+    $script:WingetCodes.Downgrade,
+    $script:WingetCodes.BlockedByPolicy,
+    $script:WingetCodes.ArchiveExtractFailed
 )
 
 # Import TimeoutSettings module for centralized timeout configuration
@@ -1307,6 +1311,74 @@ function Get-ChocolateyInstalledVersion {
     return $null
 }
 
+# winget prints the versions below a rule of dashes, the latest first. A shorter run is its spinner
+$script:WingetRulePattern = '^\s*-{3,}\s*$'
+$script:WingetVersionPattern = '^[A-Za-z0-9][A-Za-z0-9._+ -]*$'
+
+function Get-WinGetQuerySeconds {
+    <#
+    .SYNOPSIS
+        Returns the time a query of winget gets: its own limit, within what is left.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [object]$WinGet,
+
+        [Parameter(Mandatory)]
+        [datetime]$Deadline
+    )
+
+    $left = Get-SecondsLeft -Deadline $Deadline
+    if ($WinGet.QueryTimeoutSeconds -le 0) { return $left }
+    return [Math]::Min($WinGet.QueryTimeoutSeconds, $left)
+}
+
+function Get-WingetLatestVersion {
+    <#
+    .SYNOPSIS
+        Asks winget for the latest version of a package.
+    .DESCRIPTION
+        An installation for all accounts names its version: without one, winget takes an older
+        version that has a machine installer and says nothing about it.
+    .OUTPUTS
+        [pscustomobject] Version is empty when winget did not give it.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [object]$WinGet,
+
+        [Parameter(Mandatory)]
+        [string]$PackageId,
+
+        [Parameter(Mandatory)]
+        [datetime]$Deadline
+    )
+
+    $seconds = Get-WinGetQuerySeconds -WinGet $WinGet -Deadline $Deadline
+    $showArguments = @('show', '--id', $PackageId, '--exact', '--source', 'winget', '--versions', '--accept-source-agreements')
+    $response = Invoke-NativeCommandUtf8 -FilePath $WinGet.Program -ArgumentList $showArguments -TimeoutSeconds $seconds
+    $answer = [pscustomobject]@{
+        Version  = $null
+        ExitCode = $response.ExitCode
+        TimedOut = (Test-NativeCommandTimedOut -Response $response)
+        Seconds  = $seconds
+    }
+    if ($answer.TimedOut -or $answer.ExitCode -ne 0) { return $answer }
+
+    $lines = @([string]$response.Output -split '\r\n|\n|\r')
+    for ($index = 0; $index -lt $lines.Count - 1; $index++) {
+        if ($lines[$index] -notmatch $script:WingetRulePattern) { continue }
+        $version = $lines[$index + 1].Trim()
+        if ($version -match $script:WingetVersionPattern) { $answer.Version = $version }
+        break
+    }
+    return $answer
+}
+
 function Get-WingetInstalledVersion {
     <#
     .SYNOPSIS
@@ -1318,12 +1390,22 @@ function Get-WingetInstalledVersion {
         [Parameter(Mandatory)]
         [string]$PackageId,
 
+        # The answer of Get-RunnableWinGet
         [Parameter(Mandatory)]
-        [int]$TimeoutSeconds
+        [object]$WinGet,
+
+        [Parameter(Mandatory)]
+        [datetime]$Deadline
     )
 
-    $listArguments = @('list', '--id', $PackageId, '--exact', '--accept-source-agreements')
-    $list = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $listArguments -TimeoutSeconds $TimeoutSeconds
+    $seconds = Get-WinGetQuerySeconds -WinGet $WinGet -Deadline $Deadline
+    $listArguments = @('list', '--id', $PackageId, '--exact', '--accept-source-agreements') + $WinGet.ScopeArguments
+    $list = Invoke-NativeCommandUtf8 -FilePath $WinGet.Program -ArgumentList $listArguments -TimeoutSeconds $seconds
+    if ($WinGet.MachineScope -and (Test-NativeCommandTimedOut -Response $list)) {
+        # A query cut to the time left of one application says nothing about winget itself
+        if ($seconds -ge $WinGet.QueryTimeoutSeconds) { Stop-WinGetUse -Seconds $seconds }
+        return $null
+    }
     # The display name may contain digits, so only the column after the id is read.
     if ($list.Output -match ('(?im)\s' + [regex]::Escape($PackageId) + '\s+(\S+)')) {
         return $Matches[1]
@@ -1363,8 +1445,15 @@ function Install-ViaWinget {
 
     Clear-InstallOutcome
 
-    if (-not (Test-CommandExists -Name 'winget')) {
-        Write-Status -Message (Get-LogString -Key 'install.method.winget_unavailable') -Level 'Verbose'
+    $winget = Get-RunnableWinGet
+    if (-not $winget.Program) {
+        if ($winget.Refusal) {
+            Write-InstallFailure -Message $winget.Refusal
+        } elseif ($winget.MachineScope) {
+            Write-InstallFailure -Message (Get-LogString -Key 'install.method.winget_absent_for_system' -DefaultValue 'WinGet is not on this PC for the SYSTEM account. App Installer arrives after the first sign-in to Windows, or from the Microsoft Store.')
+        } else {
+            Write-Status -Message (Get-LogString -Key 'install.method.winget_unavailable') -Level 'Verbose'
+        }
         return $false
     }
 
@@ -1382,6 +1471,12 @@ function Install-ViaWinget {
     if (-not $Force) { $arguments += '--no-upgrade' }
 
     if ($Version) { $arguments += @('--exact', '--version', $Version) }
+    # For all accounts: the package by its exact id, and always a version, read below if not given
+    if ($winget.MachineScope) {
+        if (-not $Version) { $arguments += '--exact' }
+        $arguments += $winget.ScopeArguments
+    }
+    $versionNeeded = $winget.MachineScope -and -not $Version
     if ($isSilent) {
         $arguments += '--silent'
     }
@@ -1400,9 +1495,37 @@ function Install-ViaWinget {
                 Write-Status -Message "$(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }) - Winget: $PackageId" -Level 'Info'
             }
 
+            if ($versionNeeded) {
+                $latest = Get-WingetLatestVersion -WinGet $winget -PackageId $PackageId -Deadline $deadline
+                if ($latest.TimedOut) {
+                    if ($latest.Seconds -ge $winget.QueryTimeoutSeconds) { Stop-WinGetUse -Seconds $latest.Seconds }
+                    Write-InstallFailure -ExitCode $latest.ExitCode -Message (Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $latest.Seconds })
+                    return $false
+                }
+                if ($script:WingetTransientExitCodes -contains $latest.ExitCode) {
+                    if ($attempt -lt $MaxRetries) {
+                        $delay = $RetryDelaySeconds * [Math]::Pow(2, $attempt - 1)  # Exponential backoff
+                        $transientMsg = Get-LogString -Key 'install.method.transient_error' -Parameters @{ ExitCode = $latest.ExitCode; Delay = $delay }
+                        Write-Output "[WARNING] $transientMsg"
+                        Write-Status -Message $transientMsg -Level 'Warning'
+                        Start-Sleep -Seconds $delay
+                        continue
+                    }
+                    Write-InstallFailure -ExitCode $latest.ExitCode -Message (Get-LogString -Key 'install.method.winget_failed_attempts' -Parameters @{ Attempts = $MaxRetries; ExitCode = $latest.ExitCode })
+                    return $false
+                }
+                if (-not $latest.Version) {
+                    Write-InstallFailure -ExitCode $latest.ExitCode -Message (Get-LogString -Key 'install.method.winget_latest_unknown' -DefaultValue 'WinGet did not give the latest version of {PackageId} (exit code: {ExitCode})' -Parameters @{ PackageId = $PackageId; ExitCode = $latest.ExitCode })
+                    return $false
+                }
+                # Not a locked version: it takes no part in the comparisons below
+                $arguments += @('--version', $latest.Version)
+                $versionNeeded = $false
+            }
+
             # The exit code decides: winget output is localized.
             $wingetResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetBusyExitCodes -RetryDeadline $deadline -Command {
-                Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                Invoke-NativeCommandUtf8 -FilePath $winget.Program -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             }
             $exitCode = $wingetResult.ExitCode
             $attemptInfo = if ($attempt -gt 1) { " ($(Get-LogString -Key 'install.retry.attempt' -Parameters @{ Current = $attempt; Max = $MaxRetries }))" } else { "" }
@@ -1419,7 +1542,7 @@ function Install-ViaWinget {
                 $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
                 # A source lock is only met by the locked version itself.
                 if ($alreadyInstalled -and $Version) {
-                    $observedVersion = Get-WingetInstalledVersion -PackageId $PackageId -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                    $observedVersion = Get-WingetInstalledVersion -PackageId $PackageId -WinGet $winget -Deadline $deadline
                 }
                 if ($alreadyInstalled -and $Version -and $observedVersion -cne $Version) {
                     Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.locked_version_mismatch' -Parameters @{ PackageId = $PackageId; Required = $Version; Installed = $(if ($observedVersion) { $observedVersion } else { '?' }) })
@@ -1457,7 +1580,7 @@ function Install-ViaWinget {
 
                     $forceArguments = $arguments + @('--force')
                     $forceResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetBusyExitCodes -RetryDeadline $deadline -Command {
-                        Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $forceArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                        Invoke-NativeCommandUtf8 -FilePath $winget.Program -ArgumentList $forceArguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
                     }
                     $forceExitCode = $forceResult.ExitCode
                     if (Test-NativeCommandTimedOut -Response $forceResult) {
@@ -1471,7 +1594,7 @@ function Install-ViaWinget {
                         Save-InstallOutcome -ExitCode $forceExitCode -RestartRequired:$forceRestart -AlreadyInstalled:$forceAlreadyInstalled
                         $observedVersion = Get-InstalledAppVersion -WingetId $PackageId
                         if ($forceAlreadyInstalled -and $Version) {
-                            $observedVersion = Get-WingetInstalledVersion -PackageId $PackageId -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                            $observedVersion = Get-WingetInstalledVersion -PackageId $PackageId -WinGet $winget -Deadline $deadline
                         }
                         if ($forceAlreadyInstalled -and $Version -and $observedVersion -cne $Version) {
                             Write-InstallFailure -ExitCode $forceExitCode -Message (Get-LogString -Key 'install.method.locked_version_mismatch' -Parameters @{ PackageId = $PackageId; Required = $Version; Installed = $(if ($observedVersion) { $observedVersion } else { '?' }) })
@@ -1508,7 +1631,14 @@ function Install-ViaWinget {
             }
 
             if ($script:WingetFinalFailureExitCodes -contains $exitCode) {
-                Write-InstallFailure -ExitCode $exitCode -Message (Get-LogString -Key 'install.method.winget_failed' -Parameters @{ ExitCode = $exitCode })
+                $reason = if ($winget.MachineScope -and $exitCode -eq $script:WingetCodes.NoApplicableInstaller) {
+                    Get-LogString -Key 'install.method.winget_no_machine_installer' -DefaultValue 'WinGet has no installer of {PackageId} for all the users of this PC' -Parameters @{ PackageId = $PackageId }
+                } elseif ($winget.MachineScope -and $exitCode -eq $script:WingetCodes.ArchiveExtractFailed) {
+                    Get-LogString -Key 'install.method.winget_archive_as_system' -DefaultValue 'WinGet could not extract the archive of {PackageId}; it cannot extract ZIP packages for the SYSTEM account. Install it from the application or the command line' -Parameters @{ PackageId = $PackageId }
+                } else {
+                    Get-LogString -Key 'install.method.winget_failed' -Parameters @{ ExitCode = $exitCode }
+                }
+                Write-InstallFailure -ExitCode $exitCode -Message $reason
                 return $false
             }
 
@@ -1521,7 +1651,16 @@ function Install-ViaWinget {
             # Post-install verification: Check if package is actually installed despite non-zero exit code
             # This handles cases where winget returns unexpected exit codes but installation succeeded
             Write-Output "[INFO] $(Get-LogString -Key 'install.method.verifying')"
-            $verifyCommand = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--id', $PackageId, '--exact', '--source', 'winget', '--accept-source-agreements')
+            $verify = @{
+                FilePath     = $winget.Program
+                ArgumentList = @('list', '--id', $PackageId, '--exact', '--source', 'winget', '--accept-source-agreements') + $winget.ScopeArguments
+            }
+            if ($winget.MachineScope) { $verify.TimeoutSeconds = Get-WinGetQuerySeconds -WinGet $winget -Deadline $deadline }
+            $verifyCommand = Invoke-NativeCommandUtf8 @verify
+            if ($winget.MachineScope -and (Test-NativeCommandTimedOut -Response $verifyCommand) -and
+                $verify.TimeoutSeconds -ge $winget.QueryTimeoutSeconds) {
+                Stop-WinGetUse -Seconds $verify.TimeoutSeconds
+            }
             $verifyResult = $verifyCommand.Output
             if ($verifyResult -match [regex]::Escape($PackageId) -and $verifyResult -notmatch "No installed package") {
                 Save-InstallOutcome -ExitCode $exitCode
@@ -1730,11 +1869,17 @@ function Install-ViaStore {
         return $false
     }
 
+    $winget = Get-RunnableWinGet
+    if ($winget.MachineScope) {
+        Write-InstallFailure -Message (Get-LogString -Key 'install.method.store_needs_account' -DefaultValue 'The Microsoft Store installs {ProductId} for one account; a deployment run by SYSTEM cannot use it' -Parameters @{ ProductId = $ProductId })
+        return $false
+    }
+
     try {
         Write-Output "[INFO] $(Get-LogString -Key 'install.method.store' -Parameters @{ AppName = $ProductId })"
         Write-Status -Message (Get-LogString -Key 'install.method.store' -Parameters @{ AppName = $ProductId }) -Level 'Info'
 
-        if (Test-CommandExists -Name 'winget') {
+        if ($winget.Program) {
             $arguments = @(
                 'install',
                 '--id', $ProductId,
@@ -1750,7 +1895,7 @@ function Install-ViaStore {
             if ($TimeoutSeconds -le 0) { $TimeoutSeconds = Get-InstallTimeBudget }
             $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
             $storeResult = Invoke-WhenInstallerIdle -BusyExitCodes $script:WingetBusyExitCodes -RetryDeadline $deadline -Command {
-                Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
+                Invoke-NativeCommandUtf8 -FilePath $winget.Program -ArgumentList $arguments -TimeoutSeconds (Get-SecondsLeft -Deadline $deadline)
             }
             $exitCode = $storeResult.ExitCode
             # A manual install from the Store window cannot help with a timed out command.

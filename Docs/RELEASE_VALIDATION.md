@@ -39,7 +39,7 @@ Each job records the run, the commit, the version and the SHA256 of the ZIP in i
 
 Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of the package: installation of an older 7-Zip, its update, a partial rollback (a Windows feature stays), and a scheduled task run as SYSTEM from the protected copy. In that last scenario, a stand-in script replaces the deployment script and records the account and the profile it received.
 
-- Scheduled deployment: `Tools/Test-ScheduledAcceptance.ps1` schedules 7-Zip, LocalSend (only WinGet provides it) and FluentCleaner (direct download with its SHA256) with the package, then runs the task as SYSTEM to its end, with nothing replaced. It records what the log says, what the machine shows and whether SYSTEM finds WinGet, checks that they agree with the task result and that no setting changed, then removes the schedule.
+- Scheduled deployment: `Tools/Test-ScheduledAcceptance.ps1` schedules 7-Zip, LocalSend (only WinGet provides it) and FluentCleaner (direct download with its SHA256) with the package, then runs the task as SYSTEM to its end, with nothing replaced. It records what the log says, what the machine shows, whether SYSTEM finds WinGet and which WinGet the engine uses. The three applications must be installed for all users, LocalSend included, with no copy that only SYSTEM has, the task result must be 0 and no setting may change. Then it removes the schedule.
 
 ### Application
 

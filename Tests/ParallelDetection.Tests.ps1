@@ -518,6 +518,7 @@ Describe 'ParallelDetection - installed applications stay visible' {
     }
 
     It 'settles a truncated id with one exact query' {
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
         Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
             [PSCustomObject]@{ Output = 'Tool  Vendor.Very.LongIdentifier  4.2'; ExitCode = 0 }
         }

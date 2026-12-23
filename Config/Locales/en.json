@@ -100,6 +100,11 @@
       "winget_failed_attempts": "Winget installation failed after {Attempts} attempts (exit code: {ExitCode})",
       "winget_error_retry": "Winget error: {Error}, retrying in {Delay} seconds...",
       "winget_error_final": "Winget installation error after {Attempts} attempts: {Error}",
+      "winget_absent_for_system": "WinGet is not on this PC for the SYSTEM account. App Installer arrives after the first sign-in to Windows, or from the Microsoft Store.",
+      "winget_latest_unknown": "WinGet did not give the latest version of {PackageId} (exit code: {ExitCode})",
+      "winget_no_machine_installer": "WinGet has no installer of {PackageId} for all the users of this PC",
+      "winget_archive_as_system": "WinGet could not extract the archive of {PackageId}; it cannot extract ZIP packages for the SYSTEM account. Install it from the application or the command line",
+      "store_needs_account": "The Microsoft Store installs {ProductId} for one account; a deployment run by SYSTEM cannot use it",
       "chocolatey": "Installing via Chocolatey: {PackageId}",
       "choco_unavailable": "Chocolatey not available",
       "choco_success": "Installed successfully via Chocolatey{Version}{Attempt}",
@@ -337,7 +342,9 @@
       "host_is_older": "(this session runs Windows PowerShell {Version})",
       "direct_download": "Attempting direct download...",
       "install_failed": "Failed to install PowerShell 7: {Error}",
-      "install_failed_unknown": "PowerShell 7 installation failed: Unknown error"
+      "install_failed_unknown": "PowerShell 7 installation failed: Unknown error",
+      "not_in_program_files": "{Source} did not put PowerShell 7 in {Path}: the next source is tried",
+      "install_failed_machine": "PowerShell 7 is not in {Path} after every source was tried. Schedules need it there. Install the PowerShell 7 MSI package."
     },
     "dotnet": {
       "installing": "Installing {Name}...",
@@ -2015,6 +2022,19 @@
       "needsRecreation": "Scheduled deployment {Id} runs from a folder that is not protected. Remove it and create it again.",
       "cleanupFailed": "Could not delete the files of deployment {Id}: {Error}"
     }
+  },
+  "packagedProgram": {
+    "too_old": "{Path} is too old: version {Minimum} or later is required. Update it from the Microsoft Store.",
+    "not_local": "{Path} is not on a fixed drive of this PC.",
+    "link": "{Path} is a link or junction, so what it leads to can change.",
+    "untrusted": "{Path} can be changed by {Accounts}, who could replace the program.",
+    "not_signed": "{Path} has no valid signature of Microsoft Corporation ({Status}).",
+    "runtime_missing": "the Visual C++ runtime is not complete in {Folder}: {Files}. Install Visual C++ 2015-2022 (x64).",
+    "temporary_missing": "no temporary folder is set for this session.",
+    "temporary_untrusted": "it would run what it downloads to {Path}, which {Accounts} can change. A WinForge schedule uses a protected folder.",
+    "does_not_start": "{Path} does not start (code {ExitCode}).",
+    "winget_refused": "WinGet was found but is not run: {Error}",
+    "no_answer": "WinGet gave no answer in {Seconds} seconds and is not used any more in this run."
   },
   "security": {
     "staging": {

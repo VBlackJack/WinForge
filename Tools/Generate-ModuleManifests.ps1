@@ -98,6 +98,10 @@ $modules = @{
         Description = 'Dynamic module loading utilities for WinForge'
         Tags = @('WinForge', 'Core', 'ModuleLoader', 'Utility')
     }
+    'Core\PackagedProgramTrust' = @{
+        Description = 'Trust decision on a packaged program an account without a profile runs'
+        Tags = @('WinForge', 'Core', 'Security', 'WinGet')
+    }
     'Core\PluginManager' = @{
         Description = 'Plugin lifecycle management for WinForge extensibility'
         Tags = @('WinForge', 'Core', 'Plugin', 'Extensibility')
