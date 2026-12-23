@@ -40,25 +40,6 @@ public partial class DirectDownloadSourceEditor : UserControl
     #region Dependency Properties
 
     /// <summary>
-    /// Identifies the IsSourceEnabled dependency property.
-    /// </summary>
-    public static readonly DependencyProperty IsSourceEnabledProperty =
-        DependencyProperty.Register(
-            nameof(IsSourceEnabled),
-            typeof(bool),
-            typeof(DirectDownloadSourceEditor),
-            new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
-
-    /// <summary>
-    /// Gets or sets whether this source is enabled.
-    /// </summary>
-    public bool IsSourceEnabled
-    {
-        get => (bool)GetValue(IsSourceEnabledProperty);
-        set => SetValue(IsSourceEnabledProperty, value);
-    }
-
-    /// <summary>
     /// Identifies the DownloadUrl dependency property.
     /// </summary>
     public static readonly DependencyProperty DownloadUrlProperty =

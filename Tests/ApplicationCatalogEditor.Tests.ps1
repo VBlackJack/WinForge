@@ -328,4 +328,27 @@ Describe 'Installation of an application added with one source' {
 
         Should -Invoke Install-ViaWinget -ModuleName InstallationOrchestrator -Times 1 -Exactly
     }
+
+    It 'does not install from a source that was cleared in the editor' {
+        Set-TestCatalogue
+        $path = New-TestImportFile '{"Two":{"Name":"Two","Category":"Utility","Sources":{"Winget":"Vendor.Two","Chocolatey":"two"}}}'
+        $null = Import-ApplicationsFromFile -Path $path
+        # The editor saves a cleared field as an absent key
+        $edited = ('{"AppId":"Two","Name":"Two","Category":"Utility","Sources":{"Winget":"Vendor.Two"}}' | ConvertFrom-Json)
+        (Set-Application -Application $edited).Success | Should -BeTrue
+        $stored = (Get-Content -Path $script:Database -Raw | ConvertFrom-Json).Applications.Two
+        $stored.Sources.Chocolatey | Should -BeNullOrEmpty
+
+        Mock Write-Status {} -ModuleName InstallationOrchestrator
+        Mock Test-CommandExists { $true } -ModuleName InstallationOrchestrator
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = 0; Output = 'Vendor.Two' } } -ModuleName InstallationOrchestrator
+        Mock Install-ViaWinget { $false } -ModuleName InstallationOrchestrator
+        Mock Install-ViaChocolatey { $true } -ModuleName InstallationOrchestrator
+
+        $result = Invoke-InstallationMethodSequence -Application $stored
+
+        Should -Invoke Install-ViaWinget -ModuleName InstallationOrchestrator -Times 1 -Exactly
+        Should -Invoke Install-ViaChocolatey -ModuleName InstallationOrchestrator -Times 0 -Exactly
+        $result.Success | Should -BeFalse
+    }
 }

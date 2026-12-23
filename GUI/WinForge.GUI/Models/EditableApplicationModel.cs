@@ -286,11 +286,11 @@ public partial class ApplicationSourcesModel : ObservableValidator
 /// </summary>
 public partial class WingetSourceConfig : ObservableObject
 {
-    /// <summary>Specific version to install (empty = latest).</summary>
+    /// <summary>Version saved by an earlier release: kept as stored, not read by the engine.</summary>
     [ObservableProperty]
     private string _version = string.Empty;
 
-    /// <summary>Winget source repository (e.g., "winget", "msstore").</summary>
+    /// <summary>WinGet repository saved by an earlier release: kept as stored, not read by the engine.</summary>
     [ObservableProperty]
     private string _source = string.Empty;
 
@@ -317,7 +317,7 @@ public partial class WingetSourceConfig : ObservableObject
 /// </summary>
 public partial class ChocolateySourceConfig : ObservableObject
 {
-    /// <summary>Specific version to install (empty = latest).</summary>
+    /// <summary>Version saved by an earlier release: kept as stored, not read by the engine.</summary>
     [ObservableProperty]
     private string _version = string.Empty;
 

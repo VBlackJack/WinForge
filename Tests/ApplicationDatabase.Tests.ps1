@@ -956,6 +956,26 @@ Describe 'ApplicationDatabase Extended Coverage' {
             Get-Content -Path $script:TempDatabasePath -Raw | Should -Match '"DefaultPriority":\s*12\s*[,\r\n}]'
         }
 
+        It 'Should refuse a priority of <Json> and import the other entries' -ForEach @(
+            @{ Json = '99999999999' }
+            @{ Json = '99999999999.0' }
+            @{ Json = '-99999999999' }
+            @{ Json = '99999999999999999999999999999999' }
+        ) {
+            Set-Content -Path $script:ImportPath -Encoding UTF8 -Value "{ `"Applications`": { `"Big`": { `"Name`": `"Big`", `"Category`": `"Utilities`", `"DefaultPriority`": $Json, `"Sources`": { `"Winget`": `"Contoso.Big`" } }, `"Good`": { `"Name`": `"Good`", `"Category`": `"Utilities`", `"Sources`": { `"Winget`": `"Contoso.Good`" } } } }"
+
+            $result = Import-ApplicationsFromFile -Path $script:ImportPath -Mode Merge
+
+            $result.Success | Should -Be $true
+            $result.Added | Should -Be 1
+            $result.Skipped | Should -Be 1
+            @($result.Errors).Count | Should -Be 1
+            @($result.Errors)[0] | Should -Match 'Big'
+            $ids = @((Get-ApplicationDatabase -ForceReload).Applications.PSObject.Properties.Name)
+            $ids | Should -Contain 'Good'
+            $ids | Should -Not -Contain 'Big'
+        }
+
         It 'Should enforce the hash an older editor stored as SHA256 only' {
             $hash = 'a' * 64
             Set-Content -Path $script:ImportPath -Encoding UTF8 -Value "{ `"Applications`": { `"Old`": { `"Name`": `"Old`", `"Category`": `"Utilities`", `"Sources`": { `"DirectUrl`": `"https://example.com/a.exe`", `"SHA256`": `"$hash`" } } } }"

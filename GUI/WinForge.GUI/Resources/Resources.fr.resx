@@ -2215,16 +2215,10 @@ Cette action est irréversible.</value>
   <data name="AppEditor_SearchApplied" xml:space="preserve">
     <value>Appliqué : {0}</value>
   </data>
+  <data name="AppEditor_SourcesHint" xml:space="preserve">
+    <value>WinForge installe depuis ces sources dans cet ordre, de haut en bas, et s'arrête à la première qui fonctionne. WinGet et Chocolatey installent la dernière version qu'ils proposent. Pour ne plus utiliser une source, videz son identifiant ou son adresse : WinForge n'installe plus, ne met plus à jour et ne désinstalle plus l'application par cette source. Une entrée avec un SourceLock fait exception : elle installe seulement sa version verrouillée, depuis sa source verrouillée, et vider cette source empêche son installation.</value>
+  </data>
   <!-- Source Editor Controls -->
-  <data name="SourceEditor_EnableDisable" xml:space="preserve">
-    <value>Activer/Désactiver cette source d'installation</value>
-  </data>
-  <data name="SourceEditor_Version" xml:space="preserve">
-    <value>Version (optionnel)</value>
-  </data>
-  <data name="SourceEditor_Repository" xml:space="preserve">
-    <value>Dépôt source</value>
-  </data>
   <data name="SourceEditor_Test" xml:space="preserve">
     <value>Tester le package</value>
   </data>
@@ -2234,8 +2228,14 @@ Cette action est irréversible.</value>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
     <value>Format : 12 caractères alphanumériques, avec un préfixe XP facultatif (ex: 9NBLGGH4NNS1)</value>
   </data>
+  <data name="SourceEditor_StoredVersionNotApplied" xml:space="preserve">
+    <value>Cette entrée contient une version non appliquée par WinForge :</value>
+  </data>
+  <data name="SourceEditor_ClearToStop" xml:space="preserve">
+    <value>Pour ne plus utiliser cette source, videz ce champ.</value>
+  </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
-    <value>Type d'installéur</value>
+    <value>Type d'installeur</value>
   </data>
   <data name="SourceEditor_SilentArgs" xml:space="preserve">
     <value>Arguments silencieux</value>

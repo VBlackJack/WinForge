@@ -19,11 +19,13 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Xml.Linq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Tests.TestInfrastructure;
+using WinForge.GUI.UserControls;
 using Xunit;
 using Loc = WinForge.GUI.Resources.Resources;
 
@@ -110,6 +112,87 @@ public sealed class ApplicationEditorDialogXamlTests
             Slider slider = Assert.Single(Find<Slider>(window));
             Assert.Equal(EditableApplicationModel.MinimumPriority, slider.Minimum);
             Assert.Equal(EditableApplicationModel.MaximumPriority, slider.Maximum);
+        });
+    }
+
+    [Fact]
+    public void SourcesTab_HasNoSwitch_AndSaysHowToStopUsingASource()
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            Window window = LoadDialog(scope);
+            FrameworkElement root = (FrameworkElement)window.Content;
+            window.Content = null;
+
+            Assert.Empty(Find<Wpf.Ui.Controls.ToggleSwitch>(root));
+            TextBlock hint = Assert.Single(Find<TextBlock>(root), block => block.Text == Loc.AppEditor_SourcesHint);
+            TabControl tabs = Find<TabControl>(root).First();
+            tabs.SelectedItem = Assert.Single(
+                tabs.Items.OfType<TabItem>(), tab => Find<TextBlock>(tab).Contains(hint));
+            Layout(root, new Size(680 - FrameWidth, 560 - FrameHeight));
+
+            Assert.True(hint.ActualHeight > 0, "The hint is not shown");
+        });
+    }
+
+    [Theory]
+    [InlineData(typeof(WingetSourceEditor))]
+    [InlineData(typeof(ChocolateySourceEditor))]
+    public void PackageEditor_ShowsAStoredVersionAsNotApplied(Type editorType)
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            // The XAML reader only resolves the namespaces of assemblies already loaded.
+            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+            scope.Application.Resources = LoadApplicationResources();
+            UserControl editor = (UserControl)Activator.CreateInstance(editorType)!;
+            TextBlock notice = Assert.IsType<TextBlock>(editor.FindName("StoredVersionNotice"));
+            Size size = new(500, 600);
+
+            Layout(editor, size);
+            Assert.Equal(Visibility.Collapsed, notice.Visibility);
+
+            editorType.GetProperty("Version")!.SetValue(editor, "3.11.9");
+            Layout(editor, size);
+            Assert.Equal(Visibility.Visible, notice.Visibility);
+            Assert.Equal(
+                [Loc.SourceEditor_StoredVersionNotApplied, "3.11.9"],
+                notice.Inlines.OfType<Run>().Select(run => run.Text).Where(text => !string.IsNullOrWhiteSpace(text)));
+        });
+    }
+
+    [Theory]
+    [InlineData(typeof(WingetSourceEditor), "PackageIdTextBox")]
+    [InlineData(typeof(ChocolateySourceEditor), "PackageNameTextBox")]
+    [InlineData(typeof(StoreSourceEditor), "StoreIdBox")]
+    [InlineData(typeof(DirectDownloadSourceEditor), null)]
+    public void SourceField_AnnouncesHowToStopUsingIt_AndAStoredVersion(Type editorType, string? boxName)
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            // The XAML reader only resolves the namespaces of assemblies already loaded.
+            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+            scope.Application.Resources = LoadApplicationResources();
+            UserControl editor = (UserControl)Activator.CreateInstance(editorType)!;
+            Size size = new(500, 600);
+            Layout(editor, size);
+            Wpf.Ui.Controls.TextBox box = boxName is null
+                ? Find<Wpf.Ui.Controls.TextBox>(editor).First()
+                : Assert.IsType<Wpf.Ui.Controls.TextBox>(editor.FindName(boxName));
+
+            Assert.Equal(Loc.SourceEditor_ClearToStop, AutomationProperties.GetHelpText(box));
+
+            System.Reflection.PropertyInfo? version = editorType.GetProperty("Version");
+            if (version is not null)
+            {
+                version.SetValue(editor, "3.11.9");
+                Assert.Equal(
+                    $"{Loc.SourceEditor_ClearToStop} {Loc.SourceEditor_StoredVersionNotApplied} 3.11.9",
+                    AutomationProperties.GetHelpText(box));
+            }
         });
     }
 

@@ -818,12 +818,12 @@ public class Resources
     public static string AppEditor_NoSearchResults => ResourceManager.GetString("AppEditor_NoSearchResults", resourceCulture);
     public static string AppEditor_SearchResultsCount => ResourceManager.GetString("AppEditor_SearchResultsCount", resourceCulture);
     public static string AppEditor_SearchApplied => ResourceManager.GetString("AppEditor_SearchApplied", resourceCulture);
-    public static string SourceEditor_EnableDisable => ResourceManager.GetString("SourceEditor_EnableDisable", resourceCulture);
-    public static string SourceEditor_Version => ResourceManager.GetString("SourceEditor_Version", resourceCulture);
-    public static string SourceEditor_Repository => ResourceManager.GetString("SourceEditor_Repository", resourceCulture);
+    public static string AppEditor_SourcesHint => ResourceManager.GetString("AppEditor_SourcesHint", resourceCulture);
     public static string SourceEditor_Test => ResourceManager.GetString("SourceEditor_Test", resourceCulture);
     public static string SourceEditor_TestTooltip => ResourceManager.GetString("SourceEditor_TestTooltip", resourceCulture);
     public static string SourceEditor_StoreIdHint => ResourceManager.GetString("SourceEditor_StoreIdHint", resourceCulture);
+    public static string SourceEditor_StoredVersionNotApplied => ResourceManager.GetString("SourceEditor_StoredVersionNotApplied", resourceCulture);
+    public static string SourceEditor_ClearToStop => ResourceManager.GetString("SourceEditor_ClearToStop", resourceCulture);
     public static string SourceEditor_InstallerType => ResourceManager.GetString("SourceEditor_InstallerType", resourceCulture);
     public static string SourceEditor_SilentArgs => ResourceManager.GetString("SourceEditor_SilentArgs", resourceCulture);
     public static string SourceEditor_Checksum => ResourceManager.GetString("SourceEditor_Checksum", resourceCulture);

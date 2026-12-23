@@ -17,33 +17,19 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Header with enable toggle -->
-            <Grid Grid.Row="0" Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" Orientation="Horizontal">
-                    <ui:SymbolIcon Symbol="StoreMicrosoft24"
-                                   Width="24" Height="24"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0"/>
-                    <TextBlock Text="{loc:Loc Source_Store}"
-                               FontSize="{StaticResource FontSizeBodyLarge}" FontWeight="Medium"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
-
-                <ui:ToggleSwitch Grid.Column="2"
-                                 x:Name="EnableToggle"
-                                 IsChecked="{Binding IsSourceEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                 ToolTip="{loc:Loc SourceEditor_EnableDisable}"
-                                 AutomationProperties.Name="{loc:Loc SourceEditor_EnableDisable}"/>
-            </Grid>
+            <!-- Header -->
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+                <ui:SymbolIcon Symbol="StoreMicrosoft24"
+                               Width="24" Height="24"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+                <TextBlock Text="{loc:Loc Source_Store}"
+                           FontSize="{StaticResource FontSizeBodyLarge}" FontWeight="Medium"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
 
             <!-- Store App ID -->
-            <Grid Grid.Row="1" Margin="0,0,0,12" IsEnabled="{Binding IsChecked, ElementName=EnableToggle}">
+            <Grid Grid.Row="1" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -55,7 +41,8 @@
                          PlaceholderText="{loc:Loc AppEditor_StoreAppId}"
                          MaxLength="{x:Static models:ApplicationSourcesModel.StoreIdMaxLength}"
                          CharacterCasing="Upper"
-                         AutomationProperties.Name="{loc:Loc AppEditor_StoreAppId}"/>
+                         AutomationProperties.Name="{loc:Loc AppEditor_StoreAppId}"
+                         AutomationProperties.HelpText="{loc:Loc SourceEditor_ClearToStop}"/>
 
                 <!-- Validation indicator -->
                 <ui:SymbolIcon Grid.Column="1"
@@ -71,7 +58,6 @@
                        Text="{loc:Loc SourceEditor_StoreIdHint}"
                        FontSize="{StaticResource FontSizeCaption}"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       IsEnabled="{Binding IsChecked, ElementName=EnableToggle}"
                        Margin="0,0,0,0"/>
         </Grid>
     </Border>

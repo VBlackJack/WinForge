@@ -17,6 +17,7 @@
 #nullable enable
 
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -33,25 +34,6 @@ namespace WinForge.GUI.UserControls;
 public partial class WingetSourceEditor : UserControl
 {
     #region Dependency Properties
-
-    /// <summary>
-    /// Identifies the IsSourceEnabled dependency property.
-    /// </summary>
-    public static readonly DependencyProperty IsSourceEnabledProperty =
-        DependencyProperty.Register(
-            nameof(IsSourceEnabled),
-            typeof(bool),
-            typeof(WingetSourceEditor),
-            new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
-
-    /// <summary>
-    /// Gets or sets whether this source is enabled.
-    /// </summary>
-    public bool IsSourceEnabled
-    {
-        get => (bool)GetValue(IsSourceEnabledProperty);
-        set => SetValue(IsSourceEnabledProperty, value);
-    }
 
     /// <summary>
     /// Identifies the PackageId dependency property.
@@ -80,34 +62,16 @@ public partial class WingetSourceEditor : UserControl
             nameof(Version),
             typeof(string),
             typeof(WingetSourceEditor),
-            new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
+            new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
+                static (d, _) => ((WingetSourceEditor)d).UpdateHelpText()));
 
     /// <summary>
-    /// Gets or sets the specific version to install.
+    /// Gets or sets the stored version, shown as not applied.
     /// </summary>
     public string Version
     {
         get => (string)GetValue(VersionProperty);
         set => SetValue(VersionProperty, value);
-    }
-
-    /// <summary>
-    /// Identifies the SourceRepository dependency property.
-    /// </summary>
-    public static readonly DependencyProperty SourceRepositoryProperty =
-        DependencyProperty.Register(
-            nameof(SourceRepository),
-            typeof(string),
-            typeof(WingetSourceEditor),
-            new FrameworkPropertyMetadata("winget", FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
-
-    /// <summary>
-    /// Gets or sets the source repository (winget or msstore).
-    /// </summary>
-    public string SourceRepository
-    {
-        get => (string)GetValue(SourceRepositoryProperty);
-        set => SetValue(SourceRepositoryProperty, value);
     }
 
     /// <summary>
@@ -194,6 +158,7 @@ public partial class WingetSourceEditor : UserControl
     public WingetSourceEditor()
     {
         InitializeComponent();
+        UpdateHelpText();
 
         // Set default test command if none provided
         if (TestCommand == null)
@@ -213,6 +178,17 @@ public partial class WingetSourceEditor : UserControl
             editor.TestResult = null;
             editor.TestSuccess = null;
         }
+    }
+
+    /// <summary>
+    /// A screen reader hears, on the field itself, how to drop the source and what is not applied.
+    /// </summary>
+    private void UpdateHelpText()
+    {
+        string help = string.IsNullOrWhiteSpace(Version)
+            ? Loc.SourceEditor_ClearToStop
+            : $"{Loc.SourceEditor_ClearToStop} {Loc.SourceEditor_StoredVersionNotApplied} {Version}";
+        AutomationProperties.SetHelpText(PackageIdTextBox, help);
     }
 
     /// <summary>

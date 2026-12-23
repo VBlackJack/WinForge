@@ -3273,19 +3273,10 @@ This action cannot be undone.</value>
     <value>Applied: {0}</value>
     <comment>Search result applied status message</comment>
   </data>
+  <data name="AppEditor_SourcesHint" xml:space="preserve">
+    <value>WinForge installs from these sources in this order, from top to bottom, and stops at the first one that works. WinGet and Chocolatey install the latest version they offer. To stop using a source, clear its ID or its address: WinForge then no longer installs, updates or uninstalls the application through it. An entry with a SourceLock is the exception: it installs only its locked version from its locked source, and clearing that source stops its installation.</value>
+  </data>
   <!-- Source Editor Controls -->
-  <data name="SourceEditor_EnableDisable" xml:space="preserve">
-    <value>Enable/Disable this installation source</value>
-    <comment>Tooltip for source enable toggle</comment>
-  </data>
-  <data name="SourceEditor_Version" xml:space="preserve">
-    <value>Version (optional)</value>
-    <comment>Version field hint</comment>
-  </data>
-  <data name="SourceEditor_Repository" xml:space="preserve">
-    <value>Source Repository</value>
-    <comment>Winget source repository field</comment>
-  </data>
   <data name="SourceEditor_Test" xml:space="preserve">
     <value>Test Package</value>
     <comment>Test package button text</comment>
@@ -3297,6 +3288,12 @@ This action cannot be undone.</value>
   <data name="SourceEditor_StoreIdHint" xml:space="preserve">
     <value>Format: 12 alphanumeric characters, optionally prefixed with XP (e.g., 9NBLGGH4NNS1)</value>
     <comment>Store ID format hint</comment>
+  </data>
+  <data name="SourceEditor_StoredVersionNotApplied" xml:space="preserve">
+    <value>This entry holds a version that WinForge does not apply:</value>
+  </data>
+  <data name="SourceEditor_ClearToStop" xml:space="preserve">
+    <value>To stop using this source, clear this field.</value>
   </data>
   <data name="SourceEditor_InstallerType" xml:space="preserve">
     <value>Installer Type</value>
