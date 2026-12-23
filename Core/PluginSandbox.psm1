@@ -42,19 +42,19 @@ $script:PluginSandboxModulePath = $PSCommandPath
 
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:LocalizationPath) {
-        Import-Module -Name $script:LocalizationPath -Force
+        Import-Module -Name $script:LocalizationPath
     }
 }
 
 if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:CoreModulePath) {
-        Import-Module -Name $script:CoreModulePath -Force
+        Import-Module -Name $script:CoreModulePath
     }
 }
 
 if (Test-Path -Path $script:TimeoutSettingsPath) {
     try {
-        Import-Module -Name $script:TimeoutSettingsPath -Force -ErrorAction Stop
+        Import-Module -Name $script:TimeoutSettingsPath -ErrorAction Stop
     } catch {
         Write-Warning (Get-LogString 'plugins.sandbox.timeout_module.load_failed' @{ Error = $_.Exception.Message })
     }
