@@ -77,8 +77,7 @@ function Initialize-GUIModules {
             'Modules\ApplicationDatabase.psm1',
             'Modules\ProfileManager.psm1',
             'Modules\InstallationEngine.psm1',
-            'Modules\SystemConfig.psm1',
-            'Modules\UpdateManager.psm1'
+            'Modules\SystemConfig.psm1'
         )
 
         foreach ($modulePath in $requiredModules) {
@@ -1322,7 +1321,7 @@ function Show-SettingsMenu {
         Display settings and options
     .DESCRIPTION
         Presents the settings sub-menu with options to view framework information,
-        browse log files, check for updates, and view the about page.
+        browse log files, and view the about page.
     #>
 
     [CmdletBinding()]
@@ -1332,19 +1331,17 @@ function Show-SettingsMenu {
 
     Write-Host "  1. $(Get-LocalizedString -Key 'gui.settings.view_info')" -ForegroundColor White
     Write-Host "  2. $(Get-LocalizedString -Key 'gui.settings.view_logs')" -ForegroundColor White
-    Write-Host "  3. $(Get-LocalizedString -Key 'gui.settings.check_updates')" -ForegroundColor White
-    Write-Host "  4. $(Get-LocalizedString -Key 'gui.settings.about')" -ForegroundColor White
+    Write-Host "  3. $(Get-LocalizedString -Key 'gui.settings.about')" -ForegroundColor White
     Write-Host "  0. $(Get-LocalizedString -Key 'gui.menu.back_to_main')" -ForegroundColor White
 
     Show-Footer
 
-    $choice = Read-Choice -Prompt "$(Get-LocalizedString -Key 'gui.settings.option_prompt') [0-4]" -ValidChoices @('0','1','2','3','4')
+    $choice = Read-Choice -Prompt "$(Get-LocalizedString -Key 'gui.settings.option_prompt') [0-3]" -ValidChoices @('0','1','2','3')
 
     switch ($choice) {
         '1' { Show-FrameworkInfo }
         '2' { Show-LogsDirectory }
-        '3' { Test-Updates }
-        '4' { Show-About }
+        '3' { Show-About }
         '0' { return }
     }
 }
@@ -1411,141 +1408,6 @@ function Show-LogsDirectory {
     }
     else {
         Write-Host (Get-LocalizedString -Key 'gui.logs.no_directory') -ForegroundColor Gray
-    }
-
-    Write-Host ""
-    Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-}
-
-function Test-Updates {
-    <#
-    .SYNOPSIS
-        Checks for available WinForge framework updates and can install them.
-    .DESCRIPTION
-        Displays the current framework version, checks the latest release via UpdateManager,
-        and optionally downloads and installs the update with backup/restore protection.
-    #>
-    [CmdletBinding()]
-    param(
-        [switch]$IncludePrerelease
-    )
-
-    $RELEASE_NOTES_PREVIEW_LINES = 8
-
-    Show-Header -Title (Get-LocalizedString -Key 'gui.updates.title')
-
-    Write-Host (Get-LocalizedString -Key 'gui.updates.current_version' -Parameters @{ Version = $script:FrameworkVersion }) -ForegroundColor Yellow
-    Write-Host ""
-
-    $updateModule = Join-Path $script:RepositoryRoot 'Modules\UpdateManager.psm1'
-    if (-not (Get-Command -Name Test-UpdateAvailable -ErrorAction SilentlyContinue)) {
-        if (Test-Path $updateModule) {
-            Import-Module $updateModule -Force -Global
-        }
-    }
-
-    if (-not (Get-Command -Name Test-UpdateAvailable -ErrorAction SilentlyContinue)) {
-        Write-Host (Get-LocalizedString -Key 'gui.updates.no_mechanism') -ForegroundColor Gray
-        Write-Host ""
-        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-        return
-    }
-
-    Write-Host (Get-LocalizedString -Key 'update.checking') -ForegroundColor Gray
-    Write-Host ""
-
-    try {
-        $updateInfo = Test-UpdateAvailable -IncludePrerelease:$IncludePrerelease
-    }
-    catch {
-        $message = Get-LocalizedString -Key 'gui.updates.check_failed' -Parameters @{ Error = $_.Exception.Message } -DefaultValue 'Unable to check for updates: {Error}'
-        Write-Host $message -ForegroundColor Red
-        Write-Host ""
-        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-        return
-    }
-
-    $updateError = $null
-    if ($null -eq $updateInfo) {
-        $updateError = (Get-LocalizedString -Key 'gui.updates.no_response')
-    }
-    elseif ($updateInfo.PSObject.Properties['Error'] -and -not [string]::IsNullOrWhiteSpace([string]$updateInfo.Error)) {
-        $updateError = [string]$updateInfo.Error
-    }
-
-    if ($updateError) {
-        $message = Get-LocalizedString -Key 'gui.updates.check_failed' -Parameters @{ Error = $updateError } -DefaultValue 'Unable to check for updates: {Error}'
-        Write-Host $message -ForegroundColor Red
-        Write-Host ""
-        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-        return
-    }
-
-    Write-Host (Get-LocalizedString -Key 'update.latest' -Parameters @{ Version = $updateInfo.LatestVersion }) -ForegroundColor Gray
-
-    if (-not $updateInfo.UpdateAvailable) {
-        Write-Host (Get-LocalizedString -Key 'update.no_update') -ForegroundColor Green
-        Write-Host ""
-        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-        return
-    }
-
-    Write-Host (Get-LocalizedString -Key 'update.available' -Parameters @{ Version = $updateInfo.LatestVersion }) -ForegroundColor Green
-
-    if ($updateInfo.PublishedAt) {
-        $publishedDisplay = try {
-            ([datetime]$updateInfo.PublishedAt).ToString('yyyy-MM-dd HH:mm')
-        } catch {
-            [string]$updateInfo.PublishedAt
-        }
-        Write-Host (Get-LocalizedString -Key 'gui.updates.published_at' -Parameters @{ Date = $publishedDisplay } -DefaultValue 'Published: {Date}') -ForegroundColor Gray
-    }
-
-    if ($updateInfo.IsPrerelease) {
-        Write-Host (Get-LocalizedString -Key 'update.prerelease_warning') -ForegroundColor Yellow
-    }
-
-    if (-not [string]::IsNullOrWhiteSpace([string]$updateInfo.ReleaseNotes)) {
-        Write-Host ""
-        Write-Host (Get-LocalizedString -Key 'gui.updates.release_notes' -DefaultValue 'Release notes (preview):') -ForegroundColor Yellow
-        $allLines = @($updateInfo.ReleaseNotes -split "(?:`r`n|`n|`r)" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-        $previewLines = @($allLines | Select-Object -First $RELEASE_NOTES_PREVIEW_LINES)
-        foreach ($line in $previewLines) {
-            Write-Host "  $line" -ForegroundColor Gray
-        }
-        if ($allLines.Count -gt $previewLines.Count) {
-            Write-Host "  ..." -ForegroundColor DarkGray
-        }
-    }
-
-    Write-Host ""
-    $installNow = Read-Host (Get-LocalizedString -Key 'gui.updates.install_prompt' -DefaultValue 'Download and install this update now? (Y/N)')
-    if ($installNow -ne 'Y' -and $installNow -ne 'y') {
-        Write-Host ""
-        Write-Host (Get-LocalizedString -Key 'gui.updates.install_cancelled' -DefaultValue 'Update installation cancelled.') -ForegroundColor Gray
-        Write-Host ""
-        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-        return
-    }
-
-    $downloadPath = Invoke-DownloadUpdate -ReleaseInfo $updateInfo
-    if ([string]::IsNullOrWhiteSpace($downloadPath)) {
-        Write-Host ""
-        Write-Host (Get-LocalizedString -Key 'gui.updates.install_failed' -DefaultValue 'Update installation failed.') -ForegroundColor Red
-        Write-Host ""
-        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter')
-        return
-    }
-
-    $installSuccess = Install-Update -UpdatePath $downloadPath -CreateBackup
-
-    Write-Host ""
-    if ($installSuccess) {
-        Write-Host (Get-LocalizedString -Key 'update.install_success') -ForegroundColor Green
-        Write-Host (Get-LocalizedString -Key 'gui.updates.restart_hint' -DefaultValue 'Restart WinForge to apply the update.') -ForegroundColor Yellow
-    }
-    else {
-        Write-Host (Get-LocalizedString -Key 'gui.updates.install_failed' -DefaultValue 'Update installation failed.') -ForegroundColor Red
     }
 
     Write-Host ""

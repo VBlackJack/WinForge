@@ -30,7 +30,8 @@ public class PowerShellExecutionService : IPowerShellExecutionService
 {
     private readonly IRepositoryPathService _pathService;
     private readonly ILoggingService _logger;
-    private readonly Lazy<string> _powerShellPath;
+    private readonly object _announcementLock = new object();
+    private string? _announcement;
 
     /// <summary>
     /// Maximum allowed output size in bytes (100 MB) to prevent DoS via memory exhaustion.
@@ -68,7 +69,6 @@ public class PowerShellExecutionService : IPowerShellExecutionService
     public PowerShellExecutionService(IRepositoryPathService pathService, ILoggerFactory? loggerFactory = null)
     {
         _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
-        _powerShellPath = new Lazy<string>(ResolvePowerShellPath);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PowerShellExecutionService>();
         _timeouts = new Lazy<TimeoutSettings>(LoadTimeoutSettings);
     }
@@ -137,141 +137,54 @@ public class PowerShellExecutionService : IPowerShellExecutionService
         return null;
     }
 
+    /// <summary>Where PowerShell 7 is looked for.</summary>
+    internal string ProgramFilesDirectory { get; init; } =
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
+    /// <summary>Where the alias of a PowerShell installed as a package is.</summary>
+    internal string LocalApplicationDataDirectory { get; init; } =
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
     /// <inheritdoc/>
-    public string GetPowerShellPath() => _powerShellPath.Value;
-
-    private string ResolvePowerShellPath()
+    public string GetPowerShellPath()
     {
-        // Try PowerShell 7+ in multiple locations
-        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-
-        // Check Program Files for PowerShell 7.x installations
-        if (!string.IsNullOrEmpty(programFiles))
-        {
-            string psBaseDir = Path.Combine(programFiles, "PowerShell");
-            if (Directory.Exists(psBaseDir))
-            {
-                // Look for any version 7+ directory (7, 7.0, 7.4.0, etc.)
-                try
-                {
-                    List<string> versionDirs = Directory.GetDirectories(psBaseDir)
-                        .Where(d => Path.GetFileName(d).StartsWith("7"))
-                        .OrderByDescending(d => d)
-                        .ToList();
-
-                    foreach (string? versionDir in versionDirs)
-                    {
-                        string pwshPath = Path.Combine(versionDir, "pwsh.exe");
-                        if (File.Exists(pwshPath))
-                        {
-                            return pwshPath;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Directory enumeration failed, try direct path
-                    _logger.LogWarning($"[PowerShellExecutionService] Directory enumeration failed: {ex.Message}");
-                }
-
-                // Direct path fallback
-                string directPath = Path.Combine(psBaseDir, "7", "pwsh.exe");
-                if (File.Exists(directPath))
-                {
-                    return directPath;
-                }
-            }
-        }
-
-        // Try Microsoft Store installation via WindowsApps
-        if (!string.IsNullOrEmpty(localAppData))
-        {
-            string storeAppPath = Path.Combine(localAppData, "Microsoft", "WindowsApps", "pwsh.exe");
-            if (File.Exists(storeAppPath))
-            {
-                return storeAppPath;
-            }
-        }
-
-        // Try pwsh in PATH (covers winget, scoop, chocolatey installations)
-        try
-        {
-            string? pwshInPath = FindExecutableInPath("pwsh.exe");
-            if (!string.IsNullOrEmpty(pwshInPath) && File.Exists(pwshInPath))
-            {
-                return pwshInPath;
-            }
-        }
-        catch (Exception ex)
-        {
-            // PATH search failed
-            _logger.LogWarning($"[PowerShellExecutionService] PATH search failed: {ex.Message}");
-        }
-
-        // Try Windows PowerShell as last resort
-        string systemPath = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        if (!string.IsNullOrEmpty(systemPath))
-        {
-            string winPsPath = Path.Combine(systemPath, "WindowsPowerShell", "v1.0", "powershell.exe");
-            if (File.Exists(winPsPath))
-            {
-                return winPsPath;
-            }
-        }
-
-        // Final fallback with validation warning
-        // Try 'powershell' first (more commonly available), then 'pwsh'
-        foreach (string? candidate in new[] { "powershell", "pwsh" })
-        {
-            try
-            {
-                string? foundPath = FindExecutableInPath($"{candidate}.exe");
-                if (!string.IsNullOrEmpty(foundPath))
-                {
-
-                    _logger.LogWarning($"[PowerShellExecutionService] Using fallback PowerShell: {foundPath}");
-                    return foundPath;
-                }
-            }
-            catch (Exception ex)
-            {
-                // Continue to next candidate
-                _logger.LogWarning($"[PowerShellExecutionService] Candidate {candidate} failed: {ex.Message}");
-            }
-        }
-
-        // Last resort - may fail at runtime if not in PATH
-        _logger.LogWarning("[PowerShellExecutionService] WARNING: No PowerShell installation found. Using 'pwsh' and hoping it's in PATH.");
-        return "pwsh";
+        // Asked at each start: PowerShell 7 may be installed or removed while the application runs
+        string path = PowerShellHost.Resolve(
+            ProgramFilesDirectory,
+            Environment.GetFolderPath(Environment.SpecialFolder.System));
+        Announce(path);
+        return path;
     }
 
-    /// <summary>
-    /// Searches for an executable in the PATH environment variable.
-    /// </summary>
-    private string? FindExecutableInPath(string executableName)
+    // Says which PowerShell runs and why, once per answer.
+    private void Announce(string path)
     {
-        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrEmpty(pathEnv)) return null;
-
-        string[] paths = pathEnv.Split(Path.PathSeparator);
-        foreach (string path in paths)
+        string message = $"[PowerShellExecutionService] PowerShell in use: {path}";
+        if (string.Equals(path, PowerShellHost.FindPowerShell7(ProgramFilesDirectory), StringComparison.Ordinal))
         {
-            try
+            message += $" ({PowerShellHost.ReadPowerShell7Version(path)}).";
+        }
+        else
+        {
+            message += $", since PowerShell 7 was not found at {PowerShellHost.GetPowerShell7Path(ProgramFilesDirectory)}.";
+
+            // Only that the alias is there: it is never started, read or resolved
+            if (File.Exists(Path.Join(LocalApplicationDataDirectory, "Microsoft", "WindowsApps", "pwsh.exe")))
             {
-                string fullPath = Path.Combine(path.Trim(), executableName);
-                if (File.Exists(fullPath))
-                {
-                    return fullPath;
-                }
-            }
-            catch (Exception ex)
-            {
-                // Invalid path, skip - this is expected for some PATH entries
-                _logger.LogDebug($"[PowerShellExecutionService] Invalid PATH entry skipped: {ex.Message}");
+                message += " A PowerShell 7 installed as a package is present and is not started.";
             }
         }
-        return null;
+
+        lock (_announcementLock)
+        {
+            if (string.Equals(message, _announcement, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _announcement = message;
+            _logger.LogInfo(message);
+        }
     }
 
     /// <inheritdoc/>
@@ -283,7 +196,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
         string repoRoot = _pathService.GetSafeRepositoryRoot();
 
         // Escape script for command line
-        string encodedScript = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        string encodedScript = PowerShellHost.Encode(script);
 
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
@@ -371,7 +284,7 @@ public class PowerShellExecutionService : IPowerShellExecutionService
         string psPath = GetPowerShellPath();
         string repoRoot = _pathService.GetSafeRepositoryRoot();
 
-        string encodedScript = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        string encodedScript = PowerShellHost.Encode(script);
 
         ProcessStartInfo startInfo = new ProcessStartInfo
         {

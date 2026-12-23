@@ -73,7 +73,7 @@ pwsh -NoProfile -File Tools\Invoke-WinsightSmoke.ps1 -WinsightRoot <path-to-wins
 
 - **Sécurité** : CodeQL et paquets NuGet vulnérables.
 - **Analyse** : syntaxe PowerShell, PSScriptAnalyzer, accents des textes français de l'interface.
-- **Pester** : toute la suite sous PowerShell 7, avec au moins 48 % des lignes couvertes, puis cinq fichiers de tests à nouveau sous Windows PowerShell 5.1.
+- **Pester** : toute la suite sous PowerShell 7, avec au moins 48 % des lignes couvertes, puis une partie des fichiers de tests à nouveau sous Windows PowerShell 5.1.
 - **Interface** : compilation Release et tests unitaires, avec au moins 38 % des lignes couvertes.
 - **Validation** : versions, framework (`-Detailed -Offline`) et catalogue.
 - **Paquet** : construit lors d'un envoi sur `main` ou d'une étiquette de version, une fois les tâches précédentes réussies.

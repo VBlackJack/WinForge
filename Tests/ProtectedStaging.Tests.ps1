@@ -3,8 +3,8 @@
     Pester tests for the folder an installer is prepared in before it is run.
 
 .DESCRIPTION
-    DirectoryTrust creates that folder; the installation, prerequisite and update modules use
-    it and remove it. Nothing is installed or downloaded. Only the tests skipped without
+    DirectoryTrust creates that folder; the installation and prerequisite modules use it
+    and remove it. Nothing is installed or downloaded. Only the tests skipped without
     elevation create a folder in Program Files.
 
 .NOTES
@@ -773,64 +773,6 @@ Describe 'Prerequisite installers and their staging folder' {
             Should -Invoke Invoke-WebRequest -ModuleName Prerequisites -Times 0 -Exactly
             Should -Invoke Write-Status -ModuleName Prerequisites -ParameterFilter { $Level -eq 'Error' -and $Message -like '*refused folder*' }
         }
-    }
-}
-
-Describe 'Updates and their staging folder' {
-    BeforeAll {
-        Import-Module (Join-Path $script:Root 'Modules\UpdateManager.psm1') -Force -ErrorAction Stop
-        $script:Archive = Join-Path $TestDrive 'update.zip'
-        'archive' | Set-Content -LiteralPath $script:Archive
-    }
-
-    BeforeEach {
-        $script:Staging = $null
-        Mock Write-Status {} -ModuleName UpdateManager
-        Mock New-ProtectedStagingDirectory { script:New-StagingStandIn } -ModuleName UpdateManager
-        Mock Expand-Archive {} -ModuleName UpdateManager
-        # Never write over the repository
-        Mock Copy-Item {} -ModuleName UpdateManager
-    }
-
-    It 'unpacks an update into that folder and removes it' {
-        Install-Update -UpdatePath $script:Archive -CreateBackup:$false | Should -BeTrue
-
-        Should -Invoke Expand-Archive -ModuleName UpdateManager -Times 1 -Exactly -ParameterFilter { $DestinationPath -eq $script:Staging }
-        $script:Staging | Should -Not -Exist
-    }
-
-    It 'removes it when <Command> throws during an update' -ForEach @(@{ Command = 'Expand-Archive' }, @{ Command = 'Copy-Item' }) {
-        Mock $Command { throw 'broken' } -ModuleName UpdateManager
-
-        Install-Update -UpdatePath $script:Archive -CreateBackup:$false | Should -BeFalse
-
-        $script:Staging | Should -Not -Exist
-    }
-
-    It 'restores from that folder and removes it' {
-        Restore-PreviousVersion -BackupPath $script:Archive
-
-        Should -Invoke Expand-Archive -ModuleName UpdateManager -Times 1 -Exactly -ParameterFilter { $DestinationPath -eq $script:Staging }
-        $script:Staging | Should -Not -Exist
-    }
-
-    It 'removes it when a restore throws' {
-        Mock Copy-Item { throw 'broken' } -ModuleName UpdateManager
-
-        { Restore-PreviousVersion -BackupPath $script:Archive } | Should -Throw '*broken*'
-
-        $script:Staging | Should -Not -Exist
-    }
-
-    It 'unpacks and copies nothing when the folder is refused, and reports an error' {
-        Mock New-ProtectedStagingDirectory { throw [System.UnauthorizedAccessException]::new('refused folder') } -ModuleName UpdateManager
-
-        Install-Update -UpdatePath $script:Archive -CreateBackup:$false | Should -BeFalse
-        { Restore-PreviousVersion -BackupPath $script:Archive } | Should -Throw '*refused folder*'
-
-        Should -Invoke Expand-Archive -ModuleName UpdateManager -Times 0 -Exactly
-        Should -Invoke Copy-Item -ModuleName UpdateManager -Times 0 -Exactly
-        Should -Invoke Write-Status -ModuleName UpdateManager -Times 2 -Exactly -ParameterFilter { $Level -eq 'Error' -and $Message -like '*refused folder*' }
     }
 }
 

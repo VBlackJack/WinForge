@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -35,7 +34,6 @@ namespace WinForge.GUI.Services.Implementations;
 /// </remarks>
 public class ApplicationLauncher : IApplicationLauncher
 {
-    private const string ShellExecutableName = "explorer.exe";
     private const string AppPathsKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\";
 
     /// <summary>
@@ -107,13 +105,7 @@ public class ApplicationLauncher : IApplicationLauncher
 
         try
         {
-            _processLauncher.Start(new ProcessStartInfo
-            {
-                FileName = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), ShellExecutableName),
-                // explorer.exe splits an unquoted argument at commas
-                Arguments = $"\"{path}\"",
-                UseShellExecute = false
-            });
+            DesktopOpener.StartThroughShell(_processLauncher, path);
             return true;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

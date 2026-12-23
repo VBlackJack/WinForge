@@ -191,50 +191,47 @@ function Get-RegistryInstalledApp {
         $script:RegistryAppsCache = @{}
         $script:RegistryAppsCacheTime = Get-Date
 
-        $uninstallPaths = @(
-            "$(Get-RegistryPath -PathKey 'UninstallX64')\*",
-            "$(Get-RegistryPath -PathKey 'UninstallX86')\*",
-            "$(Get-RegistryPath -PathKey 'UninstallCurrentUser')\*"
+        $uninstallFolders = @(
+            (Get-RegistryPath -PathKey 'UninstallX64'),
+            (Get-RegistryPath -PathKey 'UninstallX86'),
+            (Get-RegistryPath -PathKey 'UninstallCurrentUser')
         )
 
-        # Use parallel execution for PS7+ (each registry hive is independent)
         $isPSCore = $PSVersionTable.PSVersion.Major -ge 7
 
         if ($isPSCore) {
-            # Parallel registry scan for PS7+ (~30% faster)
-            $allEntries = $uninstallPaths | ForEach-Object -ThrottleLimit 3 -Parallel {
-                $path = $_
-                $results = @()
+            # No new runspace here: opening one rewrites the module path of the whole process.
+            foreach ($folder in $uninstallFolders) {
                 try {
-                    $entries = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
-                    foreach ($entry in $entries) {
-                        # Module functions are not visible in this runspace.
-                        if ($entry.PSObject.Properties['DisplayName'] -and $entry.DisplayName) {
-                            $results += [PSCustomObject]@{
-                                DisplayName     = $entry.DisplayName
-                                Version         = if ($entry.PSObject.Properties['DisplayVersion']) { $entry.DisplayVersion } else { $null }
-                                Publisher       = if ($entry.PSObject.Properties['Publisher']) { $entry.Publisher } else { $null }
-                                InstallLocation = if ($entry.PSObject.Properties['InstallLocation']) { $entry.InstallLocation } else { $null }
+                    foreach ($subKey in Get-ChildItem -LiteralPath $folder -ErrorAction SilentlyContinue) {
+                        try {
+                            $displayName = $subKey.GetValue('DisplayName')
+                            if ($displayName) {
+                                $key = ([string]$displayName).ToLowerInvariant()
+                                if (-not $script:RegistryAppsCache.ContainsKey($key)) {
+                                    $script:RegistryAppsCache[$key] = [PSCustomObject]@{
+                                        DisplayName     = $displayName
+                                        Version         = $subKey.GetValue('DisplayVersion')
+                                        Publisher       = $subKey.GetValue('Publisher')
+                                        InstallLocation = $subKey.GetValue('InstallLocation')
+                                    }
+                                }
                             }
+                        } catch {
+                            Write-Verbose "Skipping unreadable registry key '$($subKey.Name)': $($_.Exception.Message)"
+                        } finally {
+                            $subKey.Dispose()
                         }
                     }
                 } catch {
-                    Write-Verbose "Registry scan error for $path`: $($_.Exception.Message)"
-                }
-                $results
-            }
-
-            foreach ($entry in $allEntries) {
-                if ($entry.DisplayName) {
-                    $key = $entry.DisplayName.ToLowerInvariant()
-                    if (-not $script:RegistryAppsCache.ContainsKey($key)) {
-                        $script:RegistryAppsCache[$key] = $entry
-                    }
+                    # Permission denied or path not accessible - silently continue
+                    Write-Verbose "Skipping inaccessible registry path '$folder': $($_.Exception.Message)"
                 }
             }
         } else {
             # Sequential for PS5.1 compatibility
-            foreach ($path in $uninstallPaths) {
+            foreach ($folder in $uninstallFolders) {
+                $path = "$folder\*"
                 try {
                     $entries = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
                     foreach ($entry in $entries) {
