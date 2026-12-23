@@ -21,6 +21,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
 - Accents in the messages that the installation scripts give back to the application are no longer lost.
+- The numbers of applications and profiles on the Dashboard follow a change in App Catalog and a saved profile, without a restart.
+- In a narrow window, the filters of Logs and the profile buttons of Applications stay visible, the prerequisite badge and the values of the Dashboard are whole, and page descriptions are no longer cut.
+- In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
+- The French header "Journaux" of the application list is whole, and a date chosen in Logs is shown in its short form.
 
 ### Removed
 

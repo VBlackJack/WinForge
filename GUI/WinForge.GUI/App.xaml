@@ -431,7 +431,7 @@
             <Thickness x:Key="ButtonIconMarginCompact">0,0,6,0</Thickness>
 
             <!-- Keep application rows reachable in short viewports at high scaling. -->
-            <sys:Double x:Key="ApplicationsMinimumContentHeight">600</sys:Double>
+            <sys:Double x:Key="ApplicationsMinimumContentHeight">700</sys:Double>
 
             <!-- Shared page and card surfaces -->
             <Style x:Key="PageRootGridStyle" TargetType="Grid">
@@ -461,6 +461,7 @@
                 <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <Setter Property="Margin" Value="0,8,0,0"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
             </Style>
 
             <!-- Reinforced TabItem indicator for accessibility and visual hierarchy. -->

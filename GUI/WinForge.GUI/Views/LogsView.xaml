@@ -42,7 +42,7 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0">
+            <StackPanel Grid.Column="0" Margin="{StaticResource InlineGapMedium}">
                 <TextBlock Text="{loc:Loc Logs_Title}"
                            Style="{StaticResource PageTitleTextStyle}"
                            AutomationProperties.AutomationId="PageLogs"/>
@@ -83,10 +83,7 @@
 
         <!-- Filters -->
         <Border Grid.Row="1" Style="{StaticResource SectionCardStyle}">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Disabled"
-                          CanContentScroll="False">
-            <Grid MinWidth="620">
+            <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -117,6 +114,7 @@
                 <!-- Date Filter -->
                 <DatePicker Grid.Column="2"
                             SelectedDate="{Binding FilterDate}"
+                            SelectedDateFormat="Short"
                             AutomationProperties.Name="{loc:Loc A11y_Logs_DateFilter}"
                             MinWidth="140"
                             Margin="0,0,8,0"/>
@@ -141,7 +139,6 @@
                     <ui:SymbolIcon Symbol="DeleteDismiss24" Width="20" Height="20"/>
                 </ui:Button>
             </Grid>
-            </ScrollViewer>
         </Border>
 
         <!-- Log Files List -->

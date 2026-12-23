@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+using System.IO;
+using Moq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
 using WinForge.GUI.Services.Coordinators;
@@ -217,6 +219,62 @@ public class DashboardViewModelTests
 
         // Assert
         Assert.False(viewModel.IsScanning);
+    }
+
+    [Fact]
+    public async Task Refresh_ReadsTheNumbersAgain_AndNothingSlow()
+    {
+        List<string> profiles = ["Office"];
+        List<ApplicationModel> applications = [new ApplicationModel { AppId = "One" }];
+        Mock<IPowerShellBridge> bridge = CountingBridge(() => profiles, () => applications);
+        MockDashboardHistoryService history = new MockDashboardHistoryService();
+        DashboardViewModel viewModel = new DashboardViewModel(
+            bridge.Object, history, new MockDashboardAppSettingsService());
+        await viewModel.InitializeAsync();
+
+        profiles = ["Office", "Home"];
+        applications = [new ApplicationModel { AppId = "One" }, new ApplicationModel { AppId = "Two" },
+            new ApplicationModel { AppId = "Three" }];
+        DeploymentHistoryEntry entry = new DeploymentHistoryEntry();
+        await history.AddEntryAsync(entry);
+        await viewModel.RefreshAsync();
+
+        Assert.Equal(2, viewModel.ProfileCount);
+        Assert.Equal(3, viewModel.AppCount);
+        Assert.Same(entry, Assert.Single(viewModel.RecentDeployments));
+        Assert.Null(viewModel.LastScanTime);
+        bridge.Verify(x => x.CheckPrerequisitesAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task Refresh_WhenTheCatalogueCannotBeRead_KeepsTheNumbers()
+    {
+        List<ApplicationModel> applications = [new ApplicationModel { AppId = "One" }];
+        Mock<IPowerShellBridge> bridge = CountingBridge(() => [], () => applications);
+        MockDashboardHistoryService history = new MockDashboardHistoryService();
+        DashboardViewModel viewModel = new DashboardViewModel(
+            bridge.Object, history, new MockDashboardAppSettingsService());
+        await viewModel.InitializeAsync();
+
+        bridge.Setup(x => x.GetAllApplicationsAsync()).ThrowsAsync(new IOException("locked"));
+        DeploymentHistoryEntry entry = new DeploymentHistoryEntry();
+        await history.AddEntryAsync(entry);
+        await viewModel.RefreshAsync();
+
+        Assert.Equal(1, viewModel.AppCount);
+        Assert.Same(entry, Assert.Single(viewModel.RecentDeployments));
+    }
+
+    // Without WinGet no update scan starts.
+    private static Mock<IPowerShellBridge> CountingBridge(
+        Func<List<string>> profiles, Func<List<ApplicationModel>> applications)
+    {
+        Mock<IPowerShellBridge> bridge = new Mock<IPowerShellBridge> { DefaultValue = DefaultValue.Mock };
+        bridge.Setup(x => x.GetAvailableProfilesAsync()).ReturnsAsync(profiles);
+        bridge.Setup(x => x.GetAllApplicationsAsync()).ReturnsAsync(applications);
+        bridge.Setup(x => x.CheckPrerequisitesAsync())
+            .ReturnsAsync(new PrerequisitesStatus { WingetInstalled = false });
+        return bridge;
     }
 }
 
