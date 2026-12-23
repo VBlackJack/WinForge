@@ -33,9 +33,10 @@ Les textes affichés proviennent des ressources de traduction ; les URL, chemins
 
 ### Chocolatey, catalogue et nouveaux modules
 
-Les tests vérifient les deux premières règles.
+Les tests vérifient les trois premières règles.
 
 - Ne lancez jamais `choco` par son nom. Appelez `Get-RunnableChocolatey` de `Core/ChocolateyTrust.psm1`, exécutez le `Program` retourné et signalez son `Refusal`.
+- Ne lancez jamais `winget` par son nom. Appelez `Get-RunnableWinGet` de `Core/PackagedProgramTrust.psm1`, exécutez son `Program`, ajoutez ses `ScopeArguments` et signalez son `Refusal`. Les lignes qui utilisent encore le nom sont listées dans `Tests/WinGetAsSystem.Tests.ps1`.
 - Après une modification de `Apps/Database/applications.json`, lancez `.\Tools\Update-WizardCatalogue.ps1`.
 - Déclarez un nouveau module dans `Tools/Generate-ModuleManifests.ps1`, puis lancez ce script pour créer son manifeste.
 

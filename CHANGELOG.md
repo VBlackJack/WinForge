@@ -4,6 +4,21 @@
 
 Note: the framework version source of truth is `Config/version.json`. Launchers and GUI read this value dynamically.
 
+## [Unreleased]
+
+### Added
+
+- A schedule installs applications that only WinGet offers; applications of the Store only, offered for one account or delivered as a ZIP file are still reported as failed ([details](Docs/USER_GUIDE.md#scheduled-deployments)).
+
+### Security
+
+- A schedule runs WinGet only from its package folder, after a check of its owner and rights, its signature, its version, the Visual C++ runtime and the temporary folder.
+
+### Fixed
+
+- PowerShell 7 is installed for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11.
+- A Microsoft Store application in a schedule fails at once with the reason, instead of opening a Store page that nobody sees.
+
 ## [2026122301] - 2026-12-23
 
 ### Before you update

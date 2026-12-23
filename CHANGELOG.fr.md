@@ -4,6 +4,21 @@
 
 La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d'origine restent consultables dans l'historique Git.
 
+## [Non publié]
+
+### Ajouté
+
+- Une planification installe les applications proposées seulement par WinGet ; les applications du Store seulement, proposées pour un seul compte ou livrées en fichier ZIP restent signalées en échec ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
+
+### Sécurité
+
+- Une planification n'exécute WinGet que depuis le dossier de son paquet, après un contrôle de son propriétaire et de ses droits, de sa signature, de sa version, du runtime Visual C++ et du dossier temporaire.
+
+### Corrigé
+
+- PowerShell 7 est de nouveau installé pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11.
+- Une application du Microsoft Store dans une planification échoue aussitôt avec la raison, au lieu d'ouvrir une page du Store que personne ne voit.
+
 ## [2026122301] - 2026-12-23
 
 ### Avant de mettre à jour
