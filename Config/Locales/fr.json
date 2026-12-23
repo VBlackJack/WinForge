@@ -1137,6 +1137,10 @@
       "variable_syntax_blocked": "Sécurité : syntaxe de variable PowerShell non autorisée dans les chemins de détection : {Path}",
       "path_traversal_after_expansion": "Tentative de traversée de chemin bloquée après expansion : {Path}",
       "relative_path_blocked": "Chemin relatif non autorisé dans la détection : {Path}",
+      "command_not_run": "{Path} n'est pas exécuté dans une session élevée : {Reason}",
+      "command_not_run_script": "un script lance des programmes qui ne sont pas vérifiés.",
+      "command_not_run_alias": "c'est un alias ou un fichier vide.",
+      "command_not_run_relative": "ce n'est pas un chemin complet.",
       "command_not_allowed": "Détection de commande bloquée : '{Executable}' n'est pas dans la liste des exécutables autorisés",
       "dangerous_arguments": "Détection de commande bloquée : les arguments contiennent des caractères dangereux pour '{Executable}'"
     },

@@ -1137,6 +1137,10 @@
       "variable_syntax_blocked": "Security: PowerShell variable syntax not allowed in detection paths: {Path}",
       "path_traversal_after_expansion": "Path traversal attempt blocked after expansion: {Path}",
       "relative_path_blocked": "Relative path not allowed in detection: {Path}",
+      "command_not_run": "{Path} is not run in an elevated session: {Reason}",
+      "command_not_run_script": "a script starts programs that are not checked.",
+      "command_not_run_alias": "it is an alias or an empty file.",
+      "command_not_run_relative": "it is not a full path.",
       "command_not_allowed": "Command detection blocked: '{Executable}' not in allowed executables list",
       "dangerous_arguments": "Command detection blocked: arguments contain dangerous characters for '{Executable}'"
     },

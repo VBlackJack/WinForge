@@ -352,6 +352,34 @@ function Get-NativeVersionText {
     return $result.Output.Trim()
 }
 
+function Get-RuntimeVersionText {
+    <#
+    .SYNOPSIS
+        Returns what dotnet or java says about its version, or $null when it is not there.
+    .DESCRIPTION
+        An elevated session runs the judged program only. One that is there and is not run, or
+        that was passed over before one answering no, counts as there: the text then comes from
+        its file, and may be empty.
+    .PARAMETER UnrunText
+        What of the file of a program not run is returned.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        [Parameter(Mandatory)][ValidateSet('Text', 'LeadingVersion')][string]$UnrunText
+    )
+
+    $target = Resolve-ElevatedCommand -Command $Name
+    if ($target.State -eq 'Absent') { return $null }
+    if ($target.State -ne 'Trusted') { return [string]$target.$UnrunText }
+
+    $text = Get-NativeVersionText -FilePath $target.Program -ArgumentList $ArgumentList
+    if ($null -eq $text -and $target.Refusal) { return '' }
+    return $text
+}
+
 function Invoke-ExternalProcess {
     <#
     .SYNOPSIS
@@ -915,6 +943,15 @@ function Install-VCRedist {
 
 # === JAVA RUNTIME INSTALLATION ===
 
+function Get-JavaHomeValue {
+    <# .SYNOPSIS Returns JAVA_HOME as one scope of the registry holds it. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][ValidateSet('Machine', 'User')][string]$Scope)
+
+    return [System.Environment]::GetEnvironmentVariable('JAVA_HOME', $Scope)
+}
+
 function Install-JavaRuntime {
     <#
     .SYNOPSIS
@@ -929,7 +966,7 @@ function Install-JavaRuntime {
     param([switch]$Force)
 
     # Check if Java is already installed
-    $detected = Get-NativeVersionText -FilePath 'java' -ArgumentList '-version'
+    $detected = Get-RuntimeVersionText -Name 'java' -ArgumentList '-version' -UnrunText 'Text'
     if ($null -ne $detected -and -not $Force) {
         Write-Status -Message (Get-LogString -Key 'prerequisites.java.already_installed') -Level 'Info'
         Write-Verbose "Detected: $detected"
@@ -968,9 +1005,10 @@ function Install-JavaRuntime {
         Invoke-EnvironmentRefresh
 
         # Explicitly add JAVA_HOME\bin to PATH if JAVA_HOME is set
-        $javaHome = [System.Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')
-        if (-not $javaHome) {
-            $javaHome = [System.Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+        $javaHome = Get-JavaHomeValue -Scope 'Machine'
+        # In an elevated session, the value of the user adds no folder to PATH
+        if (-not $javaHome -and -not (Test-ProgramJudgementRequired)) {
+            $javaHome = Get-JavaHomeValue -Scope 'User'
         }
 
         if ($javaHome -and (Test-Path $javaHome)) {
@@ -985,7 +1023,7 @@ function Install-JavaRuntime {
         }
 
         # Verify installation
-        if ($null -ne (Get-NativeVersionText -FilePath 'java' -ArgumentList '-version')) {
+        if ($null -ne (Get-RuntimeVersionText -Name 'java' -ArgumentList '-version' -UnrunText 'Text')) {
             Write-Status -Message (Get-LogString -Key 'prerequisites.java.installed_verified') -Level 'Success'
             return $true
         }
@@ -1142,7 +1180,7 @@ function Test-Prerequisites {
     }
 
     # Check .NET Core
-    $dotnetInfo = Get-NativeVersionText -FilePath 'dotnet' -ArgumentList '--list-runtimes'
+    $dotnetInfo = Get-RuntimeVersionText -Name 'dotnet' -ArgumentList '--list-runtimes' -UnrunText 'LeadingVersion'
     if ($null -ne $dotnetInfo) {
         $results['DotNet'].Installed = $true
         $results['DotNet'].Version = $dotnetInfo
@@ -1160,7 +1198,7 @@ function Test-Prerequisites {
     }
 
     # Check Java
-    $javaVersion = Get-NativeVersionText -FilePath 'java' -ArgumentList '-version'
+    $javaVersion = Get-RuntimeVersionText -Name 'java' -ArgumentList '-version' -UnrunText 'Text'
     if ($null -ne $javaVersion) {
         $results['Java'].Installed = $true
         $results['Java'].Version = @($javaVersion -split '\r?\n')[0].TrimEnd()
