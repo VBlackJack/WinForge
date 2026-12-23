@@ -25,7 +25,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Security
 
-- In an elevated session, the tools that detect applications (git, python, node, dotnet, java and others) are run only when they are programs that administrators alone can change. The others, and all scripts, are not run: WinForge reads their file, so an application can be shown as installed without a version, or count as not installed when nothing else shows it ([details](Docs/USER_GUIDE.md#security-limits)).
+- In an elevated session, the tools that detect applications (git, python, node, dotnet, java and others) are run only when they are programs that administrators alone can change. The others, and all scripts, are not run: WinForge reads the file of the program when there is one, so an application can be shown as installed without a version, or count as not installed when nothing else shows it ([details](Docs/USER_GUIDE.md#security-limits)). When a `java` is there and is not run, the prerequisites of a deployment do not install Java, and the summary shows `[NOT RUN]`.
 - A schedule runs WinGet only from its package folder, after a check of its owner and rights, its signature, its version, the Visual C++ runtime and the temporary folder.
 - An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
 - In the application, an installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.

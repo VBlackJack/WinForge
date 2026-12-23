@@ -159,8 +159,15 @@ not come from a place that a standard user can change.
 - `Resolve-ElevatedCommand`, in the same module, applies that judgement to the other commands of
   the detection rules, and to `dotnet` and `java` in the prerequisites. In an elevated session it
   reads PATH itself, without PATHEXT, and looks for `.exe`, `.cmd`, `.bat` and `.ps1`. Only a
-  trusted `.exe` is run, by its full path. A script is not run even in a trusted folder: it
-  starts programs that nobody judged. A program that is not run is described from its file.
+  trusted `.exe` is run, by its full path. Unlike for Chocolatey, an administrator account that
+  owns the program, its folder or a parent is not enough: a program of that account could change
+  it without elevation. A program whose path holds a square bracket or a backtick is not run
+  either: PowerShell can read that path as another one. A script is not run even in a trusted
+  folder: it starts programs that nobody judged.
+  A trusted program can do the same, as the version manager Volta does: that second program is
+  not judged.
+- A program that is not run is described from its file; a script, from the program of the same
+  name one folder above, when there is one.
 - When that description does not prove the application, or when a trusted program answers no
   after another one was passed over, the rule is undecided, and the identifiers, the WinGet list
   and the registry are asked. If they show nothing, the application counts as not installed, and
@@ -181,7 +188,7 @@ not come from a place that a standard user can change.
   same way, and Microsoft does not support the WinGet command line for SYSTEM.
 - `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs`, `ChocolateyProgramService.cs` and
   `ElevatedCommandResolver.cs` apply the same rules in the GUI. Change both sides together:
-  `Tests/ElevatedCommands.Tests.ps1` and `ElevatedCommandTests.cs` hold the same cases.
+  `Tests/ElevatedCommands.Tests.ps1` and `ElevatedCommandTests.cs` hold the same main cases.
 - `GUI/WinForge.GUI/Services/PowerShell/PowerShellHost.cs` holds the one rule that picks the
   PowerShell the application starts: the `pwsh.exe` of `%ProgramFiles%\PowerShell\7`, else the
   Windows PowerShell of the Windows folder. The application runs elevated, so PATH, the Store
