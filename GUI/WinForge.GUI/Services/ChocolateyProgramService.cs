@@ -66,7 +66,7 @@ public sealed class ChocolateyProgramService : IChocolateyProgramService
 
     private const string ProgramName = "choco";
     private const string ProgramFileName = "choco.exe";
-    private const string PathVariable = "PATH";
+    internal const string PathVariable = "PATH";
     private static readonly Regex AmbiguousPath = new(@"[ .]\\|:", RegexOptions.CultureInvariant);
 
     private readonly ILoggingService _logger;

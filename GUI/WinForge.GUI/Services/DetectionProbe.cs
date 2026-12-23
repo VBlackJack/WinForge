@@ -640,6 +640,13 @@ public sealed class DetectionProbe : IDetectionProbe
         DetectionProcessResult run = await _processRunner.RunAsync(processStartInfo, CommandTimeoutMs, cancellationToken);
         if (run.StartError != null)
         {
+            // An elevated process starts only a program it has found and judged: it is there.
+            if (CommandHost.IsElevated())
+            {
+                _logger.LogWarning($"Command detection: '{executable}' could not be started: {run.StartError}");
+                return DetectionProbeResult.Error(run.StartError);
+            }
+
             _logger.LogWarning($"Command detection: '{executable}' not found: {run.StartError}");
             return DetectionProbeResult.NotFound(run.StartError);
         }

@@ -73,7 +73,11 @@ internal sealed record ElevatedCommand(
 internal sealed class ElevatedCommandResolver(ChocolateyHost host, ILoggingService logger)
 {
     private const string ProgramExtension = ".exe";
-    private const string ScriptExtension = ".cmd";
+    private const char Quote = '"';
+
+    // In the order they are searched. Only the first can be run; the others are scripts.
+    // PATHEXT is not read: the user controls it.
+    private static readonly string[] SearchedExtensions = [ProgramExtension, ".cmd", ".bat", ".ps1"];
 
     // Its aliases are placeholders that only open the Store.
     private const string PlaceholderFolderName = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe";
@@ -100,21 +104,39 @@ internal sealed class ElevatedCommandResolver(ChocolateyHost host, ILoggingServi
                     ElevatedCommandState.Undecided, Refusal: Refuse(command, Loc.Command_NotRun_Relative));
             }
 
-            candidates = [command];
+            candidates = HasSearchedExtension(command)
+                ? [command]
+                : [command, .. AddExtensions(command)];
         }
         else
         {
-            string extension = System.IO.Path.GetExtension(command);
-            string[] names = extension.Equals(ProgramExtension, StringComparison.OrdinalIgnoreCase) ||
-                extension.Equals(ScriptExtension, StringComparison.OrdinalIgnoreCase)
-                    ? [command]
-                    : [command + ProgramExtension, command + ScriptExtension];
-            candidates = ChocolateyProgramService.ReadPathFolders(host)
+            string[] names = HasSearchedExtension(command) ? [command] : AddExtensions(command);
+            candidates = ReadFolders()
                 .SelectMany(folder => names.Select(name => System.IO.Path.Join(folder, name)))
                 .Concat(knownPaths ?? []);
         }
 
         return Judge(candidates);
+    }
+
+    private static bool HasSearchedExtension(string command) =>
+        SearchedExtensions.Contains(System.IO.Path.GetExtension(command), StringComparer.OrdinalIgnoreCase);
+
+    private static string[] AddExtensions(string command) =>
+        SearchedExtensions.Select(extension => command + extension).ToArray();
+
+    // Unlike for Chocolatey, a padded or quoted entry is read: what is judged and started is the
+    // full path built from the cleaned entry. A relative one leads elsewhere from another folder.
+    private IEnumerable<string> ReadFolders()
+        => (host.ReadVariable(ChocolateyProgramService.PathVariable) ?? string.Empty)
+            .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(CleanEntry)
+            .Where(ChocolateyProgramService.IsFullPath);
+
+    private static string CleanEntry(string entry)
+    {
+        string folder = entry.Trim();
+        return folder.Length > 1 && folder[0] == Quote && folder[^1] == Quote ? folder[1..^1] : folder;
     }
 
     private ElevatedCommand Judge(IEnumerable<string> candidates)

@@ -164,17 +164,140 @@ public sealed class ElevatedCommandTests : IDisposable
     [InlineData("\"{0}\"")]
     [InlineData(" {0}")]
     [InlineData("{0} ")]
-    [InlineData("tools")]
-    public async Task PaddedRelativeAndQuotedEntries_AreNotRead(string entry)
+    [InlineData(" \"{0}\" ")]
+    public async Task SpacesAndOnePairOfQuotesAroundAnEntry_AreNotPartOfTheFolder(string entry)
     {
-        Program("tools", "go.exe", trusted: true);
+        string program = Program("tools", "go.exe", trusted: true);
         _path = string.Format(CultureInfo.InvariantCulture, entry, Folder("tools"));
 
         DetectionProbeResult result = await ProbeAsync("go");
 
-        Assert.Equal(DetectionOutcome.NotFound, result.Outcome);
+        Assert.Equal(DetectionOutcome.Found, result.Outcome);
+        Assert.Equal([program], _runner.Programs);
+    }
+
+    [Theory]
+    [InlineData("tools")]
+    [InlineData("\"tools\"")]
+    public async Task ARelativeEntry_IsNotRead(string entry)
+    {
+        Program("tools", "go.exe", trusted: true);
+        _path = entry;
+        string current = Environment.CurrentDirectory;
+        try
+        {
+            // The entry leads to the program from here; this collection runs alone.
+            Environment.CurrentDirectory = _root;
+
+            DetectionProbeResult result = await ProbeAsync("go");
+
+            Assert.Equal(DetectionOutcome.NotFound, result.Outcome);
+            Assert.False(result.IsRefused);
+            Assert.Empty(_runner.Programs);
+        }
+        finally
+        {
+            Environment.CurrentDirectory = current;
+        }
+    }
+
+    [Theory]
+    [InlineData(".cmd")]
+    [InlineData(".bat")]
+    [InlineData(".ps1")]
+    public void AScript_IsFoundByItsNameAndNotRun(string extension)
+    {
+        string script = Script("tools", "go" + extension, trusted: true);
+        _path = Folder("tools");
+
+        ElevatedCommand found = Resolve("go");
+
+        Assert.Equal(ElevatedCommandState.Present, found.State);
+        Assert.Contains(script, found.Refusal, StringComparison.Ordinal);
+        Assert.Contains(Loc.Command_NotRun_Script, found.Refusal, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(".cmd", ".bat")]
+    [InlineData(".bat", ".ps1")]
+    public void ANameIsLookedForWithEachExtension_InThisOrder(string first, string second)
+    {
+        Script("tools", "go" + second, trusted: true);
+        string script = Script("tools", "go" + first, trusted: true);
+        _path = Folder("tools");
+
+        ElevatedCommand found = Resolve("go");
+
+        Assert.Contains(script, found.Refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheProgram_IsSearchedBeforeTheScripts()
+    {
+        Script("tools", "go.cmd", trusted: true);
+        string program = Program("tools", "go.exe", trusted: true);
+        _path = Folder("tools");
+
+        ElevatedCommand found = Resolve("go");
+
+        Assert.Equal(program, found.Path);
+        Assert.Null(found.Refusal);
+    }
+
+    [Theory]
+    [InlineData(".bat")]
+    [InlineData(".ps1")]
+    public void ANameWithASearchedExtension_IsSearchedAsItIs(string extension)
+    {
+        Script("tools", "go" + extension, trusted: true);
+        _path = Folder("tools");
+
+        ElevatedCommand found = Resolve("go" + extension);
+
+        Assert.Equal(ElevatedCommandState.Present, found.State);
+    }
+
+    [Theory]
+    [InlineData("go")]
+    [InlineData("go.cmd")]
+    [InlineData("go.bat")]
+    [InlineData("go.ps1")]
+    public void AFullPathWithoutExtension_IsTriedAsItIsThenWithEach(string file)
+    {
+        string script = Script("open", file, trusted: true);
+
+        ElevatedCommand found = Resolve(Path.Join(Folder("open"), "go"));
+
+        Assert.Equal(ElevatedCommandState.Present, found.State);
+        Assert.Contains(script, found.Refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFullPathWithoutExtension_RunsTheTrustedProgramOfThatName()
+    {
+        string program = Program("tools", "go.exe", trusted: true);
+
+        ElevatedCommand found = Resolve(Path.Join(Folder("tools"), "go"));
+
+        Assert.Equal(ElevatedCommandState.Trusted, found.State);
+        Assert.Equal(program, found.Path);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AProgramThatCannotBeStarted_IsAnAbsenceOnlyWithoutElevation(bool elevated)
+    {
+        string program = Program("tools", "go.exe", trusted: true);
+        _path = Folder("tools");
+        _runner.StartError = "cannot start";
+
+        // Without elevation the program is named by its path: the PATH of the test is not the process's.
+        DetectionProbeResult result = await ProbeAsync(elevated ? "go" : program, elevated: elevated);
+
+        Assert.Equal(elevated ? DetectionOutcome.Error : DetectionOutcome.NotFound, result.Outcome);
         Assert.False(result.IsRefused);
-        Assert.Empty(_runner.Programs);
+        Assert.Equal("cannot start", result.Detail);
     }
 
     [Theory]
@@ -256,7 +379,7 @@ public sealed class ElevatedCommandTests : IDisposable
         Mock<IRepositoryPathService> paths = new();
         RepositoryPathService repository = new();
         paths.Setup(x => x.GetPath(It.IsAny<string[]>()))
-            .Returns((string[] parts) => Path.Combine([repository.RepositoryRoot, .. parts]));
+            .Returns((string[] parts) => Path.Join([repository.RepositoryRoot, .. parts]));
         Mock<IPowerShellExecutionService> execution = new();
         execution.SetupGet(x => x.DefaultQueryTimeoutMs).Returns(60000);
         VendorCommandRunner runner = new(execution.Object, paths.Object, Mock.Of<ILoggingService>())
@@ -359,6 +482,9 @@ public sealed class ElevatedCommandTests : IDisposable
         return (await service.CheckPrerequisitesAsync(), script);
     }
 
+    private ElevatedCommand Resolve(string command) =>
+        new ElevatedCommandResolver(Host(elevated: true), Mock.Of<ILoggingService>()).Resolve(command);
+
     private Task<DetectionProbeResult> ProbeAsync(
         string command,
         string? expected = null,
@@ -449,10 +575,12 @@ public sealed class ElevatedCommandTests : IDisposable
     {
         public List<string> Programs { get; } = [];
 
+        public string? StartError { get; set; }
+
         public Task<DetectionProcessResult> RunAsync(ProcessStartInfo startInfo, int timeoutMs, CancellationToken cancellationToken)
         {
             Programs.Add(startInfo.FileName);
-            return Task.FromResult(new DetectionProcessResult(0, "1.0", string.Empty));
+            return Task.FromResult(new DetectionProcessResult(0, "1.0", string.Empty, StartError: StartError));
         }
     }
 
