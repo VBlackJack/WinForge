@@ -18,8 +18,9 @@
     Schedules a profile of three applications with the package's New-ScheduledDeployment, starts
     the task with Start-ScheduledDeployment and waits for its end. Nothing of the engine is
     replaced. Records what the log of the SYSTEM run says, what the machine shows without the
-    engine and whether SYSTEM finds WinGet, checks that both agree, then removes the schedule.
-    Whether the application that only WinGet provides gets installed is measured, not expected.
+    engine, and which WinGet SYSTEM finds and the engine uses, checks that both agree, then removes
+    the schedule. The three applications, LocalSend that only WinGet provides included, must be
+    installed for all users: a copy that only SYSTEM has fails the acceptance.
 .PARAMETER ExpectedComputerName
     Name of the disposable machine: a VMware guest or a GitHub-hosted runner.
 .PARAMETER RootPath
@@ -53,13 +54,14 @@ $PendingTaskResults = @(267009, 267011, 267045)
 # Settings the profile requests, so that "nothing changed" has something to prove
 $RequestedDnsServers = @('9.9.9.9', '1.1.1.1')
 $UninstallSubKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-$UninstallKeys = @(
+# What every account of the machine sees
+$MachineUninstallKeys = @(
     "HKLM:\$UninstallSubKey"
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
-    "HKCU:\$UninstallSubKey"
-    # An installer run by SYSTEM may register for SYSTEM only
-    "Registry::HKEY_USERS\$SystemSid\$UninstallSubKey"
 )
+# An installer run by SYSTEM may register for SYSTEM only
+$SystemUninstallKey = "Registry::HKEY_USERS\$SystemSid\$UninstallSubKey"
+$UninstallKeys = $MachineUninstallKeys + "HKCU:\$UninstallSubKey" + $SystemUninstallKey
 $ExplorerAdvancedSubKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 # 7-Zip is preinstalled on runner images with these packages; removing the program leaves them
 $StaleChocolateyPackages = @('7zip', '7zip.install', '7zip.portable')
@@ -78,11 +80,12 @@ function Test-ScheduledAcceptanceHost {
 }
 
 function Get-ScheduledAcceptanceApplication {
-    # FilePath is below Program Files; UninstallName is empty for an application that registers none
+    # FilePath is below Program Files; UninstallName is empty for an application that registers none.
+    # SystemFolder is where a copy for SYSTEM alone would be, below its profile
     @(
-        [pscustomobject]@{ AppId = '7Zip'; Name = '7-Zip'; Role = 'Chocolatey'; FilePath = '7-Zip\7z.exe'; UninstallName = '7-Zip*' }
-        [pscustomobject]@{ AppId = 'LocalSend'; Name = 'LocalSend'; Role = 'WinGetOnly'; FilePath = 'LocalSend\localsend_app.exe'; UninstallName = 'LocalSend*' }
-        [pscustomobject]@{ AppId = 'FluentCleaner'; Name = 'FluentCleaner'; Role = 'DirectDownload'; FilePath = 'FluentCleaner-win-x64\FCleaner.exe'; UninstallName = '' }
+        [pscustomobject]@{ AppId = '7Zip'; Name = '7-Zip'; Role = 'Chocolatey'; FilePath = '7-Zip\7z.exe'; UninstallName = '7-Zip*'; SystemFolder = '' }
+        [pscustomobject]@{ AppId = 'LocalSend'; Name = 'LocalSend'; Role = 'WinGetOnly'; FilePath = 'LocalSend\localsend_app.exe'; UninstallName = 'LocalSend*'; SystemFolder = 'AppData\Local\Programs\LocalSend' }
+        [pscustomobject]@{ AppId = 'FluentCleaner'; Name = 'FluentCleaner'; Role = 'DirectDownload'; FilePath = 'FluentCleaner-win-x64\FCleaner.exe'; UninstallName = ''; SystemFolder = '' }
     )
 }
 
@@ -157,6 +160,15 @@ function Assert-InstalledAsReported {
     "$Name is on the machine and reported as installed"
 }
 
+function Assert-NoSystemOnlyCopy {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [AllowEmptyString()][string]$Evidence
+    )
+    if ($Evidence) { throw "$Name has a copy that only SYSTEM has, which no user can start: $Evidence" }
+    "no copy of $Name for SYSTEM alone"
+}
+
 function Assert-ToldTruthfully {
     # Both outcomes are accepted, as long as machine, log and task result agree
     param(
@@ -222,6 +234,94 @@ function Group-ArchiveWarning {
     $kept
     $count = @($Line).Count - $kept.Count
     if ($count) { "$count lines flag a dangerous file type in a downloaded archive (all of them are in the JSON report and the log)" }
+}
+
+function Get-UninstallEntry {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string[]]$Key
+    )
+    Get-ItemProperty -Path $Key -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like $Name } |
+        ForEach-Object { "$($_.DisplayName) $(if ($_.PSObject.Properties['DisplayVersion']) { $_.DisplayVersion })".Trim() }
+}
+
+function Get-MachineTrace {
+    # What the machine says, without the engine. Found: any trace at all. Present: installed
+    param(
+        [Parameter(Mandatory)]$Application,
+        [Parameter(Mandatory)][string]$ProgramFiles,
+        [Parameter(Mandatory)][string]$SystemProfile
+    )
+    $path = Join-Path $ProgramFiles $Application.FilePath
+    $file = Test-Path -LiteralPath $path
+    $entries = @(if ($Application.UninstallName) { Get-UninstallEntry -Name $Application.UninstallName -Key $UninstallKeys })
+    $evidence = @(if ($file) { $path }) + @($entries | ForEach-Object { "uninstall entry $_" })
+    $systemOnly = @()
+    $present = $file
+    if ($Application.Role -eq 'WinGetOnly') {
+        # Installed for the machine: the program and its entry, both where every account sees them
+        $present = $file -and @(Get-UninstallEntry -Name $Application.UninstallName -Key $MachineUninstallKeys).Count -gt 0
+        $systemOnly = @(Get-UninstallEntry -Name $Application.UninstallName -Key $SystemUninstallKey |
+                ForEach-Object { "uninstall entry of SYSTEM $_" })
+        $folder = Join-Path $SystemProfile $Application.SystemFolder
+        if (Test-Path -LiteralPath $folder) { $systemOnly += $folder }
+    }
+    [pscustomobject]@{
+        Present = [bool]$present
+        Found = [bool]($file -or ($Application.Role -eq 'WinGetOnly' -and ($entries.Count -or $systemOnly.Count)))
+        Evidence = (@($evidence) + @($systemOnly)) -join '; '
+        SystemOnly = $systemOnly -join '; '
+    }
+}
+
+function Get-SystemWinGetProbeCode {
+    # Runs as SYSTEM: what the session finds by name, then what the engine of the schedule runs
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$ReceiptPath,
+        [Parameter(Mandatory)][string]$EnginePath,
+        [Parameter(Mandatory)][string]$TemporaryPath
+    )
+    $code = @'
+$found = Get-Command winget -ErrorAction SilentlyContinue
+$version = if ($found) { try { "$(& $found.Source --version 2>&1)" } catch { $_.Exception.Message } }
+$packaged = @(Get-ChildItem -Path "$env:ProgramW6432\WindowsApps\Microsoft.DesktopAppInstaller_*\winget.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName)
+$used = [ordered]@{ Program = $null; Refusal = $null; Version = $null; Error = $null }
+$temporary = '__TEMPORARY__'
+try {
+    # Made by SYSTEM inside the protected folder, so that the engine accepts its owner and rights
+    $null = New-Item -ItemType Directory -Path $temporary -ErrorAction Stop
+    $env:TEMP = $temporary
+    $env:TMP = $temporary
+    Import-Module -Name '__MODULE__' -ErrorAction Stop
+    $answer = Get-RunnableWinGet
+    $used.Program = $answer.Program
+    $used.Refusal = $answer.Refusal
+    if ($answer.Program) { $used.Version = "$(& $answer.Program --version 2>&1)" }
+} catch {
+    $used.Error = $_.Exception.Message
+} finally {
+    Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
+}
+[ordered]@{ Identity = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; Command = if ($found) { $found.Source } else { $null }; Version = $version; PackagedPrograms = $packaged; Used = $used } |
+    ConvertTo-Json -Depth 4 | Set-Content -LiteralPath '__RECEIPT__' -Encoding utf8
+'@
+    $values = @{ __TEMPORARY__ = $TemporaryPath; __MODULE__ = (Join-Path $EnginePath 'Core\PackagedProgramTrust.psm1'); __RECEIPT__ = $ReceiptPath }
+    foreach ($key in $values.Keys) {
+        $code = $code.Replace($key, [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($values[$key]))
+    }
+    $code
+}
+
+function Get-SystemWinGetStatement {
+    # The measurement line: the WinGet that the engine of the schedule would start
+    [OutputType([string])]
+    param([Parameter(Mandatory)]$Used)
+    if ($Used.Error) { return "not measured: $($Used.Error)" }
+    if ($Used.Program) { return "$($Used.Program) $($Used.Version)".Trim() }
+    if ($Used.Refusal) { return "refused: $($Used.Refusal)" }
+    'none'
 }
 
 function New-ScheduledAcceptanceReport {
@@ -343,25 +443,6 @@ $systemProfile = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty -Li
 $systemLogDirectory = Join-Path $systemProfile 'AppData\Local\WinForge\Logs'
 $logCopy = Join-Path $reportRoot 'system-logs'
 
-function Get-UninstallEntry {
-    param([Parameter(Mandatory)][string]$Name)
-    Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
-        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like $Name } |
-        ForEach-Object { "$($_.DisplayName) $(if ($_.PSObject.Properties['DisplayVersion']) { $_.DisplayVersion })".Trim() }
-}
-
-# What the machine says, without the engine
-function Get-MachineTrace {
-    param([Parameter(Mandatory)]$Application)
-    $path = Join-Path $programFiles $Application.FilePath
-    $file = Test-Path -LiteralPath $path
-    $entries = @(if ($Application.UninstallName) { Get-UninstallEntry -Name $Application.UninstallName })
-    $evidence = @(if ($file) { $path }) + @($entries | ForEach-Object { "uninstall entry $_" })
-    # LocalSend may be installed elsewhere than expected: its uninstall entry says it is there
-    $present = if ($Application.Role -eq 'WinGetOnly') { $file -or $entries.Count -gt 0 } else { $file }
-    [pscustomobject]@{ Present = [bool]$present; Evidence = ($evidence -join '; ') }
-}
-
 function Get-SettingSnapshot {
     $services = (Get-Content -LiteralPath (Join-Path $root 'Config\SystemSettings.json') -Raw | ConvertFrom-Json).Services
     $names = @($services.ToDisable) + @($services.ToManual) + @('DiagTrack') | Sort-Object -Unique
@@ -389,16 +470,11 @@ function Get-DeploymentLogName {
 }
 
 function Get-SystemWinGet {
-    # A second task, beside the deployment, that only asks SYSTEM what it finds
+    # A second task, beside the deployment, that only asks SYSTEM what it finds and uses
+    param([Parameter(Mandatory)][string]$EnginePath)
     $receipt = Join-Path $reportRoot 'system-winget.json'
-    $code = @'
-$found = Get-Command winget -ErrorAction SilentlyContinue
-$version = if ($found) { try { "$(& $found.Source --version 2>&1)" } catch { $_.Exception.Message } }
-$packaged = @(Get-ChildItem -Path "$env:ProgramW6432\WindowsApps\Microsoft.DesktopAppInstaller_*\winget.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName)
-[ordered]@{ Identity = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; Command = if ($found) { $found.Source } else { $null }; Version = $version; PackagedPrograms = $packaged } |
-    ConvertTo-Json | Set-Content -LiteralPath '__RECEIPT__' -Encoding utf8
-'@
-    $code = $code.Replace('__RECEIPT__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($receipt))
+    $temporary = Join-Path (Split-Path $EnginePath -Parent) "probe-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $code = Get-SystemWinGetProbeCode -ReceiptPath $receipt -EnginePath $EnginePath -TemporaryPath $temporary
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
     $name = "WinForgeAcceptance_probe_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
@@ -416,6 +492,8 @@ $packaged = @(Get-ChildItem -Path "$env:ProgramW6432\WindowsApps\Microsoft.Deskt
         throw "The probe task gave no answer in $ProbeTimeoutSeconds seconds."
     } finally {
         Unregister-ScheduledTask -TaskName $name -Confirm:$false
+        # A probe that was cut short leaves its folder
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -430,7 +508,7 @@ try {
 
     # The removal of the preinstalled 7-Zip leaves Chocolatey saying it has it: it would not install
     $chocolateyRoot = if ($env:ChocolateyInstall) { $env:ChocolateyInstall } else { Join-Path $env:ProgramData 'chocolatey' }
-    if (-not (Get-MachineTrace $applications[0]).Present) {
+    if (-not (Get-MachineTrace -Application $applications[0] -ProgramFiles $programFiles -SystemProfile $systemProfile).Present) {
         foreach ($package in $StaleChocolateyPackages) {
             if (-not (Test-ChocolateyRecord -Root $chocolateyRoot -Package $package)) { continue }
             & (Join-Path $chocolateyRoot 'bin\choco.exe') uninstall $package --yes --skip-autouninstaller --skip-powershell --limit-output | Out-Host
@@ -439,8 +517,8 @@ try {
     }
     foreach ($application in $applications) {
         Invoke-ScheduledCheck $report "$($application.Name) is absent before the run" {
-            $trace = Get-MachineTrace $application
-            if ($trace.Present) { throw "Already present: $($trace.Evidence)" }
+            $trace = Get-MachineTrace -Application $application -ProgramFiles $programFiles -SystemProfile $systemProfile
+            if ($trace.Found) { throw "Already present: $($trace.Evidence)" }
             if ($application.Role -eq 'Chocolatey') {
                 $held = @($StaleChocolateyPackages | Where-Object { Test-ChocolateyRecord -Root $chocolateyRoot -Package $_ })
                 if ($held.Count) { throw "Chocolatey already holds: $($held -join ', ')" }
@@ -506,10 +584,10 @@ try {
     foreach ($line in $problems.Warnings) { $report.Warnings.Add($line) }
     foreach ($line in $problems.Errors) { $report.Errors.Add($line) }
     foreach ($application in $applications) {
-        $trace = Get-MachineTrace $application
+        $trace = Get-MachineTrace -Application $application -ProgramFiles $programFiles -SystemProfile $systemProfile
         $said = Get-ApplicationLogOutcome -Line $lines -Name $application.Name -Text $text
         $report.Applications.Add([pscustomobject]@{ AppId = $application.AppId; Name = $application.Name; Role = $application.Role
-                Present = $trace.Present; Evidence = $trace.Evidence; LogOutcome = $said.Outcome; LogLines = $said.Lines })
+                Present = $trace.Present; Evidence = $trace.Evidence; SystemOnly = $trace.SystemOnly; LogOutcome = $said.Outcome; LogLines = $said.Lines })
     }
     Save-ScheduledAcceptanceReport -Report $report
 
@@ -528,15 +606,18 @@ try {
         if (-not ($lines -match ([regex]::Escape($expected) + '\s*$'))) { throw "No line '$expected' in the log." }
         "log written in $systemLogDirectory"
     }
-    foreach ($item in @($report.Applications | Where-Object Role -NE 'WinGetOnly')) {
-        Invoke-ScheduledCheck $report "$($item.Name) is installed and reported so" {
-            Assert-InstalledAsReported -Name $item.Name -Present $item.Present -Outcome $item.LogOutcome
-        }
-    }
     $wingetOnly = @($report.Applications | Where-Object Role -EQ 'WinGetOnly')[0]
     $report.Measurements['WinGet-only application'] = Get-WinGetOnlyStatement -Name $wingetOnly.Name -Present $wingetOnly.Present -Outcome $wingetOnly.LogOutcome -TaskResult $result
     Invoke-ScheduledCheck $report "$($wingetOnly.Name) is told truthfully" {
         Assert-ToldTruthfully -Name $wingetOnly.Name -Present $wingetOnly.Present -Outcome $wingetOnly.LogOutcome -TaskResult $result
+    }
+    foreach ($item in $report.Applications) {
+        Invoke-ScheduledCheck $report "$($item.Name) is installed and reported so" {
+            Assert-InstalledAsReported -Name $item.Name -Present $item.Present -Outcome $item.LogOutcome
+        }
+    }
+    Invoke-ScheduledCheck $report "$($wingetOnly.Name) has no copy for SYSTEM alone" {
+        Assert-NoSystemOnlyCopy -Name $wingetOnly.Name -Evidence $wingetOnly.SystemOnly
     }
     Invoke-ScheduledCheck $report 'The task result matches the machine' {
         Assert-TaskResultMatchesMachine -Application $report.Applications.ToArray() -TaskResult $result
@@ -547,9 +628,10 @@ try {
     }
     # A measure, asked after the run so that it cannot disturb it
     try {
-        $probe = Get-SystemWinGet
+        $probe = Get-SystemWinGet -EnginePath $task.EnginePath
         $report.Measurements['SYSTEM finds winget'] = if ($probe.Command) { "yes: $($probe.Command) $($probe.Version)" } else { 'no' }
         $report.Measurements['winget.exe in WindowsApps'] = "$($probe.PackagedPrograms -join '; ')"
+        $report.Measurements['WinGet used by SYSTEM'] = Get-SystemWinGetStatement -Used $probe.Used
     } catch {
         $report.Measurements['SYSTEM finds winget'] = "not measured: $($_.Exception.Message)"
     }
