@@ -2412,17 +2412,17 @@ public class AppsViewModelTests
 
         Assert.Null(viewModel.ErrorMessage);
         DirectoryInfo? repository = new(AppContext.BaseDirectory);
-        while (repository != null && !File.Exists(Path.Combine(repository.FullName, "Schemas", "deployment-profile.schema.json")))
+        while (repository != null && !File.Exists(Path.Join(repository.FullName, "Schemas", "deployment-profile.schema.json")))
         {
             repository = repository.Parent;
         }
 
         Assert.NotNull(repository);
         using JsonDocument schema = JsonDocument.Parse(await File.ReadAllTextAsync(
-            Path.Combine(repository.FullName, "Schemas", "deployment-profile.schema.json")));
+            Path.Join(repository.FullName, "Schemas", "deployment-profile.schema.json")));
         JsonElement declared = schema.RootElement.GetProperty("properties");
         using JsonDocument saved = JsonDocument.Parse(await File.ReadAllTextAsync(
-            Path.Combine(profiles.PathService.UserProfilesDirectory, "Web.json")));
+            Path.Join(profiles.PathService.UserProfilesDirectory, "Web.json")));
         Assert.All(saved.RootElement.EnumerateObject(), property =>
             Assert.True(declared.TryGetProperty(property.Name, out _), property.Name));
         Assert.Matches(
