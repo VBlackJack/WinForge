@@ -22,6 +22,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
 - Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
 
+### Supprimé
+
+- L'ancien code qui mettait à jour WinForge depuis son propre menu console. Aucun menu n'y menait, donc rien de visible ne change.
+
 ## [2026122301] - 2026-12-23
 
 ### Avant de mettre à jour

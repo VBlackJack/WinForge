@@ -267,6 +267,30 @@ Describe 'The PowerShell 7 a deployment may restart in' {
     }
 }
 
+Describe 'Importing UpdateManager' {
+    It 'starts no program found through PATH' {
+        $folder = Join-Path $TestDrive 'stub'
+        $null = New-Item -ItemType Directory -Path $folder
+        $marker = Join-Path $folder 'ran.txt'
+        Set-Content -LiteralPath (Join-Path $folder 'git.cmd') -Encoding Ascii -Value '@echo off', '>"%~dp0ran.txt" echo ran'
+        $savedPath = $env:Path
+        $savedModule = $env:WINFORGE_TEST_MODULE
+        try {
+            $env:Path = "$folder;$savedPath"
+            $env:WINFORGE_TEST_MODULE = Join-Path $script:Root 'Modules\UpdateManager.psm1'
+            $command = 'Import-Module $env:WINFORGE_TEST_MODULE -ErrorAction Stop; ''FOUND:'' + (Get-Command git).Source'
+
+            $output = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command $command
+        } finally {
+            $env:Path = $savedPath
+            $env:WINFORGE_TEST_MODULE = $savedModule
+        }
+
+        $output | Should -Contain "FOUND:$(Join-Path $folder 'git.cmd')"
+        $marker | Should -Not -Exist
+    }
+}
+
 Describe 'Programs of Windows are started by their full path' {
     Context 'powercfg' {
         BeforeAll {

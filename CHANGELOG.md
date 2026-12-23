@@ -22,6 +22,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
 - Accents in the messages that the installation scripts give back to the application are no longer lost.
 
+### Removed
+
+- The old code that updated WinForge from its own console menu. No menu led there, so nothing visible changes.
+
 ## [2026122301] - 2026-12-23
 
 ### Before you update

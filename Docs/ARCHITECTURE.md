@@ -134,8 +134,8 @@ not come from a place that a standard user can change.
   returns the accounts, other than the trusted ones, that own or can change it.
   `Find-ReparsePointInPath` returns the first junction or symbolic link of a path.
 - `New-ProtectedStagingDirectory`, in the same module, creates the folder where a downloaded
-  installer is prepared: direct downloads, the Chocolatey package, the PowerShell 7 MSI and
-  the extraction of a WinForge update (its ZIP stays in the user's data folder). In an elevated session it is a new folder
+  installer is prepared: direct downloads, the Chocolatey package and the PowerShell 7 MSI.
+  In an elevated session it is a new folder
   `<Program Files>\WinForge-staging\WinForge-staging-<guid>` that only Administrators and SYSTEM
   can change, and nothing is run when it cannot be created. It is not below ProgramData, where
   every user can create folders. For a direct download, the installer also gets its `TEMP`
