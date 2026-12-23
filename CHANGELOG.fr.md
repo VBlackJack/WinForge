@@ -16,7 +16,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Corrigé
 
-- PowerShell 7 est de nouveau installé pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11.
+- Un déploiement en ligne de commande et **Installer les outils** installent de nouveau PowerShell 7 pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11. Si ce paquet est déjà sur votre PC, la page Prérequis le compte encore et **Installer les outils** peut rester désactivé, et l'entrée PowerShell 7 du catalogue installe encore ce que WinGet choisit : avant de créer une planification, installez vous-même le MSI de PowerShell 7.
 - Une application du Microsoft Store dans une planification échoue aussitôt avec la raison, au lieu d'ouvrir une page du Store que personne ne voit.
 
 ## [2026122301] - 2026-12-23

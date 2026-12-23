@@ -16,7 +16,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Fixed
 
-- PowerShell 7 is installed for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11.
+- A command-line deployment and **Install tools** install PowerShell 7 for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11. If that package is already on your PC, the Prerequisites page still counts it and **Install tools** can stay disabled, and the PowerShell 7 entry of App Catalog still installs what WinGet chooses: before you create a schedule, install the MSI of PowerShell 7 yourself.
 - A Microsoft Store application in a schedule fails at once with the reason, instead of opening a Store page that nobody sees.
 
 ## [2026122301] - 2026-12-23
