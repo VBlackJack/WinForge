@@ -86,7 +86,7 @@ Describe 'Durable rollback integration' {
     It 'keeps failed entries and removes only successfully uninstalled entries' {
         Add-RollbackEntry -AppName Good -Method Winget -Identifier Fixture.Good
         Add-RollbackEntry -AppName Unsupported -Method DirectDownload
-        Mock Get-Command { [pscustomobject]@{ Name='winget' } } -ModuleName InstallationOrchestrator -ParameterFilter { $Name -eq 'winget' }
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationOrchestrator
         Mock Invoke-NativeCommandUtf8 { @{ ExitCode=0 } } -ModuleName InstallationOrchestrator
         $receipt = InModuleScope InstallationOrchestrator { Invoke-Rollback -Force }
         $receipt.Success | Should -BeFalse
@@ -137,6 +137,7 @@ function Enable-WindowsOptionalFeature { param([switch]$Online,$FeatureName,[swi
 '@ | Set-Content "$fixture/Core/Core.psm1"
         'function Get-LogString { param($Key,$Parameters) return $Key }' | Set-Content "$fixture/Core/Localization.psm1"
         'function Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } }' | Set-Content "$fixture/Core/ChocolateyTrust.psm1"
+        'function Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } }' | Set-Content "$fixture/Core/PackagedProgramTrust.psm1"
         'function Test-AppInstalledParallel { param($App) return $App.Name -eq "Existing" }' | Set-Content "$fixture/Modules/ParallelDetection.psm1"
         $apps = @('First','Second','Existing') | ForEach-Object {
             [pscustomobject]@{ Name=$_; Priority=1; EnvironmentRestrictions=@(); InstallMethod='WindowsFeature'; Detection=[pscustomobject]@{ Feature='InertFixture' } }

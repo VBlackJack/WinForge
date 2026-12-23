@@ -65,6 +65,8 @@ if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)
 
 # Only a judged choco is run
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+# Only a judged winget is run by SYSTEM
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1') -ErrorAction Stop
 
 # Chocolatey 2 removed --local-only: `choco list` only lists local packages there.
 $script:ChocoLocalOnlyRemovedMajorVersion = 2
@@ -233,7 +235,8 @@ function Get-CachedWingetList {
     )
 
     # Check if winget is available
-    if (-not (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
+    $winget = Get-RunnableWinGet
+    if (-not $winget.Program) {
         Write-Verbose "Winget not available"
         return ""
     }
@@ -258,7 +261,11 @@ function Get-CachedWingetList {
     Write-Verbose "Cache miss for winget list - refreshing..."
 
     try {
-        $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('list', '--accept-source-agreements')
+        $result = Invoke-NativeCommandUtf8 -FilePath $winget.Program -ArgumentList (@('list', '--accept-source-agreements') + $winget.ScopeArguments) -TimeoutSeconds $winget.QueryTimeoutSeconds
+        if ($result.PSObject.Properties['TimedOut'] -and $result.TimedOut) {
+            Stop-WinGetUse -Seconds $winget.QueryTimeoutSeconds
+            return ""
+        }
         $output = $result.Output
         # A failed or interrupted list says nothing: caching it would mean "nothing installed".
         if ($result.PSObject.Properties['ExitCode'] -and $result.ExitCode -ne 0) {
@@ -305,7 +312,8 @@ function Get-CachedWingetSearch {
     )
 
     # Check if winget is available
-    if (-not (Get-Command -Name 'winget' -ErrorAction SilentlyContinue)) {
+    $winget = Get-RunnableWinGet
+    if (-not $winget.Program) {
         Write-Verbose "Winget not available"
         return ""
     }
@@ -335,7 +343,12 @@ function Get-CachedWingetSearch {
     Write-Verbose "Cache miss for search '$Query' - refreshing..."
 
     try {
-        $result = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('search', $Query, '--accept-source-agreements')
+        $result = Invoke-NativeCommandUtf8 -FilePath $winget.Program -ArgumentList @('search', $Query, '--accept-source-agreements') -TimeoutSeconds $winget.QueryTimeoutSeconds
+        # No answer is not an empty answer: not cached
+        if ($result.PSObject.Properties['TimedOut'] -and $result.TimedOut) {
+            Stop-WinGetUse -Seconds $winget.QueryTimeoutSeconds
+            return ""
+        }
         $output = $result.Output
 
         # Enforce max entries limit

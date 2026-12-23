@@ -46,6 +46,7 @@ Describe 'Install outcomes of the installation methods' {
         Mock Write-Host { } -ModuleName InstallationMethods
         Mock Start-Sleep { } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
         Mock Get-InstalledAppVersion { $null } -ModuleName InstallationMethods
         Mock Test-FeatureEnabled { $false } -ModuleName InstallationMethods
         Mock Get-ChocolateyListArguments { @('list', $PackageName) } -ModuleName InstallationMethods
@@ -187,6 +188,7 @@ Describe 'Microsoft Store installs' {
         Mock Start-Process { } -ModuleName InstallationMethods
         Mock Test-IsWindowsSandbox { $false } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
         Mock Get-InstalledAppVersion { $null } -ModuleName InstallationMethods
     }
 
@@ -422,6 +424,7 @@ Describe 'Timeouts and the shared time budget' {
         Mock Write-Status { } -ModuleName InstallationOrchestrator
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
         Mock Get-InstalledAppVersion { $null } -ModuleName InstallationMethods
         Mock Get-ChocolateyListArguments { @('list', $PackageName) } -ModuleName InstallationMethods
     }
@@ -490,6 +493,7 @@ Describe 'Forced reinstalls, source locks and packages already present' {
         Mock Start-Process { } -ModuleName InstallationMethods
         Mock Test-IsWindowsSandbox { $false } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
         Mock Test-FeatureEnabled { $false } -ModuleName InstallationMethods
         Mock Get-InstalledAppVersion { '1.0' } -ModuleName InstallationMethods
         Mock Get-ChocolateyListArguments { @('list', $PackageName) } -ModuleName InstallationMethods
@@ -634,6 +638,7 @@ Describe 'Failed reinstalls, direct installer timeouts and present packages' {
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Start-Sleep { } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
         Mock Get-InstalledAppVersion { '1.0' } -ModuleName InstallationMethods
         Mock Get-ChocolateyListArguments { @('list', $PackageName) } -ModuleName InstallationMethods
         $script:ChocoExit = 0
