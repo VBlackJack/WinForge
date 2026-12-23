@@ -46,6 +46,10 @@ if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
         Import-Module -Name $script:CoreModulePath -Force
     }
 }
+# Without -Force: a Core loaded elsewhere already gives Write-Status
+if (-not (Get-Command -Name Read-ProfileText -ErrorAction SilentlyContinue)) {
+    Import-Module -Name $script:CoreModulePath
+}
 
 # Import Localization module for i18n support
 $script:LocalizationModulePath = Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
@@ -389,7 +393,7 @@ function Import-ProfileJson {
     try {
         Write-Status -Message (Get-LogString -Key 'profile.loading' -Parameters @{ Name = $Path }) -Level 'Verbose'
 
-        $jsonContent = Get-Content -Path $Path -Raw -ErrorAction Stop
+        $jsonContent = Read-ProfileText -Path $Path
         $jsonObject = $jsonContent | ConvertFrom-Json -ErrorAction Stop
 
         $deploymentProfile = [DeploymentProfile]::new()

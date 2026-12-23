@@ -494,7 +494,7 @@ function Show-DeployProfileMenu {
 
     for ($i = 0; $i -lt $profiles.Count; $i++) {
         $deploymentProfile = $profiles[$i]
-        $profileData = Get-Content -Path $deploymentProfile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        $profileData = Read-ProfileText -Path $deploymentProfile.FullName | ConvertFrom-Json
 
         $name = $profileData.Name
         $version = $profileData.Version
@@ -936,7 +936,7 @@ function Show-ProfileBrowser {
 
     for ($i = 0; $i -lt $profiles.Count; $i++) {
         $deploymentProfile = $profiles[$i]
-        $profileData = Get-Content -Path $deploymentProfile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        $profileData = Read-ProfileText -Path $deploymentProfile.FullName | ConvertFrom-Json
 
         Write-Host "  $($i + 1). $(Get-LocalizedString -Key 'gui.profiles.profile_info' -Parameters @{ Name = $profileData.Name; Version = $profileData.Version })" -ForegroundColor White
         Write-Host "      $(Get-LocalizedString -Key 'gui.profiles.apps_count' -Parameters @{ Count = $profileData.Applications.Count })" -ForegroundColor Gray
@@ -970,7 +970,7 @@ function Show-ProfileDetails {
         [string]$ProfilePath
     )
 
-    $profileData = Get-Content -Path $ProfilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $profileData = Read-ProfileText -Path $ProfilePath | ConvertFrom-Json
 
     Show-Header -Title (Get-LocalizedString -Key 'gui.profiles.details_title' -Parameters @{ Name = $profileData.Name })
 

@@ -45,6 +45,10 @@ if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
         Import-Module -Name $script:CoreModulePath -Force
     }
 }
+# Without -Force: a Core loaded elsewhere already gives Write-Status
+if (-not (Get-Command -Name Read-ProfileText -ErrorAction SilentlyContinue)) {
+    Import-Module -Name $script:CoreModulePath
+}
 
 # Import Localization module
 if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
@@ -170,7 +174,7 @@ function Save-UserProfile {
     $existingProfile = $null
     if (Test-Path $profilePath) {
         try {
-            $existingProfile = Get-Content $profilePath -Raw | ConvertFrom-Json
+            $existingProfile = Read-ProfileText -Path $profilePath | ConvertFrom-Json
         } catch {
             Write-Verbose "Failed to read existing profile '$Name': $($_.Exception.Message)"
         }
@@ -243,7 +247,7 @@ function Get-UserProfiles {
 
     foreach ($file in $profileFiles) {
         try {
-            $profileData = Get-Content $file.FullName -Raw | ConvertFrom-Json
+            $profileData = Read-ProfileText -Path $file.FullName | ConvertFrom-Json
 
             # Apply tag filter
             if ($Tag -and $profileData.Tags) {
@@ -303,7 +307,7 @@ function Get-UserProfile {
     }
 
     try {
-        return Get-Content $profilePath -Raw | ConvertFrom-Json
+        return Read-ProfileText -Path $profilePath | ConvertFrom-Json
     } catch {
         Write-Warning (Get-LogString -Key 'userProfiles.error.loadFailed' -Parameters @{ Error = $_.Exception.Message })
         return $null
@@ -471,7 +475,7 @@ function Import-UserProfile {
     Initialize-UserProfileManager
 
     try {
-        $importData = Get-Content $Path -Raw | ConvertFrom-Json
+        $importData = Read-ProfileText -Path $Path | ConvertFrom-Json
 
         # Validate required fields
         if (-not $importData.Name -or -not $importData.Applications) {

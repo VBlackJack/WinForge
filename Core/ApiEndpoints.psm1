@@ -45,6 +45,11 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     }
 }
 
+# The server job has no global Core. Without -Force: a loaded Core keeps its users.
+if (-not (Get-Command -Name Read-ProfileText -ErrorAction SilentlyContinue)) {
+    Import-Module -Name (Join-Path $script:ModuleRoot 'Core.psm1')
+}
+
 $script:RestApiServerPath = Join-Path $script:ModuleRoot 'RestApiServer.psm1'
 $script:VersionPath = Join-Path $script:RepositoryRoot 'Config\version.json'
 $script:FrameworkVersion = 'unknown'
@@ -351,7 +356,7 @@ function Get-ProfilesHandler {
 
         foreach ($file in $profileFiles) {
             try {
-                $profileData = Get-Content $file.FullName -Raw | ConvertFrom-Json
+                $profileData = Read-ProfileText -Path $file.FullName | ConvertFrom-Json
                 $profiles += @{
                     id = $file.BaseName
                     name = if ($profileData.Name) { $profileData.Name } else { $file.BaseName }

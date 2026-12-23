@@ -44,6 +44,10 @@ if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
         Import-Module -Name $script:CoreModulePath -Force
     }
 }
+# Without -Force: a Core loaded elsewhere already gives Write-Status
+if (-not (Get-Command -Name Read-ProfileText -ErrorAction SilentlyContinue)) {
+    Import-Module -Name $script:CoreModulePath
+}
 
 # Import Localization module for i18n support
 $script:LocalizationModulePath = Join-Path $script:RepositoryRoot 'Core\Localization.psm1'
@@ -207,7 +211,7 @@ function Test-JsonAgainstSchema {
     try {
         # Parse JSON and Schema
         if ($PSCmdlet.ParameterSetName -eq 'File') {
-            $JsonContent = Get-Content -LiteralPath $JsonPath -Raw -ErrorAction Stop
+            $JsonContent = Read-ProfileText -Path $JsonPath
         }
         if ([System.Text.Encoding]::UTF8.GetByteCount($JsonContent) -gt $script:MaxJsonFileSizeBytes) {
             throw 'JSON content exceeds maximum allowed size.'
