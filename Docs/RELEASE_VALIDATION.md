@@ -2,20 +2,9 @@
 
 [Français](RELEASE_VALIDATION.fr.md)
 
-## v2026122301: acceptance on a disposable machine
+## v2026122401: acceptance on a disposable machine
 
-Published on 2026-12-23. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51298558760) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51296477789) on commit `1aec43917ee8414c732066feea67934f304676cc`, and that exact file was published. SHA256: `EF7BA6067F4E877B2EDD0F78A233DF497ECB2F6383D59EE8BF9FDA4E79B39F83`.
-
-| Part | Result |
-|---|---|
-| Engine | 41 checks of 41 |
-| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
-| Real scheduled deployment as SYSTEM | 11 checks of 11 |
-| Application, upgrade from the published v2026090801 included | 9 tests of 9 |
-
-In the scheduled deployment, SYSTEM did not find WinGet: LocalSend, which only WinGet provides, was not installed, was reported as failed, and the task ended with 1. This is the documented limit, not an accepted installation. The screenshots of the seven pages were looked at in both languages.
-
-Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10 and 11. The command line was tested with `-ExecutionPolicy Bypass`.
+The result of v2026122401 is added here once it is published.
 
 The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, engine and application. The engine job runs twice, the second time without PowerShell 7. Each run has its own disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
 
@@ -53,6 +42,21 @@ The second run of the engine job removes 7-Zip, PowerShell 7 and Chocolatey from
 - Upgrade, on written files: the test writes settings and a custom profile as v2026090801 writes them, then starts the package. Language, theme, window size, parallel installations, hidden column and profile are kept.
 - Upgrade from the previous release: the job downloads the latest published release, checks its ZIP against its `.sha256` file and the digest GitHub gives, and records tag and hash in `previous-version.json`. On empty user data, that version runs for real: first-run dialog closed, theme, language and parallel installations changed, a custom profile saved from three applications, window moved and resized. The package then starts on the same data: those choices are kept, the profile selects the same applications (those the new catalogue still holds), its file is unchanged and no dialog appears.
 - Screenshots of the seven pages, in English and French, at two widths (default and 900). The test proves that each page opens; the pictures are reviewed by a person.
+
+## Historical baseline: v2026122301
+
+Published on 2026-12-23. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51298558760) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51296477789) on commit `1aec43917ee8414c732066feea67934f304676cc`, and that exact file was published. SHA256: `EF7BA6067F4E877B2EDD0F78A233DF497ECB2F6383D59EE8BF9FDA4E79B39F83`.
+
+| Part | Result |
+|---|---|
+| Engine | 41 checks of 41 |
+| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
+| Real scheduled deployment as SYSTEM | 11 checks of 11 |
+| Application, upgrade from the published v2026090801 included | 9 tests of 9 |
+
+In the scheduled deployment, SYSTEM did not find WinGet: LocalSend, which only WinGet provides, was not installed, was reported as failed, and the task ended with 1. This is the documented limit, not an accepted installation. The screenshots of the seven pages were looked at in both languages.
+
+Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10 and 11. The command line was tested with `-ExecutionPolicy Bypass`.
 
 ## Historical baseline: v2026090801
 

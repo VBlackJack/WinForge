@@ -6,6 +6,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+## [2026122401] - 2026-12-24
+
 ### Avant de mettre à jour
 
 - **Vos propres profils** : la ligne de commande et les planifications refusent un profil qui ne respecte pas son schéma. Depuis la version 3.6.8, elles le chargeaient avec un simple avertissement. Le [guide utilisateur](Docs/USER_GUIDE.fr.md) donne une commande qui liste les profils refusés : lancez-la depuis la nouvelle version, après y avoir copié vos profils. Dans un profil que le menu en console a créé avec une seule application, mettez l'application entre crochets : `"Applications": ["VSCode"]`. Une planification créée avant garde l'ancien comportement tant que vous ne la recréez pas.
@@ -29,7 +31,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Dans une session élevée, les outils qui détectent les applications (git, python, node, dotnet, java et d'autres) ne sont lancés que si ce sont des programmes que seuls les administrateurs peuvent modifier. Les autres, et tous les scripts, ne sont pas lancés : WinForge lit le fichier du programme quand il y en a un, donc une application peut s'afficher comme installée sans version, ou compter comme non installée quand rien d'autre ne la montre ([détails](Docs/USER_GUIDE.fr.md#limites-de-sécurité)). Quand un `java` est présent et n'est pas lancé, les prérequis d'un déploiement n'installent pas Java, et le résumé affiche `[NOT RUN]`.
 - Une planification n'exécute WinGet que depuis le dossier de son paquet, après un contrôle de son propriétaire et de ses droits, de sa signature, de sa version, du runtime Visual C++ et du dossier temporaire.
 - Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
-- Dans l'application, une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
+- Dans l'application, une installation interrompue que vous reprenez, ou que vous relancez depuis l'historique, ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
 - Les liens, les journaux et les dossiers sont ouverts avec les droits du bureau. Quand WinForge ne peut pas savoir à qui est le bureau, il n'ouvre rien et affiche l'adresse ou le chemin, pour que vous l'ouvriez vous-même. Quand WinForge s'exécute avec un autre compte que celui du bureau, il les ouvre toujours lui-même, dans ce compte.
 
 ### Corrigé
@@ -37,7 +39,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Un déploiement en ligne de commande et **Installer les outils** installent de nouveau PowerShell 7 pour tous les utilisateurs : WinGet installait un paquet pour un seul compte, que les planifications ne peuvent pas utiliser. Le téléchargement direct passe à 7.6.11. L'entrée PowerShell 7 du catalogue installe encore ce que WinGet choisit : utilisez plutôt **Installer les outils**.
 - La liste des planifications indique quand le PowerShell d'une planification n'est plus sur le PC. Une telle planification ne démarrait jamais, sans rien dire.
 - Dans une console ou une planification, un déploiement qui continue dans PowerShell 7 se termine avec lui. Il attendait aussi chaque programme laissé ouvert par un installateur. Quand PowerShell 7 est présent mais ne démarre pas, le journal donne la raison et le déploiement continue dans Windows PowerShell.
-- Un installateur de prérequis qui ne finit jamais ne bloque plus un déploiement pendant des heures : WinForge l'arrête après 60 minutes, ou 10 minutes pour le paquet Chocolatey de PowerShell 7, puis essaie la source suivante. Sur certains PC, ce paquet tournait en boucle jusqu'au redémarrage de Windows.
+- Un installateur de prérequis qui ne finit jamais ne bloque plus un déploiement pendant des heures : WinForge l'arrête après 60 minutes, ou 10 minutes pour le paquet Chocolatey de PowerShell 7, puis essaie la source suivante, s'il y en a une. Sur certains PC, ce paquet tournait en boucle jusqu'au redémarrage de Windows.
 - Les accents d'un profil sont bien lus par l'application, Windows PowerShell et PowerShell 7, que le fichier soit en UTF-8 ou dans l'ancien encodage de Windows. Un profil parent avec un accent dans son nom était ignoré, ou refusé dans une planification. Enregistrer depuis l'application un profil dans l'ancien encodage abîmait ses accents.
 - Le message d'une installation réussie donne la version de l'application, souvent absente avant.
 - Une application du Microsoft Store dans une planification échoue aussitôt avec la raison, au lieu d'ouvrir une page du Store que personne ne voit.
@@ -45,7 +47,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
 - Une application dont la version est inconnue ne reçoit plus une proposition de mise à jour pour cette seule raison.
 - Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
-- Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement.
+- Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande n'installe aucune de ses applications et renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement. Les prérequis sont installés avant la lecture du profil : ils peuvent donc déjà être là.
 - Quand un profil ne peut pas être chargé, la ligne de commande donne la raison au lieu de toujours dire qu'il est introuvable.
 - Le menu en console écrit un profil valide quand vous choisissez une seule application ou aucune.
 - Les messages affichent le nombre 0, et une valeur qui contient `$` n'est plus modifiée.
