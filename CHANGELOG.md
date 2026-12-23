@@ -4,6 +4,15 @@
 
 Note: the framework version source of truth is `Config/version.json`. Launchers and GUI read this value dynamically.
 
+## [Unreleased]
+
+### Fixed
+
+- The numbers of applications and profiles on the Dashboard follow a change in App Catalog and a saved profile, without a restart.
+- In a narrow window, the filters of Logs and the profile buttons of Applications stay visible, the prerequisite badge and the values of the Dashboard are whole, and page descriptions are no longer cut.
+- In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
+- The French header "Journaux" of the application list is whole, and a date chosen in Logs is shown in its short form.
+
 ## [2026122301] - 2026-12-23
 
 ### Before you update
