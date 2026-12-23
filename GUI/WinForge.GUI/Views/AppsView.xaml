@@ -333,19 +333,11 @@
                 CornerRadius="{StaticResource RadiusMedium}"
                 Padding="{StaticResource CardPadding}"
                 Margin="{StaticResource MarginNormalBottom}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <!-- Wraps so that the profile actions stay reachable in a narrow window. -->
+            <WrapPanel x:Name="ProfileBar" Margin="0,0,0,-8">
 
                 <!-- Profile Icon and Label with Help -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,8">
                     <ui:SymbolIcon Symbol="Folder24"
                                    Width="24" Height="24"
                                    VerticalAlignment="Center"
@@ -364,24 +356,21 @@
                 </StackPanel>
 
                 <!-- Profile ComboBox (visible when profiles exist) -->
-                <ComboBox Grid.Column="1"
-                          ItemsSource="{Binding ProfileSelectorItems}"
+                <ComboBox ItemsSource="{Binding ProfileSelectorItems}"
                           DisplayMemberPath="DisplayName"
                           SelectedItem="{Binding SelectedProfileSelectorItem}"
                           MinWidth="180"
                           MaxWidth="360"
-                          Margin="16,0,0,0"
+                          Margin="0,0,16,8"
                           VerticalAlignment="Center"
-                          HorizontalAlignment="Left"
                           ToolTip="{loc:Loc Apps_ProfileHelpTooltip}"
                           Visibility="{Binding HasProfiles, Converter={StaticResource BooleanToVisibilityConverter}}"
                           AutomationProperties.Name="{loc:Loc Help_SelectProfile}"
                           AutomationProperties.HelpText="{loc:Loc Help_SelectProfile}"/>
 
                 <!-- No Profiles Message (visible when no profiles exist) -->
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            Margin="16,0,0,0"
+                <StackPanel Orientation="Horizontal"
+                            Margin="0,0,16,8"
                             VerticalAlignment="Center"
                             Visibility="{Binding HasProfiles, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
                     <ui:SymbolIcon Symbol="Info24"
@@ -396,14 +385,14 @@
                                ToolTip="{loc:Loc Apps_NoProfilesHint}"/>
                 </StackPanel>
 
-                <!-- Profile Info Badge -->
-                <Border Grid.Column="2"
+                <!-- Profile Info Badge. Room for a three-digit count: ticking applications must not
+                     change the number of lines of the card. -->
+                <Border MinWidth="210"
                         Background="{DynamicResource PrimaryHueMidBrush}"
                         CornerRadius="{StaticResource RadiusSmall}"
                         Padding="12,6"
-                        Margin="16,0,0,0"
+                        Margin="0,0,16,8"
                         VerticalAlignment="Center"
-                        HorizontalAlignment="Left"
                         Visibility="{Binding HasProfileApplied, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="CheckmarkCircle24" Width="16" Height="16" VerticalAlignment="Center" Margin="{StaticResource InlineGapSmall}"
@@ -417,25 +406,23 @@
                 </Border>
 
                 <!-- Clear Profile Button (inline with combobox) -->
-                <ui:Button Grid.Column="4"
-                           Command="{Binding ClearProfileCommand}"
+                <ui:Button Command="{Binding ClearProfileCommand}"
                            Style="{StaticResource IconButton}"
                            VerticalAlignment="Center"
                            ToolTip="{loc:Loc Apps_ClearProfile}"
-                           Margin="8,0,0,0"
+                           Margin="0,0,8,8"
                            AutomationProperties.Name="{loc:Loc Apps_ClearProfile}"
                            Visibility="{Binding HasProfileApplied, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:SymbolIcon Symbol="Dismiss24"/>
                 </ui:Button>
 
                 <!-- Update Current Profile Button (inline with combobox) -->
-                <ui:Button Grid.Column="5"
-                           Command="{Binding UpdateCurrentProfileCommand}"
+                <ui:Button Command="{Binding UpdateCurrentProfileCommand}"
                            Style="{StaticResource SecondaryButton}"
                            VerticalAlignment="Center"
                            ToolTip="{loc:Loc Apps_UpdateProfileTooltip}"
                            AutomationProperties.Name="{loc:Loc Apps_UpdateProfile}"
-                           Margin="8,0,0,0"
+                           Margin="0,0,8,8"
                            Visibility="{Binding HasProfileApplied, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="ArrowSync24" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -444,19 +431,18 @@
                 </ui:Button>
 
                 <!-- Save Profile Button (inline with combobox) -->
-                <ui:Button Grid.Column="6"
-                           Command="{Binding ShowSaveProfileDialogCommand}"
+                <ui:Button Command="{Binding ShowSaveProfileDialogCommand}"
                            Style="{StaticResource SecondaryButton}"
                            VerticalAlignment="Center"
                            ToolTip="{loc:Loc Apps_SaveProfile}"
                            AutomationProperties.Name="{loc:Loc Apps_SaveProfile}"
-                           Margin="8,0,0,0">
+                           Margin="0,0,0,8">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="Save24" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <TextBlock Text="{loc:Loc Apps_SaveProfile}" VerticalAlignment="Center"/>
                     </StackPanel>
                 </ui:Button>
-            </Grid>
+            </WrapPanel>
         </Border>
 
         <!-- Filter Bar Card -->
@@ -1212,15 +1198,18 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate DataType="{x:Type models:ApplicationModel}">
                                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
+                                        <!-- The badges go under the name when the column is too narrow for both. -->
+                                        <WrapPanel>
                                             <TextBlock Text="{Binding Name}"
                                                        FontSize="{StaticResource FontSizeBody}"
-                                                       FontWeight="Medium"/>
+                                                       FontWeight="Medium"
+                                                       TextWrapping="Wrap"
+                                                       Margin="{StaticResource InlineGapSmall}"/>
                                             <!-- Profile Tier Badge -->
                                             <Border Background="{DynamicResource SecondaryHueMidBrush}"
                                                     CornerRadius="{StaticResource RadiusSmall}"
                                                     Padding="6,2"
-                                                    Margin="8,0,0,0"
+                                                    Margin="{StaticResource InlineGapSmall}"
                                                     VerticalAlignment="Center"
                                                     Visibility="{Binding ProfileTier, Converter={StaticResource NullableToVisibilityConverter}}">
                                                 <TextBlock Text="{Binding ProfileTier}"
@@ -1232,7 +1221,7 @@
                                             <Border Background="{DynamicResource ManualInstallBadgeBrush}"
                                                     CornerRadius="{StaticResource RadiusSmall}"
                                                     Padding="6,2"
-                                                    Margin="8,0,0,0"
+                                                    Margin="{StaticResource InlineGapSmall}"
                                                     VerticalAlignment="Center"
                                                     ToolTip="{loc:Loc Apps_ManualInstallTooltip}"
                                                     Visibility="{Binding ManualInstallOnly, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -1245,7 +1234,7 @@
                                             <Border Background="{DynamicResource RequiredBrush}"
                                                     CornerRadius="{StaticResource RadiusSmall}"
                                                     Padding="6,2"
-                                                    Margin="8,0,0,0"
+                                                    Margin="{StaticResource InlineGapSmall}"
                                                     VerticalAlignment="Center"
                                                     ToolTip="{loc:Loc Apps_PrerequisiteTooltip}"
                                                     Visibility="{Binding IsPrerequisite, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -1254,7 +1243,7 @@
                                                            FontWeight="Bold"
                                                            Foreground="{DynamicResource BadgeWarningForegroundBrush}"/>
                                             </Border>
-                                        </StackPanel>
+                                        </WrapPanel>
                                         <TextBlock Text="{Binding Description}"
                                                    FontSize="{StaticResource FontSizeCaption}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -1405,7 +1394,7 @@
                         </DataGridTemplateColumn>
 
                         <!-- Logs Column -->
-                        <DataGridTemplateColumn Width="60" MinWidth="60" SortMemberPath="LogOutput"
+                        <DataGridTemplateColumn Width="Auto" MinWidth="100" SortMemberPath="LogOutput"
                                                 Visibility="{Binding Data.ShowLogsColumn, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="{loc:Loc Col_Logs}" HorizontalAlignment="Center"/>

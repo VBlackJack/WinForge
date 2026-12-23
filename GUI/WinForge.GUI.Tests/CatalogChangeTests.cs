@@ -199,6 +199,31 @@ public sealed class CatalogChangeTests : IDisposable
     }
 
     [Fact]
+    public async Task AChange_ReachesTheDashboard_OnceTheOldCatalogueIsDropped()
+    {
+        WriteCatalog("""{ "Applications": {} }""");
+        List<string> served = _catalog;
+        _bridge.Setup(x => x.GetAllApplicationsAsync())
+            .ReturnsAsync(() => served.Select(id => new ApplicationModel { AppId = id }).ToList());
+        _bridge.Setup(x => x.GetAvailableProfilesAsync()).ReturnsAsync([]);
+        _cache.Setup(x => x.ClearCache()).Callback(() => served = _catalog);
+        CatalogRefresher refresher = Refresher(new JsonApplicationDetectionService(Paths()));
+        DashboardViewModel dashboard = new DashboardViewModel(
+            _bridge.Object, new MockDashboardHistoryService(), new MockDashboardAppSettingsService(),
+            catalogRefresher: refresher);
+        await dashboard.RefreshAsync();
+        Assert.Equal(2, dashboard.AppCount);
+
+        _catalog = ["Keep"];
+        RaiseChange();
+        Assert.Equal(2, dashboard.AppCount);
+
+        refresher.Invalidate();
+
+        Assert.Equal(1, dashboard.AppCount);
+    }
+
+    [Fact]
     public void AFailedReload_KeepsTheEarlierRules_AndReadsAgainLater()
     {
         WriteCatalog("""

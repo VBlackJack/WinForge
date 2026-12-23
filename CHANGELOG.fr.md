@@ -4,6 +4,15 @@
 
 La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d'origine restent consultables dans l'historique Git.
 
+## [Non publié]
+
+### Corrigé
+
+- Les nombres d'applications et de profils du tableau de bord suivent une modification du catalogue et un profil enregistré, sans redémarrage.
+- Dans une fenêtre étroite, les filtres des Journaux et les boutons de profil d'Applications restent visibles, le badge de prérequis et les valeurs du tableau de bord sont entiers, et les descriptions des pages ne sont plus coupées.
+- Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.
+- L'en-tête "Journaux" de la liste des applications est entier, et une date choisie dans les Journaux s'affiche en format court.
+
 ## [2026122301] - 2026-12-23
 
 ### Avant de mettre à jour
