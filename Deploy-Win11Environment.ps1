@@ -613,11 +613,54 @@ function Invoke-PowerShell7Restart {
         [string[]]$ArgumentList
     )
 
+    # Nested: the function stays whole for whoever loads it alone
+    function ConvertTo-NativeArgument {
+        param([string]$Argument)
+
+        if ($Argument -notmatch '[\s"]') {
+            return $Argument
+        }
+
+        # Backslashes count double in front of a quote, the closing one included
+        $escaped = [regex]::Replace($Argument, '(\\*)"', '$1$1\"')
+        $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+        return '"' + $escaped + '"'
+    }
+
+    # Locals, not script constants: the function stays whole for whoever loads it alone
+    $consoleHostName = 'ConsoleHost'
+    $waitStepMilliseconds = 200
+
     [Environment]::SetEnvironmentVariable($script:RestartMarkerVariable, '1')
     try {
-        # Out-Host keeps the child output out of the return value
-        & $Path @ArgumentList | Out-Host
-        return $LASTEXITCODE
+        # Elsewhere, as in a background job, standard output may carry the protocol of the host
+        if ($Host.Name -ne $consoleHostName) {
+            & $Path @ArgumentList | Out-Host
+            return $LASTEXITCODE
+        }
+
+        # No pipe: it would also wait for every program an installer leaves running
+        $commandLine = @(foreach ($argument in $ArgumentList) { ConvertTo-NativeArgument -Argument $argument }) -join ' '
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new($Path, $commandLine)
+        $startInfo.UseShellExecute = $false
+        $startInfo.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+
+        $process = [System.Diagnostics.Process]::Start($startInfo)
+        try {
+            # In steps: PowerShell can only be stopped between two of them
+            while (-not $process.WaitForExit($waitStepMilliseconds)) { }
+            return $process.ExitCode
+        } finally {
+            if (-not $process.HasExited) {
+                try {
+                    $process.Kill()
+                } catch {
+                    # It ended on its own in the meantime
+                    Write-Verbose $_.Exception.Message
+                }
+            }
+            $process.Dispose()
+        }
     } finally {
         [Environment]::SetEnvironmentVariable($script:RestartMarkerVariable, $null)
     }
@@ -771,9 +814,16 @@ if (-not $SkipPrerequisites) {
             Write-Log -Message (Get-LogString -Key 'deploy.restarting_ps7' -Parameters @{ Path = $restartPath } -DefaultValue 'Restarting the deployment in PowerShell 7: {Path}') -Level 'Warning'
             $restartArguments = @(Get-PowerShell7RestartArgument -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters -ProcessArgument ([Environment]::GetCommandLineArgs()))
 
-            $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments
+            $childExitCode = $null
+            try {
+                $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments
+            } catch {
+                Write-Log -Message (Get-LogString -Key 'deploy.restart_ps7_failed' -Parameters @{ Error = $_.Exception.GetBaseException().Message } -DefaultValue 'PowerShell 7 did not start, so the deployment goes on in Windows PowerShell: {Error}') -Level 'Warning'
+            }
 
-            return (Stop-Deployment -ExitCode $childExitCode)
+            if ($null -ne $childExitCode) {
+                return (Stop-Deployment -ExitCode $childExitCode)
+            }
         }
     }
 } else {

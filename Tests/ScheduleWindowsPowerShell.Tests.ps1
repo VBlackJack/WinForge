@@ -42,6 +42,42 @@ BeforeAll {
         $found[0].Extent.Text
     }
 
+    # An engine reduced to its restart: the parent restarts, the child runs the statements given
+    function Set-EngineStub {
+        param([string[]]$ChildStatement)
+        $engine = @(
+            '[CmdletBinding()]'
+            'param([string]$ProfileName, [switch]$Parallel, [switch]$TestMode, [switch]$SkipPrerequisites)'
+            '$formerModulePath = $env:PSModulePath'
+            Get-DeployAssignmentText '$script:InvokedViaCallOperator'
+            Get-DeployAssignmentText '$script:ChildExecutionPolicy'
+            Get-DeployAssignmentText '$script:RestartMarkerVariable'
+            Get-DeployAssignmentText '$script:MinimumParallelMajorVersion'
+            Get-DeployFunctionText 'Stop-Deployment', 'Get-ResultValue', 'Get-PowerShell7RestartPath', 'Get-PowerShell7RestartArgument', 'Invoke-PowerShell7Restart'
+            'if (-not $SkipPrerequisites) {'
+            "    `$prerequisites = @{ PowerShell7 = @{ ExecutablePath = '$($script:ChildProgram)' } }"
+            '    $restartPath = Get-PowerShell7RestartPath -PrerequisiteResult $prerequisites -HostMajorVersion $PSVersionTable.PSVersion.Major -AlreadyRestarted $false'
+            '    if (-not $restartPath) { exit 90 }'
+            '    ' + (Get-DeployAssignmentText '$restartArguments')
+            '    $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments'
+            '    return (Stop-Deployment -ExitCode $childExitCode)'
+            '}'
+            $ChildStatement
+        )
+        Set-Content -LiteralPath (Join-Path $script:SourceRoot 'Deploy-Win11Environment.ps1') -Value $engine -Encoding UTF8
+    }
+
+    # The program and the switches the task was registered with, without a window as a task has none
+    function Get-TaskStartInfo {
+        $start = [Diagnostics.ProcessStartInfo]::new($script:Registered.Execute, $script:Registered.Arguments)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        # The task has neither: the session of this test must not lend them to the run
+        $start.EnvironmentVariables.Remove('PSModulePath')
+        $start.EnvironmentVariables.Remove('WINFORGE_PS7_RESTARTED')
+        return $start
+    }
+
     $seven = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell\7\pwsh.exe'
     $script:ChildProgram = if (Test-Path -LiteralPath $seven -PathType Leaf) { $seven }
     else { Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe' }
@@ -77,40 +113,18 @@ Describe 'A schedule without PowerShell 7' {
         @{ Code = 1 }
         @{ Code = 0 }
     ) {
-        # An engine reduced to its restart: the parent restarts, the child reports and ends
-        $engine = @(
-            '[CmdletBinding()]'
-            'param([string]$ProfileName, [switch]$Parallel, [switch]$TestMode, [switch]$SkipPrerequisites)'
-            '$formerModulePath = $env:PSModulePath'
-            Get-DeployAssignmentText '$script:InvokedViaCallOperator'
-            Get-DeployAssignmentText '$script:ChildExecutionPolicy'
-            Get-DeployAssignmentText '$script:RestartMarkerVariable'
-            Get-DeployAssignmentText '$script:MinimumParallelMajorVersion'
-            Get-DeployFunctionText 'Stop-Deployment', 'Get-ResultValue', 'Get-PowerShell7RestartPath', 'Get-PowerShell7RestartArgument', 'Invoke-PowerShell7Restart'
-            'if (-not $SkipPrerequisites) {'
-            "    `$prerequisites = @{ PowerShell7 = @{ ExecutablePath = '$($script:ChildProgram)' } }"
-            '    $restartPath = Get-PowerShell7RestartPath -PrerequisiteResult $prerequisites -HostMajorVersion $PSVersionTable.PSVersion.Major -AlreadyRestarted $false'
-            '    if (-not $restartPath) { exit 90 }'
-            '    ' + (Get-DeployAssignmentText '$restartArguments')
-            '    $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments'
-            '    return (Stop-Deployment -ExitCode $childExitCode)'
-            '}'
+        # The child reports where it runs, and ends
+        Set-EngineStub -ChildStatement @(
             "Set-Content -LiteralPath '$($script:Report)' -Encoding UTF8 -Value (@(`$env:TEMP) + [Environment]::GetCommandLineArgs())"
             "return (Stop-Deployment -ExitCode $Code)"
         )
-        Set-Content -LiteralPath (Join-Path $script:SourceRoot 'Deploy-Win11Environment.ps1') -Value $engine -Encoding UTF8
 
         $deployment = New-ScheduledDeployment -ProfileName Base -ProfileDirectories @(Join-Path $script:SourceRoot 'Profiles') -ScheduledTime (Get-Date).AddHours(1)
 
         $windowsPowerShell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
         $script:Registered.Execute | Should -BeExactly $windowsPowerShell
-        $start = [Diagnostics.ProcessStartInfo]::new($script:Registered.Execute, $script:Registered.Arguments)
-        $start.UseShellExecute = $false
-        $start.CreateNoWindow = $true
+        $start = Get-TaskStartInfo
         $start.RedirectStandardOutput = $true
-        # The task has neither: the session of this test must not lend them to the run
-        $start.EnvironmentVariables.Remove('PSModulePath')
-        $start.EnvironmentVariables.Remove('WINFORGE_PS7_RESTARTED')
         $process = [Diagnostics.Process]::Start($start)
         $output = $process.StandardOutput.ReadToEnd()
         $process.WaitForExit()
@@ -122,6 +136,38 @@ Describe 'A schedule without PowerShell 7' {
         $child[0] | Should -Not -Exist
         $child | Should -Contain '-NonInteractive'
         @(Get-ChildItem $directory -Filter 'Temp-*').Count | Should -Be 0
+    }
+
+    It 'ends the task while a program the child left behind still runs' {
+        # Long enough that a loaded PC cannot end the sleeper before the task ends
+        $seconds = 90
+        $pidFile = Join-Path $TestDrive 'left behind.txt'
+        # Without the shell, the sleeper inherits the handles of the child
+        Set-EngineStub -ChildStatement @(
+            "`$info = [System.Diagnostics.ProcessStartInfo]::new('$($script:ChildProgram)', '-NoProfile -Command Start-Sleep -Seconds $seconds')"
+            '$info.UseShellExecute = $false'
+            '$sleeper = [System.Diagnostics.Process]::Start($info)'
+            "Set-Content -LiteralPath '$pidFile' -Value `$sleeper.Id"
+            'return (Stop-Deployment -ExitCode 3)'
+        )
+        $null = New-ScheduledDeployment -ProfileName Base -ProfileDirectories @(Join-Path $script:SourceRoot 'Profiles') -ScheduledTime (Get-Date).AddHours(1)
+
+        $process = $null
+        try {
+            # Nothing is redirected: reading a stream to its end would wait for the sleeper here
+            $process = [Diagnostics.Process]::Start((Get-TaskStartInfo))
+            $process.WaitForExit(2000 * $seconds) | Should -BeTrue
+            $sleeper = Get-Process -Id ([int](Get-Content -LiteralPath $pidFile)) -ErrorAction SilentlyContinue
+
+            $process.ExitCode | Should -Be 3
+            $sleeper | Should -Not -BeNullOrEmpty -Because 'the task must not wait for it'
+        } finally {
+            if ($process -and -not $process.HasExited) { $process.Kill() }
+            if (Test-Path -LiteralPath $pidFile) {
+                Get-Process -Id ([int](Get-Content -LiteralPath $pidFile)) -ErrorAction SilentlyContinue |
+                    Where-Object Path -eq $script:ChildProgram | Stop-Process -ErrorAction SilentlyContinue
+            }
+        }
     }
 }
 

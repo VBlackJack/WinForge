@@ -2222,6 +2222,7 @@
     "critical_no_sources": "WARNING: {Count} application(s) have no healthy installation sources.",
     "repairing_sources": "Attempting automatic source repair...",
     "restarting_ps7": "Restarting the deployment in PowerShell 7: {Path}",
+    "restart_ps7_failed": "PowerShell 7 did not start, so the deployment goes on in Windows PowerShell: {Error}",
     "system_changes_skipped": "Requested Windows changes skipped: {Names}",
     "startup_blacklist_result": "Startup blacklist: {Disabled} entries disabled, {Failed} failed.",
     "startup_blacklist_not_applied": "The startup blacklist could not be applied.",

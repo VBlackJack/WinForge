@@ -2222,6 +2222,7 @@
     "critical_no_sources": "ATTENTION : {Count} application(s) n'ont aucune source d'installation saine.",
     "repairing_sources": "Tentative de reparation automatique des sources...",
     "restarting_ps7": "Redémarrage du déploiement dans PowerShell 7 : {Path}",
+    "restart_ps7_failed": "PowerShell 7 n'a pas démarré, le déploiement continue donc dans Windows PowerShell : {Error}",
     "system_changes_skipped": "Modifications Windows demandées et ignorées : {Names}",
     "startup_blacklist_result": "Liste noire de démarrage : {Disabled} entrées désactivées, {Failed} en échec.",
     "startup_blacklist_not_applied": "La liste noire de démarrage n'a pas pu être appliquée.",

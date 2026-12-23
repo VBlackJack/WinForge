@@ -532,3 +532,198 @@ Describe 'Deployment summary counters' {
         $script:Source | Should -Match "-Level \(Get-CounterLevel -Count \`$script:DeploymentStats\.InstalledSuccessfully -Level 'Success'\)"
     }
 }
+
+Describe 'PowerShell 7 child process' {
+    BeforeAll {
+        $script:HostPath = (Get-Process -Id $PID).Path
+        $script:ChildSwitches = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'
+        # Long enough that a loaded PC cannot end the sleeper before the function returns
+        $script:SleeperSeconds = 90
+
+        $script:RestartText = $script:Ast.Find({ param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-PowerShell7Restart' }, $true).Extent.Text
+
+        function Stop-ChildFromPidFile {
+            param([string]$PidFile)
+            if (Test-Path -LiteralPath $PidFile) {
+                Get-Process -Id ([int](Get-Content -LiteralPath $PidFile)) -ErrorAction SilentlyContinue |
+                    Where-Object Path -eq $script:HostPath | Stop-Process -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    BeforeEach {
+        $script:RestartMarkerVariable = 'WINFORGE_PS7_RESTARTED'
+    }
+
+    It 'Leaves the output of a background job readable' {
+        # The API server runs the script in a job, whose standard output carries its protocol
+        $child = Join-Path $TestDrive 'job child.cmd'
+        Set-Content -LiteralPath $child -Value '@echo off', 'echo child output', 'exit /b 4' -Encoding Ascii
+        $job = Start-Job -ScriptBlock {
+            param($Definition, $Child)
+            $script:RestartMarkerVariable = 'WINFORGE_PS7_RESTARTED'
+            . ([scriptblock]::Create($Definition))
+            Invoke-PowerShell7Restart -Path $Child -ArgumentList '-x'
+        } -ArgumentList $script:RestartText, $child
+        try {
+            $null = Wait-Job -Job $job -Timeout 60
+            $result = @(Receive-Job -Job $job -ErrorAction SilentlyContinue 6>$null)
+
+            $job.State | Should -Be 'Completed'
+            $result | Should -Be @(4)
+        } finally {
+            Remove-Job -Job $job -Force
+        }
+    }
+
+    It 'Ends the child when the deployment is stopped' {
+        $pidFile = Join-Path $TestDrive 'stopped.txt'
+        $child = Join-Path $TestDrive 'waits.ps1'
+        Set-Content -LiteralPath $child -Encoding UTF8 -Value @'
+param($PidFile, $Seconds)
+# Renamed into place, so that the test never reads half a number
+Set-Content -LiteralPath "$PidFile.new" -Value $PID
+Move-Item -LiteralPath "$PidFile.new" -Destination $PidFile
+Start-Sleep -Seconds $Seconds
+'@
+        # The host of this test is lent to the runspace, so that it is the console there too
+        $runspace = [runspacefactory]::CreateRunspace($Host)
+        $runspace.Open()
+        $shell = [powershell]::Create()
+        $shell.Runspace = $runspace
+        $null = $shell.AddScript({
+                param($Definition, $Path, $Arguments)
+                $script:RestartMarkerVariable = 'WINFORGE_PS7_RESTARTED'
+                . ([scriptblock]::Create($Definition))
+                Invoke-PowerShell7Restart -Path $Path -ArgumentList $Arguments
+            }).AddArgument($script:RestartText).AddArgument($script:HostPath).AddArgument(
+            [string[]]($script:ChildSwitches + @($child, $pidFile, "$script:SleeperSeconds")))
+        try {
+            $null = $shell.BeginInvoke()
+            $waited = [System.Diagnostics.Stopwatch]::StartNew()
+            while (-not (Test-Path -LiteralPath $pidFile) -and $waited.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100 }
+            $process = Get-Process -Id ([int](Get-Content -LiteralPath $pidFile))
+
+            $waited.Restart()
+            $shell.Stop()
+
+            $waited.Elapsed.TotalSeconds | Should -BeLessThan ($script:SleeperSeconds / 2)
+            $process.WaitForExit(10000) | Should -BeTrue -Because 'the child must not outlive the stop'
+        } finally {
+            Stop-ChildFromPidFile -PidFile $pidFile
+            $shell.Dispose()
+            $runspace.Dispose()
+        }
+    }
+
+    It 'Returns the exit code while a program the child left behind still runs' {
+        $pidFile = Join-Path $TestDrive 'sleeper.txt'
+        $child = Join-Path $TestDrive 'leaves.ps1'
+        Set-Content -LiteralPath $child -Encoding UTF8 -Value @'
+param($HostPath, $PidFile, $Seconds)
+# Without the shell, the sleeper inherits the handles of this process
+$info = [System.Diagnostics.ProcessStartInfo]::new($HostPath, "-NoProfile -Command Start-Sleep -Seconds $Seconds")
+$info.UseShellExecute = $false
+$sleeper = [System.Diagnostics.Process]::Start($info)
+Set-Content -LiteralPath $PidFile -Value $sleeper.Id
+exit 3
+'@
+        try {
+            $code = Invoke-PowerShell7Restart -Path $script:HostPath -ArgumentList ($script:ChildSwitches + @($child, $script:HostPath, $pidFile, "$script:SleeperSeconds"))
+            $sleeper = Get-Process -Id ([int](Get-Content -LiteralPath $pidFile)) -ErrorAction SilentlyContinue
+
+            $code | Should -Be 3
+            $sleeper | Should -Not -BeNullOrEmpty -Because 'the function must not wait for it'
+        } finally {
+            Stop-ChildFromPidFile -PidFile $pidFile
+        }
+    }
+
+    It 'Hands every argument over intact' {
+        $folder = Join-Path $TestDrive 'with space'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $child = Join-Path $folder 'echo arguments.ps1'
+        $received = Join-Path $folder 'received.txt'
+        Set-Content -LiteralPath $child -Encoding UTF8 -Value '[System.IO.File]::WriteAllLines($args[0], [string[]]@($args | Select-Object -Skip 1))'
+        $accented = 'Poste ' + [char]0xE9 + 'l' + [char]0xE8 + 've'
+        $sent = 'My profile', $accented, 'say "hi"', 'quote"only', 'C:\Win Forge\', 'C:\WinForge\', 'back\\"slash'
+
+        $code = Invoke-PowerShell7Restart -Path $script:HostPath -ArgumentList ($script:ChildSwitches + @($child, $received) + $sent)
+
+        $code | Should -Be 0
+        @(Get-Content -LiteralPath $received -Encoding UTF8) | Should -BeExactly $sent
+    }
+}
+
+Describe 'PowerShell 7 that does not start' {
+    BeforeAll {
+        # The script would otherwise log into the real profile folder
+        $realData = '[Environment]::GetFolderPath(''LocalApplicationData'')'
+        $olderHost = '-HostMajorVersion $PSVersionTable.PSVersion.Major'
+        $script:Source.Contains($realData) | Should -BeTrue
+        $script:Source.Contains($olderHost) | Should -BeTrue
+        $repository = Join-Path $PSScriptRoot '..'
+        $script:RestartFixture = Join-Path $TestDrive 'restarted'
+        foreach ($folder in 'Core', 'Modules', 'Config\Locales') {
+            New-Item -ItemType Directory -Path (Join-Path $script:RestartFixture $folder) -Force | Out-Null
+        }
+        Copy-Item (Join-Path $repository 'Core\*.psm1') (Join-Path $script:RestartFixture 'Core')
+        Copy-Item (Join-Path $repository 'Config\version.json') (Join-Path $script:RestartFixture 'Config')
+        Copy-Item (Join-Path $repository 'Config\Locales\*.json') (Join-Path $script:RestartFixture 'Config\Locales')
+        # Taken for an older host, so that both shells reach the restart
+        Set-Content -LiteralPath (Join-Path $script:RestartFixture 'Deploy-Win11Environment.ps1') -Encoding UTF8 -Value (
+            $script:Source.Replace('if (-not (Test-IsAdministrator)) {', 'if ($false) {').Replace($realData, '$env:LOCALAPPDATA').Replace($olderHost, '-HostMajorVersion 5'))
+        $stubs = @{
+            'EnvironmentDetection' = 'function Get-EnvironmentReport { $null }'
+            'Prerequisites' = 'function Test-Prerequisites { @{} }
+function Start-PrerequisitesInstallation { param([switch]$Force) @{ FailedSteps = [string[]]@(); PowerShell7 = @{ ExecutablePath = $env:WINFORGE_TEST_PWSH } } }'
+            'ProfileManager' = 'function Get-DeploymentProfile { @{ Name = ''StubProfile''; Description = ''d''; InheritanceChain = @(''StubProfile''); Applications = @(); SystemConfig = @{} } }
+function ConvertTo-Hashtable { param($InputObject) $InputObject }'
+            'InstallationEngine' = 'function Install-Application { }'
+            'SystemConfig' = 'function Get-SystemChangePlan { param($Config) }'
+        }
+        foreach ($stub in $stubs.GetEnumerator()) {
+            Set-Content -LiteralPath (Join-Path $script:RestartFixture "Modules\$($stub.Key).psm1") -Value $stub.Value -Encoding UTF8
+        }
+
+        function Invoke-RestartFixture {
+            param([string]$PowerShell7Path)
+            $previousData = $env:LOCALAPPDATA
+            $env:LOCALAPPDATA = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $env:WINFORGE_TEST_PWSH = $PowerShell7Path
+            try {
+                $hostPath = (Get-Process -Id $PID).Path
+                $null = & $hostPath -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:RestartFixture 'Deploy-Win11Environment.ps1')
+                [pscustomobject]@{
+                    Code = $LASTEXITCODE
+                    Log = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'WinForge\Logs') -Filter 'deployment_*.log' | Get-Content -Encoding UTF8) -join "`n"
+                }
+            } finally {
+                $env:LOCALAPPDATA = $previousData
+                $env:WINFORGE_TEST_PWSH = $null
+            }
+        }
+    }
+
+    It 'Logs the reason and goes on with the deployment' {
+        $broken = Join-Path $TestDrive 'broken.exe'
+        Set-Content -LiteralPath $broken -Value 'not a program' -Encoding Ascii
+
+        $run = Invoke-RestartFixture -PowerShell7Path $broken
+
+        $run.Code | Should -Be 0 -Because $run.Log
+        $run.Log | Should -Match '\[Warning\] PowerShell 7 (did not start, so|n.a pas d\S+marr\S+, le) [^:]+: \S'
+        $run.Log | Should -Match '(?s)(did not start|n.a pas d\S+marr).*StubProfile'
+    }
+
+    It 'Ends with the exit code of a child that started and failed' {
+        $failing = Join-Path $TestDrive 'failing.cmd'
+        Set-Content -LiteralPath $failing -Value '@echo off', 'exit /b 7' -Encoding Ascii
+
+        $run = Invoke-RestartFixture -PowerShell7Path $failing
+
+        $run.Code | Should -Be 7 -Because $run.Log
+        $run.Log | Should -Not -Match 'StubProfile'
+    }
+}
