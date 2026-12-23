@@ -379,9 +379,12 @@ function Assert-ProgramStarts {
     param([Parameter(Mandatory)][string]$Program)
 
     if ($script:StartedPrograms.Contains($Program)) { return }
-    $response = Invoke-NativeCommandUtf8 -FilePath $Program -ArgumentList @('--version') -TimeoutSeconds (Get-Timeout -TimeoutKey 'ProcessStart')
+    $limit = Get-Timeout -TimeoutKey 'ProcessStart'
+    $response = Invoke-NativeCommandUtf8 -FilePath $Program -ArgumentList @('--version') -TimeoutSeconds $limit
     if ($response.TimedOut -or $response.ExitCode -ne 0) {
         $msg = Get-LogString -Key 'packagedProgram.does_not_start' -DefaultValue '{Path} does not start (code {ExitCode}).' -Parameters @{ Path = $Program; ExitCode = $response.ExitCode }
+        # Waited for once: the next caller would wait as long again
+        if ($response.TimedOut) { Stop-WinGetUse -Seconds $limit }
         throw [System.UnauthorizedAccessException]::new($msg)
     }
     $null = $script:StartedPrograms.Add($Program)

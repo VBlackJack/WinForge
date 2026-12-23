@@ -451,6 +451,60 @@ Describe 'PackagedProgramTrust' {
             $answer.Refusal | Should -BeLike 'WinGet was found but is not run: *'
         }
 
+        It 'waits only once for a program that does not answer' {
+            $null = New-Package '1.26.510.0'
+            $script:VersionTimedOut = $true
+
+            (Get-RunnableWinGet).Refusal | Should -BeLike '*does not start (code *'
+            $second = Get-RunnableWinGet
+
+            $second.Program | Should -BeNullOrEmpty
+            $second.Refusal | Should -Be 'WinGet gave no answer in 60 seconds and is not used any more in this run.'
+            Should -Invoke Invoke-NativeCommandUtf8 -ModuleName PackagedProgramTrust -Times 1 -Exactly
+        }
+
+        It 'refuses without <Dll> in System32' -ForEach @(
+            @{ Dll = 'MSVCP140.dll' }
+            @{ Dll = 'VCRUNTIME140.dll' }
+            @{ Dll = 'VCRUNTIME140_1.dll' }
+            @{ Dll = 'CONCRT140.dll' }
+        ) {
+            $null = New-Package '1.26.510.0'
+            Remove-Item -LiteralPath (Join-Path $script:System32 $Dll)
+
+            $answer = Get-RunnableWinGet
+
+            $answer.Program | Should -BeNullOrEmpty
+            $answer.Refusal | Should -BeLike "*runtime is not complete*$Dll*"
+        }
+
+        It 'refuses a package without WindowsPackageManager.dll' {
+            $package = New-Package '1.26.510.0'
+            Remove-Item -LiteralPath (Join-Path $package 'WindowsPackageManager.dll')
+
+            $answer = Get-RunnableWinGet
+
+            $answer.Program | Should -BeNullOrEmpty
+            $answer.Refusal | Should -BeLike '*WindowsPackageManager.dll has no valid signature*'
+        }
+
+        It 'refuses an unsigned WindowsPackageManager.dll beside a signed winget.exe' {
+            $null = New-Package '1.26.510.0'
+            Mock Get-PackagedProgramSignature {
+                [pscustomobject]@{
+                    Status            = if ($Path -like '*WindowsPackageManager.dll') { 'NotSigned' } else { 'Valid' }
+                    SignerCertificate = [pscustomobject]@{
+                        SubjectName = [System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new($script:Subject)
+                    }
+                }
+            } -ModuleName PackagedProgramTrust
+
+            $answer = Get-RunnableWinGet
+
+            $answer.Program | Should -BeNullOrEmpty
+            $answer.Refusal | Should -BeLike '*WindowsPackageManager.dll has no valid signature of Microsoft Corporation (NotSigned)*'
+        }
+
         It 'warns once for each refusal' {
             $null = New-Package '1.25.0.0'
 
