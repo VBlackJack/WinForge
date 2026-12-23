@@ -12,18 +12,14 @@ on:
       artifact_name:
         description: 'Name of the package artifact, for example WinForge_v2026090801'
         required: true
-  # TEMPORARY: remove this trigger and the two default values below before the merge.
-  push:
-    branches: [test/release-acceptance]
 
 permissions:
   contents: read
   actions: read
 
 env:
-  # TEMPORARY: the default values serve the push trigger only
-  RUN_ID: ${{ inputs.run_id || '51088250628' }}
-  ARTIFACT_NAME: ${{ inputs.artifact_name || 'WinForge_v2026090801' }}
+  RUN_ID: ${{ inputs.run_id }}
+  ARTIFACT_NAME: ${{ inputs.artifact_name }}
 
 jobs:
   engine:
