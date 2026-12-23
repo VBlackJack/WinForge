@@ -210,6 +210,32 @@ public sealed class ChocolateyProgramServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("bin", true)]
+    [InlineData("Redirects", true)]
+    [InlineData("tools-folder", false)]
+    public void TheProgramAbove_IsJudgedForAShimFolderOnly(string folder, bool refused)
+    {
+        string root = Path.Join(_root, "root");
+        string planted = ChocolateyTestFiles.WriteProgram(root, "planted", "choco.exe");
+        ChocolateyTestFiles.Restrict(root);
+        string program = Install(Path.Join("root", folder));
+        ChocolateyTestFiles.Restrict(planted, ChocolateyTestFiles.EveryoneSid);
+
+        ChocolateyProgram found = Service(program).Find();
+
+        Assert.Equal(refused ? null : program, found.Path);
+        Assert.Equal(refused, found.Refusal?.Contains(planted, StringComparison.Ordinal) ?? false);
+    }
+
+    [Fact]
+    public void Administrators_AreReadFromTheGroupOfThisPc()
+    {
+        // The built-in administrator cannot be taken out of the group.
+        Assert.Contains(LocalAdministrators.ReadMembers(), sid =>
+            sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) && sid.EndsWith("-500", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(DriveType.Removable)]
     [InlineData(DriveType.Network)]
     public void AProgramNotOnAFixedDrive_IsRefused(DriveType type)

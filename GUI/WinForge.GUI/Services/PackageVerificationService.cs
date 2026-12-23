@@ -17,10 +17,13 @@
 #nullable enable
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using WinForge.GUI.Configuration;
+using WinForge.GUI.Services.Implementations;
+using Loc = WinForge.GUI.Resources.Resources;
 
 namespace WinForge.GUI.Services;
 
@@ -52,6 +55,13 @@ public partial class PackageVerificationService : IPackageVerificationService
 
     private static readonly string UserAgentValue = $"WinForge/{AppVersion}";
 
+    // Product names, shown as they are in both languages.
+    private const string WingetName = "WinGet";
+    private const string ChocolateyName = "Chocolatey";
+
+    // Chocolatey's optional exit code for a search without result.
+    private const int ChocolateyNoResultExitCode = 2;
+
     private const string StoreDetailUrlFormat = "https://apps.microsoft.com/detail/{0}";
 
     private static readonly HttpClient SharedHttpClient = new()
@@ -75,14 +85,29 @@ public partial class PackageVerificationService : IPackageVerificationService
     private readonly Lazy<bool> _wingetAvailable;
     private readonly IChocolateyProgramService _chocolatey;
 
+    private readonly TimeSpan _commandTimeout;
+
     /// <summary>
     /// Initializes a new instance of PackageVerificationService.
     /// </summary>
     public PackageVerificationService(ILoggerFactory? loggerFactory = null, IChocolateyProgramService? chocolatey = null)
+        : this(loggerFactory, chocolatey, CheckWingetAvailable, TimeoutDefaults.PackageOperation)
+    {
+    }
+
+    /// <summary>
+    /// Takes what tests replace: whether WinGet is there, and the time a tool is given.
+    /// </summary>
+    internal PackageVerificationService(
+        ILoggerFactory? loggerFactory,
+        IChocolateyProgramService? chocolatey,
+        Func<bool> wingetAvailable,
+        TimeSpan commandTimeout)
     {
         _chocolatey = chocolatey ?? new ChocolateyProgramService(loggerFactory);
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<PackageVerificationService>();
-        _wingetAvailable = new Lazy<bool>(CheckWingetAvailable);
+        _wingetAvailable = new Lazy<bool>(wingetAvailable);
+        _commandTimeout = commandTimeout;
     }
 
     /// <inheritdoc/>
@@ -110,33 +135,31 @@ public partial class PackageVerificationService : IPackageVerificationService
 
         if (!IsWingetAvailable)
         {
-            return PackageVerificationResult.Error(packageId, PackageSource.Winget, "Winget is not available");
+            return PackageVerificationResult.Unchecked(packageId, PackageSource.Winget, Loc.Verify_WingetUnavailable);
         }
 
         try
         {
+            // One source, as the engine installs: another one that cannot be opened reads as "not found".
             (int ExitCode, string Output) result = await RunProcessAsync(
                 "winget",
-                $"search --id \"{packageId}\" --exact --accept-source-agreements",
+                $"search --id \"{packageId}\" --exact --source winget --accept-source-agreements",
                 cancellationToken);
 
-            if (result.ExitCode == 0 && result.Output.Contains(packageId, StringComparison.OrdinalIgnoreCase))
-            {
-                // Try to extract version from output
-                string? version = ExtractVersionFromWingetOutput(result.Output, packageId);
-                return PackageVerificationResult.Found(packageId, PackageSource.Winget, version);
-            }
-
-            return PackageVerificationResult.NotFound(packageId, PackageSource.Winget);
+            return ReadWingetAnswer(packageId, result.ExitCode, result.Output);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (OperationCanceledException)
         {
-            throw;
+            return SourceFailed(packageId, PackageSource.Winget, Loc.SourceEditor_UrlTestTimeout);
         }
         catch (Exception ex)
         {
             _logger.LogError("Winget verification failed.", ex);
-            return PackageVerificationResult.Error(packageId, PackageSource.Winget, ex.Message);
+            return SourceFailed(packageId, PackageSource.Winget, ex.Message);
         }
     }
 
@@ -157,11 +180,12 @@ public partial class PackageVerificationService : IPackageVerificationService
             return PackageVerificationResult.Error(packageName, PackageSource.Chocolatey, "Invalid package name format");
         }
 
-        ChocolateyProgram chocolatey = _chocolatey.Find();
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find, cancellationToken);
         if (chocolatey.Path is null)
         {
-            return PackageVerificationResult.Error(
-                packageName, PackageSource.Chocolatey, chocolatey.Refusal ?? "Chocolatey is not available");
+            PackageVerificationResult notAsked = PackageVerificationResult.Unchecked(
+                packageName, PackageSource.Chocolatey, chocolatey.Refusal ?? Loc.Verify_ChocoUnavailable);
+            return notAsked with { ToolAbsent = chocolatey.Refusal is null };
         }
 
         try
@@ -171,33 +195,70 @@ public partial class PackageVerificationService : IPackageVerificationService
                 $"search \"{packageName}\" --exact --limit-output",
                 cancellationToken);
 
-            if (result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.Output))
-            {
-                // Chocolatey --limit-output format: packageName|version
-                string[] lines = result.Output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
-                string? matchLine = lines.FirstOrDefault(l =>
-                    l.StartsWith(packageName + "|", StringComparison.OrdinalIgnoreCase));
-
-                if (matchLine != null)
-                {
-                    string[] parts = matchLine.Split('|');
-                    string? version = parts.Length > 1 ? parts[1].Trim() : null;
-                    return PackageVerificationResult.Found(packageName, PackageSource.Chocolatey, version);
-                }
-            }
-
-            return PackageVerificationResult.NotFound(packageName, PackageSource.Chocolatey);
+            return ReadChocolateyAnswer(packageName, result.ExitCode, result.Output);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (OperationCanceledException)
         {
-            throw;
+            return SourceFailed(packageName, PackageSource.Chocolatey, Loc.SourceEditor_UrlTestTimeout);
         }
         catch (Exception ex)
         {
             _logger.LogError("Chocolatey verification failed.", ex);
-            return PackageVerificationResult.Error(packageName, PackageSource.Chocolatey, ex.Message);
+            return SourceFailed(packageName, PackageSource.Chocolatey, ex.Message);
         }
     }
+
+    /// <summary>
+    /// Reads what "winget search" gave back. Only two exit codes say something about the package.
+    /// </summary>
+    internal static PackageVerificationResult ReadWingetAnswer(string packageId, int exitCode, string output)
+    {
+        return exitCode switch
+        {
+            // A long id is cut in the table: the version is then unknown.
+            0 => PackageVerificationResult.Found(
+                packageId, PackageSource.Winget, ExtractVersionFromWingetOutput(output, packageId)),
+            PackageManagerExitCodes.Winget.NoPackageFound =>
+                PackageVerificationResult.NotFound(packageId, PackageSource.Winget),
+            _ => SourceFailed(packageId, PackageSource.Winget, DescribeExitCode(exitCode))
+        };
+    }
+
+    /// <summary>
+    /// Reads what "choco search --limit-output" gave back. It ends with 0 even for a source it
+    /// cannot reach, so only silence says that there is no such package.
+    /// </summary>
+    internal static PackageVerificationResult ReadChocolateyAnswer(string packageName, int exitCode, string output)
+    {
+        // The format is packageName|version.
+        string[] lines = output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+        string? match = lines.FirstOrDefault(line =>
+            line.StartsWith(packageName + "|", StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+        {
+            return PackageVerificationResult.Found(
+                packageName, PackageSource.Chocolatey, match.Split('|')[1].Trim());
+        }
+
+        string? printed = lines.Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+        return printed is null && exitCode is 0 or ChocolateyNoResultExitCode
+            ? PackageVerificationResult.NotFound(packageName, PackageSource.Chocolatey)
+            : SourceFailed(packageName, PackageSource.Chocolatey, printed ?? DescribeExitCode(exitCode));
+    }
+
+    private static string DescribeExitCode(int exitCode)
+        => string.Format(CultureInfo.CurrentCulture, Loc.Verify_ExitCode, exitCode);
+
+    private static PackageVerificationResult SourceFailed(string packageId, PackageSource source, string reason)
+        => PackageVerificationResult.Unchecked(packageId, source, string.Format(
+            CultureInfo.CurrentCulture,
+            Loc.Verify_SourceFailed,
+            source == PackageSource.Winget ? WingetName : ChocolateyName,
+            reason));
 
     /// <inheritdoc/>
     public async Task<PackageVerificationResult> VerifyStoreProductAsync(
@@ -422,11 +483,12 @@ public partial class PackageVerificationService : IPackageVerificationService
         Task<string> errorTask = process.StandardError.ReadToEndAsync();
 
         using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeoutDefaults.PackageOperation);
+        cts.CancelAfter(_commandTimeout);
 
         try
         {
-            await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(cts.Token));
+            // The reads cannot be cancelled: stop waiting for them when the time is up.
+            await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(cts.Token)).WaitAsync(cts.Token);
             return (process.ExitCode, await outputTask);
         }
         catch (OperationCanceledException)

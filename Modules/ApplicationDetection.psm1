@@ -62,6 +62,7 @@ foreach ($dependencyPath in $script:DependencyPaths) {
 $script:RequiredFunctions = @(
     'ConvertTo-DetectionArgumentArray'
     'Get-CachedWingetList'
+    'Get-ChocolateyLibraryPath'
     'Get-ChocolateyListArguments'
     'Get-DetectionAllowlist'
     'Get-LogString'
@@ -91,8 +92,6 @@ $script:SuccessExitCode = 0
 # Trailing character that turns an AppX package name into a prefix.
 $script:PrefixWildcard = '*'
 
-# Chocolatey keeps one folder per installed package below this directory.
-$script:ChocolateyLibraryFolder = 'lib'
 $script:ChocolateyIdPattern = '^[A-Za-z0-9][A-Za-z0-9._+-]*$'
 # Publisher.Package: the only aliases that may be compared with winget ids.
 $script:PackageIdPattern = '^[^\s\\.]+(\.[^\s\\.]+)+$'
@@ -617,10 +616,11 @@ function Test-ChocolateyPackageInstalled {
         [string]$Id
     )
 
-    if (-not $env:ChocolateyInstall -or $Id -notmatch $script:ChocolateyIdPattern) { return $false }
+    if ($Id -notmatch $script:ChocolateyIdPattern) { return $false }
 
-    $library = Join-Path $env:ChocolateyInstall $script:ChocolateyLibraryFolder
-    return Test-Path -LiteralPath (Join-Path (Join-Path $library $Id) "$Id.nupkg") -PathType Leaf
+    $library = Get-ChocolateyLibraryPath
+    if (-not $library) { return $false }
+    return [System.IO.File]::Exists([System.IO.Path]::Combine($library, $Id, "$Id.nupkg"))
 }
 
 function Test-WingetListTruncatedId {

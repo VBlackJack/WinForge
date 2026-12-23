@@ -665,7 +665,6 @@ Describe 'Module Export Completeness' {
 
 Describe 'Orchestrator with a refused choco' {
     BeforeAll {
-        Get-Module InstallationOrchestrator, InstallationMethods -All | Remove-Module -Force
         Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationOrchestrator.psm1') -Force
         $script:RefusedApp = [PSCustomObject]@{
             Name = 'Fixture'; AppId = 'Fixture'; EnvironmentRestrictions = @(); Detection = $null
@@ -719,6 +718,91 @@ Describe 'Orchestrator with a refused choco' {
         $result.AlreadyInstalled | Should -BeTrue
         $result.ExitCode | Should -BeNullOrEmpty
         $result.Message | Should -BeLike '*cannot update it: refused: fixture'
+    }
+
+    It 'asks the library, without the variable, for a package it <Name>' -ForEach @(
+        @{ Name = 'holds'; Package = 'fixture'; Failed = $true }
+        @{ Name = 'does not hold'; Package = 'another'; Failed = $false }
+    ) {
+        $root = Join-Path $TestDrive "c $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root "lib\$Package"), (Join-Path $root 'bin') -Force
+        'package' | Set-Content -LiteralPath (Join-Path $root "lib\$Package\$Package.nupkg")
+        'program' | Set-Content -LiteralPath (Join-Path $root 'bin\choco.exe')
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            Remove-Item -LiteralPath 'Env:\ChocolateyInstall' -ErrorAction SilentlyContinue
+            $env:PATH = Join-Path $root 'bin'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Message | Should -BeLike '*refused: fixture*'
+        $result.UpdateUnavailable | Should -Be (-not $Failed)
+        $result.AlreadyInstalled | Should -Be (-not $Failed)
+    }
+
+    It 'asks who holds the package before the judgement removes ChocolateyInstall' {
+        $root = Join-Path $TestDrive "v $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'lib\fixture') -Force
+        'package' | Set-Content -LiteralPath (Join-Path $root 'lib\fixture\fixture.nupkg')
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-RunnableChocolatey {
+            Remove-Item -LiteralPath 'Env:\ChocolateyInstall' -ErrorAction SilentlyContinue
+            [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' }
+        } -ModuleName InstallationOrchestrator
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:ChocolateyInstall = $root
+            $env:PATH = Join-Path $TestDrive 'nothing'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Method | Should -Be 'Chocolatey'
+        $result.UpdateUnavailable | Should -BeFalse
+    }
+
+    It 'asks again after the judgement, about a real library that <Name> the package' -ForEach @(
+        @{ Name = 'holds'; Package = 'fixture'; Failed = $true }
+        @{ Name = 'does not hold'; Package = 'another'; Failed = $false }
+    ) {
+        $base = Join-Path $TestDrive "r $([guid]::NewGuid().ToString('N'))"
+        $user = Join-Path $base 'user'
+        $script:RealInstall = Join-Path $base 'real'
+        $null = New-Item -ItemType Directory -Path (Join-Path $user 'lib'), (Join-Path $script:RealInstall "lib\$Package") -Force
+        'package' | Set-Content -LiteralPath (Join-Path $script:RealInstall "lib\$Package\$Package.nupkg")
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-RunnableChocolatey {
+            $env:ChocolateyInstall = $script:RealInstall
+            [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' }
+        } -ModuleName InstallationOrchestrator
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:ChocolateyInstall = $user
+            $env:PATH = Join-Path $TestDrive 'nothing'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Message | Should -BeLike '*refused: fixture*'
+        $result.UpdateUnavailable | Should -Be (-not $Failed)
+        $result.AlreadyInstalled | Should -Be (-not $Failed)
     }
 
     It 'keeps the winget reason when winget really failed' {

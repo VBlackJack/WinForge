@@ -113,3 +113,44 @@ Describe 'The orchestrator imported in a clean process' {
         Invoke-InCleanProcess $scenario | Should -BeLike '*True'
     }
 }
+
+Describe 'Removing a module that runs Chocolatey' {
+    BeforeAll {
+        # SourceHealthCheck and ParallelDetection are left out: they lose the texts without this too
+        $script:Removed = @('InstallationMethods', 'InstallationOrchestrator', 'Prerequisites', 'WingetCache',
+            'ApplicationDatabase', 'InstallationEngine')
+        # One process for all: each module starts from a session with every module removed
+        $scenario = @'
+$WarningPreference = 'SilentlyContinue'
+$root = '{0}'
+$all = 'Localization', 'Core', 'StructuredLogging', 'ApplicationDetection', 'ChocolateyTrust', {1}
+foreach ($name in {1}) {{
+    Get-Module $all -All | Remove-Module -Force -ErrorAction SilentlyContinue
+    foreach ($path in 'Core\Localization', 'Core\Core', 'Modules\ApplicationDetection') {{ Import-Module "$root\$path.psm1" }}
+    Import-Module "$root\Modules\$name.psm1"
+    Remove-Module $name -Force
+    # The logger first: a message logged earlier would have initialized it already
+    $lost = @(foreach ($check in @(
+                {{ & (Get-Module StructuredLogging -All | Select-Object -First 1) {{ Get-LogString -Key 'core.logging.initialized' }} }}
+                {{ Get-LogString -Key 'core.logging.initialized' }}
+                {{ Write-Status -Message 'check' -Level 'Verbose' }})) {{
+            try {{ $null = & $check; 'kept' }} catch {{ 'lost' }}
+        }})
+    "$name=$($lost -join ',')"
+}}
+'@ -f $script:Root, (($script:Removed | ForEach-Object { "'$_'" }) -join ', ')
+
+        $script:Kept = Invoke-InCleanProcess $scenario
+    }
+
+    It 'leaves the logger and the session their texts after <Module>' -ForEach @(
+        @{ Module = 'InstallationMethods' }
+        @{ Module = 'InstallationOrchestrator' }
+        @{ Module = 'Prerequisites' }
+        @{ Module = 'WingetCache' }
+        @{ Module = 'ApplicationDatabase' }
+        @{ Module = 'InstallationEngine' }
+    ) {
+        $script:Kept | Should -Match "\b$Module=kept,kept,kept\b"
+    }
+}

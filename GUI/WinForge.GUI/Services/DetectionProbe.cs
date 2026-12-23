@@ -529,7 +529,7 @@ public sealed class DetectionProbe : IDetectionProbe
 
             if (ChocolateyProgramService.IsChocolateyCommand(executable))
             {
-                ChocolateyProgram chocolatey = _chocolatey.Find();
+                ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find, cancellationToken);
                 if (chocolatey.Refusal != null)
                 {
                     // It is there: never "not installed", which would offer to install it.

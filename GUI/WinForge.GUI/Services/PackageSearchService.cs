@@ -94,7 +94,7 @@ public partial class PackageSearchService : IPackageSearchService
         int maxResults = 15,
         CancellationToken cancellationToken = default)
     {
-        ChocolateyProgram chocolatey = _chocolatey.Find();
+        ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find, cancellationToken);
         if (chocolatey.Path is null)
         {
             throw new InvalidOperationException(chocolatey.Refusal ?? "Chocolatey is not available.");

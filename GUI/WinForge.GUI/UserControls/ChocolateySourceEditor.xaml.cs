@@ -252,7 +252,7 @@ public partial class ChocolateySourceEditor : UserControl
         {
             IPackageVerificationService verificationService = ResolveVerificationService();
 
-            if (!verificationService.IsChocolateyAvailable)
+            if (!await Task.Run(() => verificationService.IsChocolateyAvailable))
             {
                 TestSuccess = false;
                 TestResult = Loc.Verify_ChocoUnavailable;

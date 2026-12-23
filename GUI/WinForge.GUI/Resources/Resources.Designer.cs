@@ -841,6 +841,11 @@ public class Resources
     public static string Verify_AllSourcesValid => ResourceManager.GetString("Verify_AllSourcesValid", resourceCulture);
     public static string Verify_SomeSourcesInvalid => ResourceManager.GetString("Verify_SomeSourcesInvalid", resourceCulture);
     public static string Verify_NoValidSources => ResourceManager.GetString("Verify_NoValidSources", resourceCulture);
+    public static string Verify_NotChecked => ResourceManager.GetString("Verify_NotChecked", resourceCulture);
+    public static string Verify_NotCheckedSummary => ResourceManager.GetString("Verify_NotCheckedSummary", resourceCulture);
+    public static string Verify_NotCheckedSource => ResourceManager.GetString("Verify_NotCheckedSource", resourceCulture);
+    public static string Verify_SourceFailed => ResourceManager.GetString("Verify_SourceFailed", resourceCulture);
+    public static string Verify_ExitCode => ResourceManager.GetString("Verify_ExitCode", resourceCulture);
     public static string Verify_Verifying => ResourceManager.GetString("Verify_Verifying", resourceCulture);
 
     public static string Detection_Method_Registry => ResourceManager.GetString("Detection_Method_Registry", resourceCulture);

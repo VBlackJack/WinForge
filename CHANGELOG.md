@@ -20,7 +20,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - An elevated run also checks an already installed Chocolatey found through PATH, and the desktop application no longer keeps a user value of its install folder.
 - A Chocolatey whose files an administrator account owns is accepted, and a refused one is reported as such and not run while the prerequisites are installed.
 - Elevated runs of the application, the engine and the tools check Chocolatey each time before running it. They refuse a program that a standard user could change or replace, that is not on a fixed drive of the PC, or that is reached through a link. The program its shortcut starts is checked too, and a user value of its settings folder is ignored.
-- A refused Chocolatey is reported with the reason, never as not installed. Installations go on with the other sources, an update or an uninstall says why it did not run, and WinGet works as before.
+- A refused Chocolatey is reported with the reason, never as not installed. Installations go on with the other sources, an update or an uninstall of a package it holds says why it did not run, and WinGet works as before. When WinGet has tried an uninstall and failed, that failure is reported unless Chocolatey holds the package. A source check that could not ask Chocolatey or WinGet, or got no answer from it, says "not checked" with the reason. An entry with no valid source then keeps its state instead of being marked as invalid. A Chocolatey that is not installed does not count when another source was checked.
 
 ### Fixed
 

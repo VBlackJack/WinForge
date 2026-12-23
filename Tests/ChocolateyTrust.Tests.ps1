@@ -227,6 +227,57 @@ Describe 'Get-RunnableChocolatey' {
         (script:Get-Answer).Refusal | Should -BeLike "*$parent can be changed by *who could replace the program*"
     }
 
+    It 'judges ..\choco.exe for a program in <Name>' -ForEach @(
+        @{ Name = 'bin' }
+        @{ Name = 'Redirects' }
+    ) {
+        $parent = script:New-TestFolder -Grant '*S-1-1-0:(CI)(WD,AD)'
+        $script:Found = script:New-Program -Folder (script:New-TestFolder -Path (Join-Path $parent $Name))
+        $null = script:New-Program -Folder $parent
+
+        $answer = script:Get-Answer
+
+        $answer.Program | Should -BeNullOrEmpty
+        $answer.Refusal | Should -BeLike "*$parent can be changed by *"
+    }
+
+    It 'does not judge ..\choco.exe for a program in another folder' {
+        $parent = script:New-TestFolder -Grant '*S-1-1-0:(CI)(WD,AD)'
+        $script:Found = script:New-Program -Folder (script:New-TestFolder -Path (Join-Path $parent 'other'))
+        $null = script:New-Program -Folder $parent
+
+        (script:Get-Answer).Program | Should -Be $script:Found
+    }
+
+    It 'still refuses when the text of the refusal cannot be read' {
+        $script:Found = script:New-Program -Folder (script:New-TestFolder)
+        Mock Assert-ChocolateyProgramTrusted { throw 'fixture reason' } -ModuleName ChocolateyTrust
+        Mock Get-LogString { throw 'no texts' } -ModuleName ChocolateyTrust
+
+        $answer = script:Get-Answer
+
+        $answer.Program | Should -BeNullOrEmpty
+        $answer.Refusal | Should -Be 'Chocolatey was found but is not run: fixture reason'
+    }
+
+    It 'still refuses, and warns, when the report throws' {
+        $script:Found = '\\server\share\choco.exe'
+        Mock Write-Status { throw 'no logger' } -ModuleName ChocolateyTrust
+
+        $first = @(script:Get-Answer 3>&1)
+        $second = @(script:Get-Answer 3>&1)
+
+        $warnings = @($first | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $warnings.Count | Should -Be 1
+        $warnings[0].Message | Should -BeLike '*not a program on a fixed drive*'
+        $answer = $first | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] }
+        $answer.Program | Should -BeNullOrEmpty
+        $answer.Refusal | Should -Be $warnings[0].Message
+        @($second | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 0
+        Should -Invoke Write-Status -ModuleName ChocolateyTrust -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' }
+        Should -Invoke Write-Status -ModuleName ChocolateyTrust -Times 1 -Exactly -ParameterFilter { $Level -eq 'Verbose' }
+    }
+
     It 'turns an error while judging into a refusal with its text' {
         $script:Found = script:New-Program -Folder (script:New-TestFolder)
         Mock Assert-ChocolateyDirectoryTrusted { throw 'the access list cannot be read' } -ModuleName ChocolateyTrust
@@ -381,6 +432,122 @@ Describe 'Lookup of choco through PATH' {
             script:Find-Program -Entry "$($script:Base)\$Folder", $script:Folder |
                 Should -BeExactly "$($script:Base)\$Folder\choco.exe"
         }
+    }
+}
+
+Describe 'Get-ChocolateyLibraryPath' {
+    BeforeAll {
+        $script:SavedPath = $env:PATH
+
+        function script:New-Install {
+            param([string]$ProgramFolder)
+            $root = Join-Path $TestDrive "i $([guid]::NewGuid().ToString('N'))"
+            $null = New-Item -ItemType Directory -Path (Join-Path $root 'lib') -Force
+            if ($ProgramFolder) {
+                $folder = Join-Path $root $ProgramFolder
+                $null = New-Item -ItemType Directory -Path $folder -Force
+                'program' | Set-Content -LiteralPath (Join-Path $folder 'choco.exe')
+            }
+            return $root
+        }
+
+        function script:Get-Library {
+            InModuleScope ChocolateyTrust { Get-ChocolateyLibraryPath }
+        }
+    }
+
+    BeforeEach {
+        $script:Machine = $null
+        Mock Get-ChocolateyMachineInstall { $script:Machine } -ModuleName ChocolateyTrust
+        Remove-Item -LiteralPath 'Env:\ChocolateyInstall' -ErrorAction SilentlyContinue
+        $env:PATH = Join-Path $TestDrive 'nothing'
+    }
+
+    AfterEach {
+        $env:PATH = $script:SavedPath
+    }
+
+    It 'takes ChocolateyInstall of the process, then of the machine, then of PATH' {
+        $process = script:New-Install
+        $script:Machine = script:New-Install
+        $found = script:New-Install -ProgramFolder 'bin'
+        $env:PATH = Join-Path $found 'bin'
+        $env:ChocolateyInstall = $process
+
+        script:Get-Library | Should -Be (Join-Path $process 'lib')
+        $env:ChocolateyInstall = Join-Path $TestDrive 'gone'
+        script:Get-Library | Should -Be (Join-Path $script:Machine 'lib')
+        $script:Machine = $null
+        script:Get-Library | Should -Be (Join-Path $found 'lib')
+    }
+
+    It 'finds it next to a program in <Name>' -ForEach @(
+        @{ Name = 'bin' }
+        @{ Name = 'redirects' }
+        @{ Name = '.' }
+    ) {
+        $root = script:New-Install -ProgramFolder $Name
+        $env:PATH = [System.IO.Path]::GetFullPath((Join-Path $root $Name))
+
+        script:Get-Library | Should -Be (Join-Path $root 'lib')
+    }
+
+    It 'does not look above another folder' {
+        $env:PATH = Join-Path (script:New-Install -ProgramFolder 'other') 'other'
+
+        script:Get-Library | Should -BeNullOrEmpty
+    }
+
+    It 'searches PATH again only when PATH changes' {
+        $root = script:New-Install -ProgramFolder 'bin'
+        $env:PATH = Join-Path $root 'bin'
+        Mock Get-ChocolateyCommandPath { Join-Path $env:PATH 'choco.exe' } -ModuleName ChocolateyTrust
+
+        script:Get-Library | Should -Be (Join-Path $root 'lib')
+        script:Get-Library | Should -Be (Join-Path $root 'lib')
+        Should -Invoke Get-ChocolateyCommandPath -ModuleName ChocolateyTrust -Times 1 -Exactly
+
+        $env:PATH = "$($env:PATH);"
+        $null = script:Get-Library
+        Should -Invoke Get-ChocolateyCommandPath -ModuleName ChocolateyTrust -Times 2 -Exactly
+    }
+}
+
+Describe 'A refusal after SourceHealthCheck is loaded' {
+    It 'comes back with its reason in <Engine>' -ForEach @(
+        @{ Engine = 'pwsh.exe' }
+        @{ Engine = 'powershell.exe' }
+    ) {
+        $bin = Join-Path $TestDrive "s $([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -ItemType Directory -Path $bin
+        'program' | Set-Content -LiteralPath (Join-Path $bin 'choco.exe')
+        $script = Join-Path $TestDrive 'refusal after health check.ps1'
+        # SourceHealthCheck imports the texts again with -Force, which removes them for the others
+        @'
+$ErrorActionPreference = 'Stop'
+$WarningPreference = 'SilentlyContinue'
+$env:LOCALAPPDATA = '{2}'
+foreach ($name in 'Core\Localization', 'Core\ChocolateyTrust', 'Modules\SourceHealthCheck') {{ Import-Module "{0}\$name.psm1" }}
+$env:PATH = '{1}'
+& (Get-Module ChocolateyTrust -All | Select-Object -First 1) {{
+    function script:Test-ElevatedProcess {{ $true }}
+    function script:Get-ChocolateyDriveType {{ [System.IO.DriveType]::Network }}
+    $answer = Get-RunnableChocolatey
+    "program=[$($answer.Program)] refusal=$($answer.Refusal)"
+}}
+'@ -f $script:RepositoryRoot, $bin, $TestDrive | Set-Content -LiteralPath $script -Encoding UTF8
+
+        $savedModulePath = $env:PSModulePath
+        try {
+            # Windows PowerShell started by pwsh would load the modules of pwsh
+            if ($Engine -eq 'powershell.exe') { Remove-Item -LiteralPath 'Env:\PSModulePath' -ErrorAction SilentlyContinue }
+            $output = (& $Engine -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script 2>&1 | Out-String) -replace '\s+', ' '
+        }
+        finally {
+            $env:PSModulePath = $savedModulePath
+        }
+
+        $output | Should -BeLike '*program=`[`] refusal=Chocolatey was found but is not run: *not a program on a fixed drive*'
     }
 }
 
