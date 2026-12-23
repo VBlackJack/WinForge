@@ -55,7 +55,7 @@ public partial class AppsViewModel
     [RelayCommand]
     private void SelectNone()
     {
-        foreach (ApplicationModel app in _allApplications)
+        foreach (ApplicationModel app in ShownAndRemovedRows)
         {
             app.IsSelected = false;
         }

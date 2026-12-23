@@ -405,7 +405,7 @@ public partial class AppsViewModel
             BuildProfileTierMapping(selectedProfile);
 
             // Select apps from the profile
-            foreach (ApplicationModel app in _allApplications)
+            foreach (ApplicationModel app in ShownAndRemovedRows)
             {
                 if (profileAppIds.Contains(app.AppId))
                 {
@@ -472,7 +472,7 @@ public partial class AppsViewModel
 
     private void ClearProfileTiers()
     {
-        foreach (ApplicationModel app in _allApplications)
+        foreach (ApplicationModel app in ShownAndRemovedRows)
         {
             app.ProfileTier = string.Empty;
         }
@@ -483,6 +483,10 @@ public partial class AppsViewModel
     private void StoreLastAppliedProfileSelectionSnapshot()
     {
         _lastAppliedProfileSelectionSnapshot = CaptureSelectedAppIds();
+        foreach (RemovedRow removed in _removedRows.Values)
+        {
+            removed.WasApplied = removed.Row.IsSelected;
+        }
     }
 
     private HashSet<string> CaptureSelectedAppIds()
@@ -941,7 +945,7 @@ public partial class AppsViewModel
                 ? cachedAppIds
                 : [];
 
-        foreach (ApplicationModel app in _allApplications)
+        foreach (ApplicationModel app in ShownAndRemovedRows)
         {
             app.IsSelected = resolvedAppIds.Contains(app.AppId);
             app.ProfileTier = app.IsSelected && _profileAppTiers.TryGetValue(app.AppId, out string? tier)

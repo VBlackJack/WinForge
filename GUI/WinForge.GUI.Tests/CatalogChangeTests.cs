@@ -15,6 +15,8 @@
  */
 
 using System.IO;
+using System.Text.Json;
+using System.Windows.Threading;
 using Moq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
@@ -22,6 +24,7 @@ using WinForge.GUI.Services.Coordinators;
 using WinForge.GUI.Services.Implementations;
 using WinForge.GUI.Services.PowerShell;
 using WinForge.GUI.Services.Resume;
+using WinForge.GUI.Tests.TestInfrastructure;
 using WinForge.GUI.ViewModels;
 using Loc = WinForge.GUI.Resources.Resources;
 
@@ -330,6 +333,174 @@ public sealed class CatalogChangeTests : IDisposable
         Assert.Equal(expected, editor.VerificationResult);
     }
 
+    [Fact]
+    public void ADeletionThenItsUndo_GivesTheRowBack_AndTheProfileKeepsIt() => OnOneThread(async () =>
+    {
+            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "Gone");
+            ApplicationModel gone = Shown(viewModel).Single(app => app.AppId == "Gone");
+            gone.Status = ApplicationStatus.Installed;
+
+            _catalog = ["Keep"];
+            RaiseChange();
+            _catalog = ["Keep", "Gone"];
+            RaiseChange();
+
+            ApplicationModel row = Shown(viewModel).Single(app => app.AppId == "Gone");
+            Assert.Same(gone, row);
+            Assert.True(row.IsSelected);
+            Assert.Equal("Office", row.ProfileTier);
+            Assert.Equal(ApplicationStatus.Installed, row.Status);
+            Assert.Equal(2, viewModel.SelectedCount);
+
+            await viewModel.UpdateCurrentProfileCommand.ExecuteAsync(null);
+
+            Assert.Null(viewModel.ErrorMessage);
+            Assert.Equal(["Keep", "Gone"], SavedIds("Office"));
+    });
+
+    [Fact]
+    public void AnImportedApplicationOfTheAppliedProfile_IsTicked_AndManualTicksStay() => OnOneThread(async () =>
+    {
+            _catalog = ["Keep", "Extra"];
+            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "New");
+            Shown(viewModel).Single(app => app.AppId == "Keep").IsSelected = false;
+            Shown(viewModel).Single(app => app.AppId == "Extra").IsSelected = true;
+
+            _catalog = ["Keep", "Extra", "New"];
+            RaiseChange();
+
+            ApplicationModel imported = Shown(viewModel).Single(app => app.AppId == "New");
+            Assert.True(imported.IsSelected);
+            Assert.Equal("Office", imported.ProfileTier);
+            Assert.False(Shown(viewModel).Single(app => app.AppId == "Keep").IsSelected);
+            Assert.True(Shown(viewModel).Single(app => app.AppId == "Extra").IsSelected);
+            Assert.Equal(2, viewModel.SelectedCount);
+
+            await viewModel.UpdateCurrentProfileCommand.ExecuteAsync(null);
+
+            Assert.Null(viewModel.ErrorMessage);
+            Assert.Equal(["New", "Extra"], SavedIds("Office"));
+    });
+
+    [Fact]
+    public void APlainDeletion_IsNotAManualSelection() => OnOneThread(async () =>
+    {
+            Mock<IDialogService> dialogs = new Mock<IDialogService>();
+            AppsViewModel viewModel = await OfficePage(dialogs, "Keep", "Gone");
+
+            _catalog = ["Keep"];
+            RaiseChange();
+            viewModel.SelectedProfile = "Other";
+
+            dialogs.Verify(x => x.ShowYesNoCancelAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
+                Times.Never);
+            Assert.Equal(0, viewModel.SelectedCount);
+    });
+
+    [Fact]
+    public void ARowComingBackUnderAnotherProfile_FollowsThatProfile() => OnOneThread(async () =>
+    {
+            Mock<IDialogService> dialogs = new Mock<IDialogService>();
+            AppsViewModel viewModel = await OfficePage(dialogs, "Keep", "Gone");
+
+            _catalog = ["Keep"];
+            RaiseChange();
+            viewModel.SelectedProfile = "Other";
+            _catalog = ["Keep", "Gone"];
+            RaiseChange();
+
+            ApplicationModel row = Shown(viewModel).Single(app => app.AppId == "Gone");
+            Assert.False(row.IsSelected);
+            Assert.Equal(string.Empty, row.ProfileTier);
+            Assert.Equal(0, viewModel.SelectedCount);
+    });
+
+    [Fact]
+    public void ARowComingBackAfterSelectNone_IsNotTicked() => OnOneThread(async () =>
+    {
+            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "Gone");
+
+            Shown(viewModel).Single(app => app.AppId == "Gone").Status = ApplicationStatus.Installed;
+
+            _catalog = ["Keep"];
+            RaiseChange();
+            viewModel.SelectNoneCommand.Execute(null);
+            _catalog = ["Keep", "Gone"];
+            RaiseChange();
+
+            ApplicationModel row = Shown(viewModel).Single(app => app.AppId == "Gone");
+            Assert.False(row.IsSelected);
+            Assert.Equal(ApplicationStatus.Installed, row.Status);
+            Assert.Equal(0, viewModel.SelectedCount);
+    });
+
+    [Fact]
+    public void ARowComingBackAfterItsProfileWasAppliedAgain_IsTicked_AndTheProfileKeepsIt() => OnOneThread(async () =>
+    {
+            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "Gone");
+            Shown(viewModel).Single(app => app.AppId == "Gone").IsSelected = false;
+
+            _catalog = ["Keep"];
+            RaiseChange();
+            viewModel.SelectedProfile = "Other";
+            viewModel.SelectedProfile = "Office";
+            _catalog = ["Keep", "Gone"];
+            RaiseChange();
+
+            ApplicationModel row = Shown(viewModel).Single(app => app.AppId == "Gone");
+            Assert.True(row.IsSelected);
+            Assert.Equal("Office", row.ProfileTier);
+
+            await viewModel.UpdateCurrentProfileCommand.ExecuteAsync(null);
+
+            Assert.Null(viewModel.ErrorMessage);
+            Assert.Equal(["Keep", "Gone"], SavedIds("Office"));
+    });
+
+    // The profiles are read from files: the awaits have to come back to the thread of the list.
+    private static void OnOneThread(Func<Task> test) => WpfApplicationScope.RunOnStaThread(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        DispatcherFrame frame = new DispatcherFrame();
+        Task running = test();
+        running.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(frame);
+        Dispatcher.CurrentDispatcher.InvokeShutdown();
+        running.GetAwaiter().GetResult();
+    });
+
+    /// <summary>A loaded page with the profile Office applied, and a profile Other naming none of them.</summary>
+    private async Task<AppsViewModel> OfficePage(Mock<IDialogService> dialogs, params string[] officeIds)
+    {
+        Directory.CreateDirectory(ProfilesPath());
+        WriteProfile("Office", officeIds);
+        WriteProfile("Other", ["Elsewhere"]);
+        Mock<IRepositoryPathService> profiles = new Mock<IRepositoryPathService>();
+        profiles.SetupGet(x => x.UserProfilesDirectory).Returns(ProfilesPath());
+        profiles.SetupGet(x => x.DefaultProfilesDirectory).Returns(ProfilesPath());
+        AppsViewModel viewModel = Page(
+            new TestAppScanCoordinator(), new TestAppInstallationCoordinator(), profiles.Object, dialogs.Object);
+        _bridge.Setup(x => x.GetAvailableProfilesAsync()).ReturnsAsync(["Office", "Other"]);
+        await viewModel.InitializeAsync();
+        viewModel.SelectedProfile = "Office";
+        return viewModel;
+    }
+
+    private string ProfilesPath() => Path.Join(_workspace.RepositoryRoot, "Profiles");
+
+    private void WriteProfile(string name, IReadOnlyList<string> ids) => File.WriteAllText(
+        Path.Join(ProfilesPath(), $"{name}.json"),
+        JsonSerializer.Serialize(new { Name = name, Applications = ids }));
+
+    private List<string> SavedIds(string name)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Join(ProfilesPath(), $"{name}.json")));
+        return document.RootElement.GetProperty("Applications").EnumerateArray()
+            .Select(element => element.GetString()!)
+            .ToList();
+    }
+
     private void ChangeAndCheckItWaits(AppsViewModel viewModel)
     {
         _catalog = ["Keep", "New"];
@@ -357,7 +528,11 @@ public sealed class CatalogChangeTests : IDisposable
     private static List<ApplicationModel> Shown(AppsViewModel viewModel) =>
         viewModel.FilteredApplications.Cast<ApplicationModel>().ToList();
 
-    private AppsViewModel Page(IAppScanCoordinator scan, IAppInstallationCoordinator installation)
+    private AppsViewModel Page(
+        IAppScanCoordinator scan,
+        IAppInstallationCoordinator installation,
+        IRepositoryPathService? profiles = null,
+        IDialogService? dialogs = null)
     {
         int loads = 0;
         _bridge.Setup(x => x.GetAllApplicationsAsync()).ReturnsAsync(() =>
@@ -385,7 +560,8 @@ public sealed class CatalogChangeTests : IDisposable
             new TestAppUpdateCoordinator(),
             new TestAppUninstallCoordinator(),
             new TestPauseGate(),
-            new TestDialogService(),
+            dialogs ?? new TestDialogService(),
+            pathService: profiles,
             catalogRefresher: refresher);
         CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default.UnregisterAll(viewModel);
         return viewModel;
