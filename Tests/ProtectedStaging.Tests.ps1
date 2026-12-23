@@ -974,3 +974,172 @@ Describe 'Folders a user variable must not move' {
         Join-Path $script:Chosen $Folder | Should -Not -Exist
     }
 }
+
+Describe 'The permanent staging root, judged like Program Files' {
+    BeforeAll {
+        $script:TrustedInstaller = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+        # The entries an ordinary subfolder of Program Files inherits
+        $script:Inherited = "D:AI(A;ID;FA;;;$script:TrustedInstaller)(A;CIIOID;GA;;;$script:TrustedInstaller)(A;ID;FA;;;SY)(A;OICIIOID;GA;;;SY)" +
+            '(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)(A;ID;0x1200a9;;;BU)(A;OICIIOID;GXGR;;;BU)(A;OICIIOID;GA;;;CO)' +
+            '(A;ID;0x1200a9;;;AC)(A;OICIIOID;GXGR;;;AC)(A;ID;0x1200a9;;;S-1-15-2-2)(A;OICIIOID;GXGR;;;S-1-15-2-2)'
+    }
+
+    BeforeEach {
+        $script:ProgramFiles = Join-Path $TestDrive "pf $([guid]::NewGuid().ToString('N'))"
+        $script:StagingRoot = Join-Path $script:ProgramFiles 'WinForge-staging'
+        $null = [System.IO.Directory]::CreateDirectory($script:StagingRoot)
+        Mock Test-ElevatedSession { $true } -ModuleName DirectoryTrust
+        Mock Get-ProgramFilesDirectory { $script:ProgramFiles } -ModuleName DirectoryTrust
+        Mock Get-Acl {
+            $security = [System.Security.AccessControl.DirectorySecurity]::new()
+            $security.SetSecurityDescriptorSddlForm($(if ([string]$LiteralPath -eq $script:StagingRoot) { $script:RootSddl }
+                    else { 'O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }))
+            $security
+        } -ModuleName DirectoryTrust
+        Mock New-ProtectedDirectory { $null = [System.IO.Directory]::CreateDirectory($Path) } -ModuleName DirectoryTrust
+    }
+
+    It 'accepts a root owned by <Name> with inherited entries' -ForEach @(
+        @{ Name = 'Administrators'; Owner = 'BA' }
+        @{ Name = 'TrustedInstaller'; Owner = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' }
+    ) {
+        $script:RootSddl = "O:$Owner$script:Inherited"
+
+        New-ProtectedStagingDirectory -FallbackRoot $TestDrive | Should -Exist
+    }
+
+    It 'still refuses a root where Users can add folders' {
+        $script:RootSddl = "O:BA$script:Inherited(A;CI;0x4;;;BU)"
+
+        { New-ProtectedStagingDirectory -FallbackRoot $TestDrive } | Should -Throw '*S-1-5-32-545*'
+    }
+}
+
+Describe 'The temporary folder an installer can leave a program in' {
+    BeforeAll {
+        Import-Module (Join-Path $script:Root 'Modules\InstallationMethods.psm1') -Force -ErrorAction Stop
+    }
+
+    BeforeEach {
+        Mock Write-Status {} -ModuleName InstallationMethods
+        Mock Write-Host {} -ModuleName InstallationMethods
+        Mock Test-ValidDownloadUrl { $true } -ModuleName InstallationMethods
+        Mock Invoke-FileDownloadWithProgress { [System.IO.File]::WriteAllText($OutputPath, 'payload'); $true } -ModuleName InstallationMethods
+        $script:Made = [System.Collections.Generic.List[string]]::new()
+        Mock New-ProtectedStagingDirectory {
+            $path = Join-Path $TestDrive "WinForge-staging-$([guid]::NewGuid().ToString('N'))"
+            $null = [System.IO.Directory]::CreateDirectory($path)
+            $script:Made.Add($path)
+            $path
+        } -ModuleName InstallationMethods
+        $script:Seen = $null
+        # What a program left running would keep using
+        $script:Installer = {
+            $script:Seen = InModuleScope InstallationMethods { $script:InstallerTemporaryFolder }
+            [System.IO.File]::WriteAllText((Join-Path $script:Seen 'unpacked.bin'), 'x')
+            $true
+        }
+        Mock Install-ExePackage $script:Installer -ModuleName InstallationMethods
+        Mock Install-ZipPackage $script:Installer -ModuleName InstallationMethods
+        Mock Install-MsiPackage $script:Installer -ModuleName InstallationMethods
+    }
+
+    It 'outlives a <Type> installation, apart from the download, under a name the cleanup removes' -ForEach @(
+        @{ Type = 'exe' }
+        @{ Type = 'zip' }
+    ) {
+        Install-ViaDirectDownload -Url "https://github.com/fixture/setup.$Type" -ExpectedSHA256 'SKIP_VALIDATION' | Should -Contain $true
+
+        $script:Made.Count | Should -Be 2
+        Should -Invoke New-ProtectedStagingDirectory -ModuleName InstallationMethods -Times 1 -Exactly -ParameterFilter { $Private }
+        InModuleScope InstallationMethods { $script:InstallerTemporaryFolder } | Should -BeNullOrEmpty
+        $script:Made[0] | Should -Not -Exist
+        $script:Seen | Should -Be (Join-Path $script:Made[1] 'temp')
+        Join-Path $script:Seen 'unpacked.bin' | Should -Exist
+
+        Remove-ProtectedStagingDirectory -Path $script:Made[1]
+        $script:Made[1] | Should -Not -Exist
+    }
+
+    It 'is removed with the download after an msi installation' {
+        Install-ViaDirectDownload -Url 'https://github.com/fixture/setup.msi' -ExpectedSHA256 'SKIP_VALIDATION' | Should -Contain $true
+
+        $script:Made.Count | Should -Be 1
+        $script:Seen | Should -Be (Join-Path $script:Made[0] 'temp')
+        $script:Made[0] | Should -Not -Exist
+    }
+
+    It 'runs nothing when that folder is refused, and says why' {
+        Mock New-ProtectedStagingDirectory {
+            if ($script:Made.Count) { throw [System.UnauthorizedAccessException]::new('refused folder') }
+            $path = Join-Path $TestDrive "WinForge-staging-$([guid]::NewGuid().ToString('N'))"
+            $null = [System.IO.Directory]::CreateDirectory($path)
+            $script:Made.Add($path)
+            $path
+        } -ModuleName InstallationMethods
+
+        Install-ViaDirectDownload -Url 'https://github.com/fixture/setup.exe' -ExpectedSHA256 'SKIP_VALIDATION' | Should -Contain $false
+
+        Should -Invoke Install-ExePackage -ModuleName InstallationMethods -Times 0 -Exactly
+        (Get-LastInstallOutcome).Reason | Should -Be 'refused folder'
+        $script:Made[0] | Should -Not -Exist
+    }
+}
+
+Describe 'What the kept temporary folder and the cleanup let others do' {
+    BeforeAll {
+        $script:Held = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)'
+    }
+
+    BeforeEach {
+        $script:ProgramFiles = Join-Path $TestDrive "pf $([guid]::NewGuid().ToString('N'))"
+        $null = [System.IO.Directory]::CreateDirectory($script:ProgramFiles)
+        $script:Lists = @{}
+        Mock Test-ElevatedSession { $true } -ModuleName DirectoryTrust
+        Mock Get-ProgramFilesDirectory { $script:ProgramFiles } -ModuleName DirectoryTrust
+        Mock Get-Acl {
+            $sddl = $script:Lists[(Split-Path ([string]$LiteralPath) -Leaf)]
+            $security = [System.Security.AccessControl.DirectorySecurity]::new()
+            $security.SetSecurityDescriptorSddlForm($(if ($sddl) { $sddl } else { $script:Held }))
+            $security
+        } -ModuleName DirectoryTrust
+        Mock New-ProtectedDirectory { $null = [System.IO.Directory]::CreateDirectory($Path) } -ModuleName DirectoryTrust
+    }
+
+    It 'lets only the account of the session read a private folder' {
+        $null = New-ProtectedStagingDirectory -FallbackRoot $TestDrive -Private
+
+        $account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        Should -Invoke New-ProtectedDirectory -ModuleName DirectoryTrust -Times 1 -Exactly -ParameterFilter {
+            $Path -like '*WinForge-staging-*' -and ($ReadAndExecuteSid -join ',') -eq "$account,S-1-3-4"
+        }
+    }
+
+    It 'does not enter <Name> below the staging root, and removes the rest' -ForEach @(
+        @{ Name = 'a folder Users can write in'; Sddl = 'O:BAD:(A;;FA;;;BA)(A;;0x1301bf;;;BU)' }
+        @{ Name = 'a folder owned by a user who can rewrite its list'; Sddl = 'O:S-1-5-21-1-2-3-1001D:(A;;FA;;;BA)' }
+    ) {
+        $folder = Join-Path $script:ProgramFiles "WinForge-staging\WinForge-staging-$([guid]::NewGuid().ToString('N'))"
+        foreach ($name in 'open', 'closed') {
+            $null = [System.IO.Directory]::CreateDirectory((Join-Path $folder $name))
+            [System.IO.File]::WriteAllText((Join-Path $folder "$name\file.bin"), 'x')
+        }
+        $script:Lists['open'] = $Sddl
+
+        Remove-ProtectedStagingDirectory -Path $folder
+
+        Join-Path $folder 'open\file.bin' | Should -Exist
+        Join-Path $folder 'closed' | Should -Not -Exist
+    }
+
+    It 'enters a folder whose owner OWNER RIGHTS limits to reading' {
+        $folder = Join-Path $script:ProgramFiles "WinForge-staging\WinForge-staging-$([guid]::NewGuid().ToString('N'))"
+        $null = [System.IO.Directory]::CreateDirectory((Join-Path $folder 'owned'))
+        [System.IO.File]::WriteAllText((Join-Path $folder 'owned\file.bin'), 'x')
+        $script:Lists['owned'] = 'O:S-1-5-21-1-2-3-1001D:(A;;FA;;;BA)(A;;0x1200a9;;;OW)'
+
+        Remove-ProtectedStagingDirectory -Path $folder
+
+        $folder | Should -Not -Exist
+    }
+}

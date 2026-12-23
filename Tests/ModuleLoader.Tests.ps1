@@ -147,6 +147,15 @@ Describe 'ModuleLoader Module' {
         }
     }
 
+    Context 'Commands of the Chocolatey trust module' {
+        It 'Should know every command it exports' {
+            Import-Module (Join-Path $PSScriptRoot '..\Core\ChocolateyTrust.psm1') -ErrorAction Stop
+            $known = (Get-ModuleLoadStatus).AvailableCommands
+
+            $known | Should -Contain 'Get-ChocolateyLibraryPath'
+        }
+    }
+
     Context 'Module Integration' {
         It 'Should have all expected functions exported' {
             $expectedFunctions = @(

@@ -65,6 +65,7 @@ $script:CommandToModuleMap = @{
     'Assert-ChocolateyDirectoryTrusted'     = 'Core\ChocolateyTrust.psm1'
     'Assert-ChocolateyItemTrusted'          = 'Core\ChocolateyTrust.psm1'
     'Test-ChocolateyInstalled'              = 'Core\ChocolateyTrust.psm1'
+    'Get-ChocolateyLibraryPath'             = 'Core\ChocolateyTrust.psm1'
 
     # DirectoryConstants.psm1 exports
     'Get-WinForgePath'     = 'Core\DirectoryConstants.psm1'

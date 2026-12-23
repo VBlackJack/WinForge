@@ -148,12 +148,13 @@ if (Test-Path -Path $script:TimeoutSettingsPath) {
     Import-Module -Name $script:TimeoutSettingsPath -ErrorAction SilentlyContinue
 }
 
+# TEMP of the installers started by the current direct download, or $null to inherit it
+$script:InstallerTemporaryFolder = $null
+
 # Time budget of one application, all package manager attempts included. It is the slowest
 # configured install timeout (45 minutes by default), so a long install still finishes and
 # the total stays below the GUI limit, which is that value plus 150 seconds of headroom.
 # Nothing else is started after a timeout: the first installer may still be running.
-# TEMP of the installers started by the current direct download, or $null to inherit it
-$script:InstallerTemporaryFolder = $null
 
 function Get-InstallTimeBudget {
     <#
@@ -2201,7 +2202,20 @@ function Install-ViaDirectDownload {
         # An installer unpacks into TEMP and runs what it unpacked. In an elevated session that
         # folder must be protected too, else the swap is only moved one step further.
         if ((Split-Path $tempDir -Leaf) -like 'WinForge-staging-*') {
-            $script:InstallerTemporaryFolder = Join-Path $tempDir 'temp'
+            $temporaryRoot = $tempDir
+            # A program an EXE leaves running keeps this TEMP, and nothing tells reliably that
+            # none does. It gets a folder of its own, not removed here: a later run removes it
+            # after a day. msiexec leaves nothing behind.
+            if ($InstallerType -ne 'msi') {
+                try {
+                    # What stays there is not readable by every user of the PC
+                    $temporaryRoot = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp') -Private
+                } catch [System.UnauthorizedAccessException] {
+                    Write-InstallFailure -Message $_.Exception.Message
+                    return $false
+                }
+            }
+            $script:InstallerTemporaryFolder = Join-Path $temporaryRoot 'temp'
             $null = [System.IO.Directory]::CreateDirectory($script:InstallerTemporaryFolder)
         }
 
@@ -2357,9 +2371,25 @@ function Invoke-CustomInstallMethod {
     $installMethod = $Application.InstallMethod
     Clear-InstallOutcome
 
+    # Each method reads one value of the detection rule, which an edited entry may not have
+    $property = @{ WindowsFeature = 'Feature'; WindowsCapability = 'Capability' }[[string]$installMethod]
+    $target = $null
+    if ($property) {
+        $detection = $Application.PSObject.Properties['Detection']
+        if ($detection -and $detection.Value -and $detection.Value.PSObject.Properties[$property]) {
+            $target = $detection.Value.$property
+        }
+        if (-not $target) {
+            $result.Method = $installMethod
+            $result.Message = Get-LogString -Key 'install.method.custom_missing_rule' -Parameters @{ Method = $installMethod; Property = $property }
+            Write-Status -Message $result.Message -Level 'Error'
+            return $result
+        }
+    }
+
     switch ($installMethod) {
         'WindowsFeature' {
-            $installed = Install-WindowsFeature -FeatureName $Application.Detection.Feature
+            $installed = Install-WindowsFeature -FeatureName $target
             $result.Method = 'WindowsFeature'
             if ($installed) {
                 $result.Success = $true
@@ -2369,7 +2399,7 @@ function Invoke-CustomInstallMethod {
             }
         }
         'WindowsCapability' {
-            $installed = Install-WindowsCapability -CapabilityName $Application.Detection.Capability
+            $installed = Install-WindowsCapability -CapabilityName $target
             $result.Method = 'WindowsCapability'
             if ($installed) {
                 $result.Success = $true

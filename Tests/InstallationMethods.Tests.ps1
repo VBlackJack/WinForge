@@ -818,3 +818,28 @@ Describe 'Install-ViaChocolatey with a refused choco' {
         Should -Invoke Invoke-NativeCommandUtf8 -ModuleName InstallationMethods -Times 0 -Exactly
     }
 }
+
+Describe 'A custom install method whose detection value is missing' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationMethods.psm1') -Force -ErrorAction Stop
+    }
+
+    BeforeEach {
+        Mock Write-Status {} -ModuleName InstallationMethods
+        Mock Install-WindowsFeature { $true } -ModuleName InstallationMethods
+        Mock Install-WindowsCapability { $true } -ModuleName InstallationMethods
+    }
+
+    It 'says so for <Method> with <Case>, and changes nothing' -ForEach @(
+        @{ Method = 'WindowsFeature'; Value = 'Feature'; Case = 'an incomplete rule'; App = @{ Name = 'Fixture'; InstallMethod = 'WindowsFeature'; Detection = [pscustomobject]@{ Method = 'WindowsFeature' } } }
+        @{ Method = 'WindowsCapability'; Value = 'Capability'; Case = 'no rule'; App = @{ Name = 'Fixture'; InstallMethod = 'WindowsCapability' } }
+    ) {
+        $result = Invoke-CustomInstallMethod -Application ([pscustomobject]$App)
+
+        $result.Success | Should -BeFalse
+        $result.Method | Should -Be $Method
+        $result.Message | Should -BeLike "*Detection.$Value*"
+        Should -Invoke Install-WindowsFeature -ModuleName InstallationMethods -Times 0 -Exactly
+        Should -Invoke Install-WindowsCapability -ModuleName InstallationMethods -Times 0 -Exactly
+    }
+}

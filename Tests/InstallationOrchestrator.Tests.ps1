@@ -826,3 +826,75 @@ Describe 'Orchestrator with a refused choco' {
         Should -Invoke Write-Status -ModuleName InstallationOrchestrator -ParameterFilter { $Level -eq 'Error' -and $Message -like '*refused: fixture*' }
     }
 }
+
+Describe 'An application stored without its four source keys' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationOrchestrator.psm1') -Force
+
+        function script:New-OneSourceApp([string]$Key, [string]$Value) {
+            # No other source key, no detection rule and no restriction list
+            [PSCustomObject]@{ Name = 'Fixture'; AppId = 'Fixture'; Sources = [PSCustomObject]@{ $Key = $Value } }
+        }
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName InstallationOrchestrator
+        Mock Test-CommandExists { $true } -ModuleName InstallationOrchestrator
+        Mock Test-ApplicationInstalled { $false } -ModuleName InstallationOrchestrator
+        Mock Install-ViaWinget { $true } -ModuleName InstallationOrchestrator
+        Mock Install-ViaChocolatey { $true } -ModuleName InstallationOrchestrator
+        Mock Install-ViaStore { $true } -ModuleName InstallationOrchestrator
+        Mock Install-ViaDirectDownload { $true } -ModuleName InstallationOrchestrator
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = 0; Output = '' } } -ModuleName InstallationOrchestrator
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco.exe'; Refusal = $null } } -ModuleName InstallationOrchestrator
+        Mock Test-ChocolateyPackageInstalled { $true } -ModuleName InstallationOrchestrator
+    }
+
+    It 'installs with <Key> alone' -ForEach @(
+        @{ Key = 'Winget'; Value = 'Fixture.Id'; Method = 'Winget' }
+        @{ Key = 'Chocolatey'; Value = 'fixture'; Method = 'Chocolatey' }
+        @{ Key = 'Store'; Value = '9FIXTURE'; Method = 'Store' }
+        @{ Key = 'DirectUrl'; Value = 'https://example.invalid/a.exe'; Method = 'DirectDownload' }
+    ) {
+        $result = Install-Application -Application (script:New-OneSourceApp $Key $Value) -SkipRollbackJournal
+
+        $result.Success | Should -BeTrue
+        $result.Method | Should -Be $Method
+    }
+
+    It 'updates with <Key> alone' -ForEach @(
+        @{ Key = 'Winget'; Value = 'Fixture.Id'; Unavailable = $false }
+        @{ Key = 'Chocolatey'; Value = 'fixture'; Unavailable = $false }
+        @{ Key = 'Store'; Value = '9FIXTURE'; Unavailable = $true }
+        @{ Key = 'DirectUrl'; Value = 'https://example.invalid/a.exe'; Unavailable = $true }
+    ) {
+        $result = Invoke-ApplicationUpgrade -Application (script:New-OneSourceApp $Key $Value)
+
+        $result.UpdateUnavailable | Should -Be $Unavailable
+        $result.Success | Should -Be (-not $Unavailable)
+    }
+
+    It 'refuses a lock on a source that is not stored' {
+        $app = script:New-OneSourceApp 'Winget' 'Fixture.Id'
+        $app | Add-Member -NotePropertyName SourceLock -NotePropertyValue ([pscustomobject]@{ Method = 'Chocolatey'; Identifier = 'fixture'; Version = '1.0' })
+
+        (Install-Application -Application $app -SkipRollbackJournal).Message | Should -BeLike 'Invalid source lock*'
+    }
+
+    It 'reaches the direct download of an application with a <Method> rule after WinGet and Chocolatey failed' -ForEach @(
+        @{ Method = 'Command'; Rule = @{ Method = 'Command'; Command = 'git --version' } }
+        @{ Method = 'StoreApp'; Rule = @{ Method = 'StoreApp'; PackageName = 'Fixture.Runtime' } }
+    ) {
+        Mock Install-ViaWinget { $false } -ModuleName InstallationOrchestrator
+        Mock Install-ViaChocolatey { $false } -ModuleName InstallationOrchestrator
+        $app = [PSCustomObject]@{
+            Name = 'Fixture'; AppId = 'Fixture'; Detection = [PSCustomObject]$Rule
+            Sources = [PSCustomObject]@{ Winget = 'Fixture.Id'; Chocolatey = 'fixture'; DirectUrl = 'https://example.invalid/a.exe' }
+        }
+
+        $result = Invoke-InstallationMethodSequence -Application $app
+
+        $result.Method | Should -Be 'DirectDownload'
+        Should -Invoke Install-ViaDirectDownload -ModuleName InstallationOrchestrator -Times 1 -Exactly -ParameterFilter { -not $DetectionPath }
+    }
+}

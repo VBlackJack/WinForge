@@ -42,7 +42,7 @@ $script:AdministratorSids = $null
 $script:NetApiType = $null
 $script:SystemSid = 'S-1-5-18'
 $script:UsersSid = 'S-1-5-32-545'
-# May own, or change, a parent of the staging folder: SYSTEM, Administrators, TrustedInstaller
+# May own, or change, the staging root and its parents: SYSTEM, Administrators, TrustedInstaller
 $script:ParentTrustedSids = @($script:SystemSid, $script:AdministratorsGroupSid,
     'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 # May own, or change, the staging folder itself
@@ -465,17 +465,24 @@ function New-ProtectedStagingDirectory {
         can create or move folders there, so a program without rights could plant that folder and
         keep an open handle on it, or block WinForge by creating it first, or take the name of a
         removed one that Windows Installer or a surviving process still refers to. Nobody without
-        administrator rights can create anything in Program Files. Folders older than a day are
-        removed there. OWNER
+        administrator rights can create anything in Program Files. An existing root is accepted
+        when only the accounts trusted on Program Files itself can change it; the new folder
+        only trusts Administrators and SYSTEM. Folders older than a day are removed there. OWNER
         RIGHTS is limited to reading: an elevated session may leave the user's own account as
         owner of the files it creates, and an owner can rewrite the access list of its file.
         Any failure throws UnauthorizedAccessException: FallbackRoot is never used instead.
     .PARAMETER FallbackRoot
         Temporary folder of the user, used only when the session is not elevated.
+    .PARAMETER Private
+        In an elevated session, the account running it may read the folder instead of every
+        user: for a folder that stays on disk with what an installer wrote in it.
     #>
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)][string]$FallbackRoot)
+    param(
+        [Parameter(Mandatory)][string]$FallbackRoot,
+        [switch]$Private
+    )
 
     $id = [guid]::NewGuid().ToString('N')
     if (-not (Test-ElevatedSession)) {
@@ -506,7 +513,8 @@ function New-ProtectedStagingDirectory {
         }
         # Made by an earlier run, or else: judge it
         Assert-StagingPathHasNoLink -Path $root
-        Assert-StagingFolderTrusted -Path $root -Check @{ TrustedSid = $script:StagingTrustedSids }
+        # Judged like Program Files: a root made with its inherited entries is as safe as it
+        Assert-StagingFolderTrusted -Path $root -Check @{ TrustedSid = $script:ParentTrustedSids }
         Remove-ExpiredStagingDirectory -Root $root
 
         $path = [System.IO.Path]::Combine($root, "WinForge-staging-$id")
@@ -514,7 +522,8 @@ function New-ProtectedStagingDirectory {
         if (Test-Path -LiteralPath $path) {
             throw (Get-StagingText -Key 'security.staging.exists' -Default '{Path} exists already.' -Parameters @{ Path = $path })
         }
-        New-ProtectedDirectory -Path $path -ReadAndExecuteSid $script:UsersSid, $script:OwnerRightsSid
+        $reader = if ($Private) { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } else { $script:UsersSid }
+        New-ProtectedDirectory -Path $path -ReadAndExecuteSid $reader, $script:OwnerRightsSid
         # Creation succeeds silently on an existing folder: judge what is on disk
         Assert-StagingPathHasNoLink -Path $path
         Assert-StagingFolderTrusted -Path $path -Check @{ TrustedSid = $script:StagingTrustedSids }
@@ -526,18 +535,59 @@ function New-ProtectedStagingDirectory {
     }
 }
 
+function Test-StagingFolderHeld {
+    <#
+    .SYNOPSIS
+        Tells whether only Administrators and SYSTEM can change what a folder holds.
+    .DESCRIPTION
+        Else another program could swap a subfolder for a junction while it is being emptied.
+        An owner limited by OWNER RIGHTS entries without change rights cannot either.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $bytes = (Get-Acl -LiteralPath $Path -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
+    $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+    $ownerRights = @($descriptor.DiscretionaryAcl | Where-Object {
+            $_ -is [System.Security.AccessControl.CommonAce] -and $_.SecurityIdentifier.Value -eq $script:OwnerRightsSid -and
+            -not ([int]$_.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly)
+        })
+    if ($ownerRights.Count -gt 0 -and -not ($ownerRights | Where-Object { $_.AccessMask -band $script:ChangeFolderMask })) {
+        $descriptor.Owner = [System.Security.Principal.SecurityIdentifier]::new($script:AdministratorsGroupSid)
+    }
+    return @(Get-DirectoryTrustViolation -Descriptor $descriptor -TrustedSid $script:StagingTrustedSids).Count -eq 0
+}
+
 function Remove-StagingItem {
     <#
     .SYNOPSIS
         Deletes a file or a folder, best effort, and never what a link leads to.
+    .PARAMETER HeldOnly
+        Do not enter a folder that others than Administrators and SYSTEM can change.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][System.IO.FileSystemInfo]$Item)
+    param(
+        [Parameter(Mandatory)][System.IO.FileSystemInfo]$Item,
+        [switch]$HeldOnly
+    )
 
     try {
         $isLink = $Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint
         if ($Item -is [System.IO.DirectoryInfo] -and -not $isLink) {
-            foreach ($child in $Item.GetFileSystemInfos()) { Remove-StagingItem -Item $child }
+            if ($HeldOnly) {
+                $held = Test-StagingFolderHeld -Path $Item.FullName
+                # Judged first, then read again: the listing of the parent may be out of date
+                $Item.Refresh()
+                $isLink = $Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint
+                if (-not $held -and -not $isLink) {
+                    Write-Verbose "Left in place, others can change it: $($Item.FullName)"
+                    return
+                }
+            }
+            if (-not $isLink) {
+                foreach ($child in $Item.GetFileSystemInfos()) { Remove-StagingItem -Item $child -HeldOnly:$HeldOnly }
+            }
         }
         if ($Item.Attributes -band [System.IO.FileAttributes]::ReadOnly -and -not $isLink) {
             $Item.Attributes = $Item.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly)
@@ -564,7 +614,9 @@ function Remove-ProtectedStagingDirectory {
     try {
         if (-not $Path -or [System.IO.Path]::GetFileName($Path) -cnotmatch $script:StagingNamePattern) { return }
         $folder = [System.IO.DirectoryInfo]::new($Path)
-        if ($folder.Exists) { Remove-StagingItem -Item $folder }
+        # Below the staging root the deletion runs with administrator rights
+        $held = [System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName($Path)) -eq $script:StagingRootName
+        if ($folder.Exists) { Remove-StagingItem -Item $folder -HeldOnly:$held }
     }
     catch {
         Write-Verbose "Cannot delete ${Path}: $($_.Exception.Message)"
