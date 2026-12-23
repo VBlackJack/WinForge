@@ -832,7 +832,7 @@ try {
     Write-Log -Message (Get-LocalizedString -Key 'profile.applications.total' -Parameters @{ Count = $applications.Count }) -Level 'Info'
 
 } catch {
-    Write-Log -Message (Get-LocalizedString -Key 'profile.not_found' -Parameters @{ Name = $ProfileName }) -Level 'Error'
+    Write-Log -Message (Get-LocalizedString -Key 'profile.load_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
     return (Stop-Deployment -ExitCode 1)
 }
 

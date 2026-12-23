@@ -13,8 +13,9 @@ is shown in the report. The PowerShell workbench can read this file.
 
 Execution history opens a GUI batch receipt from `%LocalAppData%\WinForge\state`.
 It shows outcomes and recorded version observations, then offers to retry only
-failed, skipped or unattempted items. New installation batches preserve catalog
-definitions so recovery survives subsequent catalog changes. Old receipts without
+failed, skipped or unattempted items. A retry installs an application only while its
+catalog entry equals the recorded one. Otherwise the message asks to select it again.
+An application that left the catalog is not installed. Old receipts without
 definitions require the application to remain in the catalog. Incomplete and
 unreadable receipts are retained for recovery; completed receipts remain subject
 to the existing retention period.

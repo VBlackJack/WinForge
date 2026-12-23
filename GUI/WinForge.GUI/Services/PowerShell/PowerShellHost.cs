@@ -66,7 +66,7 @@ internal static class PowerShellHost
     /// Where the only PowerShell 7 the application starts is installed.
     /// </summary>
     internal static string GetPowerShell7Path(string programFiles) =>
-        Path.Combine(programFiles, "PowerShell", "7", "pwsh.exe");
+        Path.Join(programFiles, "PowerShell", "7", "pwsh.exe");
 
     /// <summary>
     /// The PowerShell 7 of Program Files, or null when it is not installed there.
@@ -104,5 +104,5 @@ internal static class PowerShellHost
         "PowerShell " + (string.IsNullOrWhiteSpace(productVersion) ? "7" : productVersion.Trim().Split(' ')[0]);
 
     private static string GetWindowsPowerShellPath(string systemDirectory) =>
-        Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        Path.Join(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
 }

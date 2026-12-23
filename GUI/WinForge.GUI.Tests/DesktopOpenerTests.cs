@@ -138,11 +138,10 @@ public sealed class DesktopOpenerTests : IDisposable
     [InlineData(@"C:\Windows\notepad.exe")]
     public void OnlyAWebAddressIsALink(string address)
     {
-        foreach (bool sameUser in new[] { true, false })
+        foreach (InvalidOperationException refusal in new[] { true, false }.Select(
+            sameUser => Assert.Throws<InvalidOperationException>(
+                () => Opener(shell: true, sameUser).OpenLink(address))))
         {
-            InvalidOperationException refusal = Assert.Throws<InvalidOperationException>(
-                () => Opener(shell: true, sameUser).OpenLink(address));
-
             Assert.Equal(Format(Loc.Open_AddressRefused, address), refusal.Message);
         }
 

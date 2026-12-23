@@ -55,7 +55,7 @@ A profile can contain ID references:
 }
 ```
 
-Use objects with `AppId` when overriding an application's priority or required state. Existing inline application definitions are also supported by the profile loader. Keep inherited applications in their parent profile; child updates store the direct selection. GUI updates preserve `SystemConfig` and unedited custom properties.
+Use objects with `AppId` when overriding an application's priority or required state. Existing inline application definitions are also supported by the profile loader. Keep inherited applications in their parent profile; child updates store the direct selection. GUI updates preserve `SystemConfig` and unedited custom properties. The engine refuses unknown properties at the root of a profile. Custom values belong inside `SystemConfig` or an application entry.
 
 ## Maintenance
 

@@ -6,14 +6,19 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Avant de mettre à jour
+
+- **Vos propres profils** : la ligne de commande et les planifications refusent un profil qui ne respecte pas son schéma. Depuis la version 3.6.8, elles le chargeaient avec un simple avertissement. Le [guide utilisateur](Docs/USER_GUIDE.fr.md) donne une commande qui liste les profils refusés : lancez-la depuis la nouvelle version, après y avoir copié vos profils. Dans un profil que le menu en console a créé avec une seule application, mettez l'application entre crochets : `"Applications": ["VSCode"]`. Une planification créée avant garde l'ancien comportement tant que vous ne la recréez pas.
+
 ### Modifié
 
 - L'application ne lance PowerShell 7 que depuis `C:\Program Files\PowerShell\7`, sinon elle utilise Windows PowerShell. Un déploiement en ligne de commande ne continue lui aussi que dans ce PowerShell 7. Un PowerShell 7 installé depuis le Microsoft Store, ou par WinGet pour un seul compte, n'est plus lancé. Pour retrouver PowerShell 7, cliquez sur **Installer les outils** sur la page **Prérequis**. La page et le journal de l'application disent quand il manque.
+- Dans un profil, `Version` est facultatif et peut être `1.0`, `2026122301` ou `1.0.0-beta.1`, et `Name` accepte les caractères qu'un nom de fichier accepte.
 
 ### Sécurité
 
 - Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
-- Une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
+- Dans l'application, une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
 - Les liens, les journaux et les dossiers sont ouverts avec les droits du bureau. Quand WinForge ne peut pas savoir à qui est le bureau, il n'ouvre rien et affiche l'adresse ou le chemin, pour que vous l'ouvriez vous-même. Quand WinForge s'exécute avec un autre compte que celui du bureau, il les ouvre toujours lui-même, dans ce compte.
 
 ### Corrigé
@@ -21,6 +26,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
 - Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
+- Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement.
+- Quand un profil ne peut pas être chargé, la ligne de commande donne la raison au lieu de toujours dire qu'il est introuvable.
+- Le menu en console écrit un profil valide quand vous choisissez une seule application ou aucune.
+- Les messages affichent le nombre 0, et une valeur qui contient `$` n'est plus modifiée.
 - Les nombres d'applications et de profils du tableau de bord suivent une modification du catalogue et un profil enregistré, sans redémarrage.
 - Dans une fenêtre étroite, les filtres des Journaux et les boutons de profil d'Applications restent visibles, le badge de prérequis et les valeurs du tableau de bord sont entiers, et les descriptions des pages ne sont plus coupées.
 - Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.

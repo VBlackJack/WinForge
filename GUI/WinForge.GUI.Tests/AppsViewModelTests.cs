@@ -2398,6 +2398,39 @@ public class AppsViewModelTests
     }
 
     [Fact]
+    public async Task SaveProfile_WritesOnlyWhatTheProfileSchemaDeclares()
+    {
+        using TestProfilesDirectory profiles = new(("Base", [], ["Git.Git"]));
+        MockPowerShellBridge bridge = CreateMockBridge();
+        bridge.AvailableProfiles = ["Base"];
+        AppsViewModel viewModel = CreateViewModel(bridge, pathService: profiles.PathService);
+        await viewModel.InitializeAsync();
+        System.Reflection.MethodInfo method = typeof(AppsViewModel).GetMethod("SaveProfileAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        List<ApplicationModel> selection = [FindApp(viewModel, "Git.Git"), FindApp(viewModel, "Google.Chrome")];
+
+        await (Task)method.Invoke(viewModel, [new SaveProfileResult { ProfileName = "Web", Description = "d", ParentProfile = "Base" }, selection])!;
+
+        Assert.Null(viewModel.ErrorMessage);
+        DirectoryInfo? repository = new(AppContext.BaseDirectory);
+        while (repository != null && !File.Exists(Path.Join(repository.FullName, "Schemas", "deployment-profile.schema.json")))
+        {
+            repository = repository.Parent;
+        }
+
+        Assert.NotNull(repository);
+        using JsonDocument schema = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Join(repository.FullName, "Schemas", "deployment-profile.schema.json")));
+        JsonElement declared = schema.RootElement.GetProperty("properties");
+        using JsonDocument saved = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Join(profiles.PathService.UserProfilesDirectory, "Web.json")));
+        Assert.All(saved.RootElement.EnumerateObject(), property =>
+            Assert.True(declared.TryGetProperty(property.Name, out _), property.Name));
+        Assert.Matches(
+            declared.GetProperty("Version").GetProperty("pattern").GetString()!,
+            saved.RootElement.GetProperty("Version").GetString()!);
+    }
+
+    [Fact]
     public async Task UpdateCurrentProfile_ShouldKeepIdsThatLeftTheCatalogue()
     {
         using TestProfilesDirectory profiles = new(("Work", [], ["Git.Git", "Gone.App"]));

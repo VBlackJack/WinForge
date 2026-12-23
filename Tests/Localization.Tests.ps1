@@ -220,3 +220,56 @@ Describe 'Localization Module' {
         }
     }
 }
+
+Describe 'Parameter substitution of <Command>' -ForEach @(
+    @{ Command = 'Get-LocalizedString' }
+    @{ Command = 'Get-LogString' }
+) {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Core\Localization.psm1') -Force
+        Initialize-Localization -Locale 'en'
+
+        function Format-Text {
+            param([string]$Text, $Parameters)
+            & $Command -Key 'test.missing.key' -DefaultValue $Text -Parameters $Parameters
+        }
+    }
+
+    It 'Writes a Count of zero' {
+        Format-Text '{Count}' @{ Count = 0 } | Should -BeExactly '0'
+    }
+
+    It 'Replaces both placeholders when Count is <Label>' -ForEach @(
+        @{ Label = 'zero'; Value = 0; Expected = '0 of x' }
+        @{ Label = 'null'; Value = $null; Expected = ' of x' }
+    ) {
+        Format-Text '{Count} of {Name}' @{ Count = $Value; Name = 'x' } | Should -BeExactly $Expected
+    }
+
+    It 'Writes the value <Value> unchanged' -ForEach @(
+        @{ Value = '\\server\share$$' }
+        @{ Value = '$&' }
+        @{ Value = '$_' }
+        @{ Value = 'a$''b' }
+        @{ Value = 'a$`b' }
+        @{ Value = '$1' }
+    ) {
+        Format-Text '[{Value}]' @{ Value = $Value } | Should -BeExactly "[$Value]"
+    }
+
+    It 'Matches a placeholder written in another case' {
+        Format-Text '{name}' @{ Name = 'x' } | Should -BeExactly 'x'
+    }
+
+    It 'Leaves the text as it is with -Parameters $null' {
+        Format-Text '{Name}' $null | Should -BeExactly '{Name}'
+    }
+
+    It 'Writes a complete schema refusal when an error holds a dollar and a quote' {
+        $errors = "String 'a`$' does not match"
+
+        $text = & $Command -Key 'profile.validation.schema_failed' -Parameters @{ Path = 'p.json'; Errors = $errors }
+
+        $text | Should -BeExactly "Profile p.json does not match the schema: $errors"
+    }
+}
