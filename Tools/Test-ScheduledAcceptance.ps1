@@ -27,6 +27,8 @@
     Root of the extracted release package.
 .PARAMETER ReportDirectory
     Receives the JSON report, the summary, the task information and the logs of the SYSTEM run.
+    When a run does not end in time, also receives blocked-run.txt (processes of the task, their
+    TCP connections, Windows Installer events) and chocolatey-logs; "-second" for the second run.
 .PARAMETER IdentityPath
     The package-identity.json written by Expand-DownloadedRelease.ps1, repeated in the report.
 .PARAMETER RunTimeoutSeconds
@@ -75,6 +77,14 @@ $UninstallKeys = $MachineUninstallKeys + "HKCU:\$UninstallSubKey" + $SystemUnins
 $ExplorerAdvancedSubKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 # 7-Zip is preinstalled on runner images with these packages; removing the program leaves them
 $StaleChocolateyPackages = @('7zip', '7zip.install', '7zip.portable')
+# What is kept of a run that does not end. The launcher is the program of the task's command line
+$LauncherName = 'Start-ScheduledRun.ps1'
+# Listed even outside the tree of the task: their parent may be gone, or a service
+$InstallerProcessNames = @('msiexec.exe', 'choco.exe', 'winget.exe')
+$InstallerEventMinutes = 30
+$BlockedRunName = 'blocked-run'
+$ChocolateyLogName = 'chocolatey-logs'
+$SecondRunSuffix = '-second'
 
 function Test-ScheduledAcceptanceHost {
     [OutputType([bool])]
@@ -338,6 +348,149 @@ function Wait-ScheduledRun {
         Result = if ($ended) { [long]$info.LastTaskResult } else { $null }
         Info = $info
         Duration = $watch.Elapsed.ToString('hh\:mm\:ss')
+    }
+}
+
+function Test-ChildProcess {
+    # A parent id may have been used again: a process older than its parent is not its child
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Parent, [Parameter(Mandatory)]$Process)
+    if ($Process.ParentProcessId -ne $Parent.ProcessId) { return $false }
+    return $null -eq $Parent.CreationDate -or $null -eq $Process.CreationDate -or $Process.CreationDate -ge $Parent.CreationDate
+}
+
+function Select-BlockedProcess {
+    # The launcher's processes and their descendants, then the installers not met on the way
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Process,
+        [Parameter(Mandatory)][string]$LauncherName,
+        [Parameter(Mandatory)][string[]]$InstallerName
+    )
+    # Oldest first, so that an ancestor is met before its descendants
+    $all = @($Process | Sort-Object CreationDate, ProcessId)
+    $starts = @($all | Where-Object { "$($_.CommandLine)".Contains($LauncherName) } | ForEach-Object { @{ Process = $_; InTask = $true } })
+    $starts += @($all | Where-Object { $InstallerName -contains $_.Name } | ForEach-Object { @{ Process = $_; InTask = $false } })
+    # Also what ends a cycle of parents
+    $seen = [System.Collections.Generic.HashSet[long]]::new()
+    foreach ($start in $starts) {
+        $pending = [System.Collections.Generic.Stack[object]]::new()
+        $pending.Push([pscustomobject]@{ Process = $start.Process; Depth = 0; InTask = $start.InTask })
+        while ($pending.Count) {
+            $entry = $pending.Pop()
+            if (-not $seen.Add([long]$entry.Process.ProcessId)) { continue }
+            $entry
+            $children = @($all | Where-Object { Test-ChildProcess -Parent $entry.Process -Process $_ })
+            [array]::Reverse($children)
+            foreach ($child in $children) {
+                $pending.Push([pscustomobject]@{ Process = $child; Depth = $entry.Depth + 1; InTask = $entry.InTask })
+            }
+        }
+    }
+}
+
+function Get-ProcessTreeLine {
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Process,
+        [Parameter(Mandatory)][string]$LauncherName,
+        [Parameter(Mandatory)][string[]]$InstallerName
+    )
+    $entries = @(Select-BlockedProcess -Process $Process -LauncherName $LauncherName -InstallerName $InstallerName)
+    if (-not @($entries | Where-Object InTask).Count) { "No process has $LauncherName in its command line." }
+    $outside = $false
+    foreach ($entry in $entries) {
+        if (-not $entry.InTask -and -not $outside) {
+            $outside = $true
+            'Installers outside the tree of the task:'
+        }
+        $item = $entry.Process
+        $started = if ($item.CreationDate) { $item.CreationDate.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture) } else { 'unknown' }
+        # Kernel and user time are counted in units of 100 ns
+        $seconds = ([double]$item.KernelModeTime + [double]$item.UserModeTime) / [timespan]::TicksPerSecond
+        $command = if ($item.CommandLine) { $item.CommandLine -replace '\r?\n', ' ' } else { $item.Name }
+        [string]::Format([cultureinfo]::InvariantCulture, '{0}pid={1} parent={2} started={3} cpu={4:0.0}s {5}',
+            ('  ' * $entry.Depth), $item.ProcessId, $item.ParentProcessId, $started, $seconds, $command)
+    }
+}
+
+function Get-BlockedConnectionLine {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Process)
+    $ids = @(Select-BlockedProcess -Process $Process -LauncherName $LauncherName -InstallerName $InstallerProcessNames |
+            ForEach-Object { $_.Process.ProcessId })
+    $lines = @(Get-NetTCPConnection -ErrorAction Stop | Where-Object { $ids -contains $_.OwningProcess } |
+            ForEach-Object { "pid=$($_.OwningProcess) $($_.State) $($_.RemoteAddress):$($_.RemotePort)" })
+    if ($lines.Count) { $lines } else { 'none' }
+}
+
+function Get-InstallerEventLine {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][int]$Minutes)
+    $filter = @{ LogName = 'Application'; ProviderName = 'MsiInstaller'; StartTime = (Get-Date).AddMinutes(-$Minutes) }
+    try {
+        $found = @(Get-WinEvent -FilterHashtable $filter -ErrorAction Stop)
+    } catch {
+        # An empty answer is an error for this command
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+        return 'none'
+    }
+    foreach ($item in $found) {
+        $time = $item.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture)
+        "$time $($item.Id) $(@("$($item.Message)" -split '\r?\n')[0])"
+    }
+}
+
+function Copy-ChocolateyLog {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$ChocolateyRoot, [Parameter(Mandatory)][string]$Destination)
+    $source = Join-Path $ChocolateyRoot 'logs'
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "No folder $source" }
+    $null = New-Item -ItemType Directory -Force -Path $Destination -ErrorAction Stop
+    # One file that refuses the copy must not keep the others back
+    $refused = @()
+    Copy-Item -Path (Join-Path $source '*') -Destination $Destination -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable refused
+    if ($refused.Count) { throw "Copy incomplete: $($refused -join '; ')" }
+    "copied to $Destination"
+}
+
+function Add-BlockedRunPart {
+    # Each part is on its own: its error takes its place in the file
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][scriptblock]$Collect
+    )
+    $lines = try { @(& $Collect) } catch { "Not collected: $($_.Exception.Message)" }
+    Add-Content -LiteralPath $Path -Value (@("== $Title ==") + @($lines) + '') -Encoding utf8 -ErrorAction Stop
+}
+
+function Save-BlockedRun {
+    # Why a run does not end, kept before anything is stopped. The command lines may hold secrets:
+    # the script refuses every machine that is not disposable (Test-ScheduledAcceptanceHost).
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][string]$ChocolateyRoot,
+        [string]$Suffix = ''
+    )
+    try {
+        $path = Join-Path $Directory "$BlockedRunName$Suffix.txt"
+        $null = New-Item -ItemType File -Force -Path $path -ErrorAction Stop
+        # The processes and connections first: they may be gone a moment later
+        Add-BlockedRunPart -Path $path -Title 'Processes of the task and installers' -Collect {
+            Get-ProcessTreeLine -Process @(Get-CimInstance Win32_Process -ErrorAction Stop) -LauncherName $LauncherName -InstallerName $InstallerProcessNames
+        }
+        Add-BlockedRunPart -Path $path -Title 'TCP connections of these processes' -Collect {
+            Get-BlockedConnectionLine -Process @(Get-CimInstance Win32_Process -ErrorAction Stop)
+        }
+        Add-BlockedRunPart -Path $path -Title "Windows Installer events of the last $InstallerEventMinutes minutes" -Collect {
+            Get-InstallerEventLine -Minutes $InstallerEventMinutes
+        }
+        Add-BlockedRunPart -Path $path -Title 'Chocolatey logs' -Collect {
+            Copy-ChocolateyLog -ChocolateyRoot $ChocolateyRoot -Destination (Join-Path $Directory "$ChocolateyLogName$Suffix")
+        }
+    } catch {
+        # Never in the place of the failure it describes
+        Write-Warning "The blocked run could not be recorded: $($_.Exception.Message)"
     }
 }
 
@@ -620,12 +773,13 @@ function Get-RunLogLine {
 
 function Invoke-ScheduledRun {
     # Starts the schedule, waits for its end and reads the logs that this run wrote
-    param([Parameter(Mandatory)]$Task, [Parameter(Mandatory)][string]$TaskPath, [Parameter(Mandatory)][string]$InfoName)
+    param([Parameter(Mandatory)]$Task, [Parameter(Mandatory)][string]$TaskPath, [Parameter(Mandatory)][string]$InfoName, [string]$Suffix = '')
     $known = @(Get-DeploymentLogName)
     $startedAt = Get-Date
     Start-ScheduledDeployment -Id $Task.Id
     $run = Wait-ScheduledRun -TaskName $Task.TaskName -TaskPath $TaskPath -StartedAt $startedAt -TimeoutSeconds $RunTimeoutSeconds `
         -PollSeconds $PollSeconds -PendingResult $PendingTaskResults -OnPoll { Copy-SystemLog }
+    if (-not $run.Ended) { Save-BlockedRun -Directory $reportRoot -ChocolateyRoot $chocolateyRoot -Suffix $Suffix }
     # Times as text: Windows PowerShell writes a date in JSON as a number
     [ordered]@{ LastRunTime = "$($run.Info.LastRunTime)"; LastTaskResult = $run.Info.LastTaskResult; NextRunTime = "$($run.Info.NextRunTime)" } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reportRoot $InfoName) -Encoding utf8
@@ -801,7 +955,7 @@ try {
     }
     if ($WindowsPowerShell) {
         # A task that is still running would not be started again
-        $second = if ($ended) { Invoke-ScheduledRun -Task $task -TaskPath $taskFolder -InfoName 'scheduled-task-info-second.json' }
+        $second = if ($ended) { Invoke-ScheduledRun -Task $task -TaskPath $taskFolder -InfoName 'scheduled-task-info-second.json' -Suffix $SecondRunSuffix }
         if ($second) {
             $report.Measurements['Second run'] = "$($second.Duration), task result $($second.Info.LastTaskResult)"
             $report.Measurements['Log of the second run'] = ($second.Logs | ForEach-Object FullName) -join '; '
