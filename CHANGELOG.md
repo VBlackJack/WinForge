@@ -10,19 +10,30 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - **Your own profiles**: the command line and the schedules refuse a profile that does not match its schema. Since version 3.6.8 they loaded it with only a warning. The [user guide](Docs/USER_GUIDE.md) gives a command that lists the refused profiles: run it from the new version, after you have copied your profiles there. In a profile that the console menu made with one application, put the application in brackets: `"Applications": ["VSCode"]`. A schedule made earlier keeps the old behaviour until you create it again.
 
+### Added
+
+- A schedule installs applications that only WinGet offers; applications of the Store only, offered for one account or delivered as a ZIP file are still reported as failed ([details](Docs/USER_GUIDE.md#scheduled-deployments)).
+
 ### Changed
 
 - The application starts PowerShell 7 only from `C:\Program Files\PowerShell\7`, else it uses Windows PowerShell. A command-line deployment also continues only in that PowerShell 7. A PowerShell 7 installed from the Microsoft Store, or by WinGet for one account, is no longer started. To get PowerShell 7 back, click **Install tools** on the **Prerequisites** page. The page and the log of the application say when it is missing.
 - In a profile, `Version` is optional and can be `1.0`, `2026122301` or `1.0.0-beta.1`, and `Name` accepts the characters that a file name accepts.
 
+### Removed
+
+- The old code that updated WinForge from its own console menu. No menu led there, so nothing visible changes.
+
 ### Security
 
+- A schedule runs WinGet only from its package folder, after a check of its owner and rights, its signature, its version, the Visual C++ runtime and the temporary folder.
 - An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
 - In the application, an installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
 - Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it still opens them itself, in that account.
 
 ### Fixed
 
+- A command-line deployment and **Install tools** install PowerShell 7 for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11. The PowerShell 7 entry of App Catalog still installs what WinGet chooses: before you create a schedule, use **Install tools** instead.
+- A Microsoft Store application in a schedule fails at once with the reason, instead of opening a Store page that nobody sees.
 - A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
 - Accents in the messages that the installation scripts give back to the application are no longer lost.
@@ -35,10 +46,6 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
 - Settings shows the result of each action at the bottom of the page, in every tab, and a screen reader says it. The reason for a refused schedule was often only in the **About** tab, on one line that could be cut and with a green icon. An error now has a red icon and a long message is whole. The message goes when you change tab or page. When the schedules cannot be listed, the reason is above the list.
 - The French header "Journaux" of the application list is whole, and a date chosen in Logs is shown in its short form.
-
-### Removed
-
-- The old code that updated WinForge from its own console menu. No menu led there, so nothing visible changes.
 
 ## [2026122301] - 2026-12-23
 

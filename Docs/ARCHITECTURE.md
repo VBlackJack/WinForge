@@ -156,6 +156,17 @@ not come from a place that a standard user can change.
   why a program that is there is not run. Both are empty when Chocolatey is absent.
 - `Resolve-DetectionProgram` applies the same rule to a detection command that names `choco`.
   A refused Chocolatey counts as installed, with an unknown version.
+- `Core/PackagedProgramTrust.psm1` judges a program of a Microsoft package before an account
+  without a profile runs it. `Get-RunnableWinGet` is how the engine finds WinGet. A session that
+  is not SYSTEM runs `winget` by name. A schedule never uses that name: its prerequisites use
+  Chocolatey, or a direct download for PowerShell 7, and the engine takes `winget.exe` from
+  the package folder of App Installer below `Program Files\WindowsApps`, and runs it only after a
+  check of the version, the owner and rights of the folder and its parents, the Microsoft
+  signature, the Visual C++ runtime and the temporary folder. The path holds the version and
+  changes with each update of the package: it is asked for each time and never stored.
+- For SYSTEM, the sources of an application are tried in this order: Chocolatey, direct download,
+  WinGet, Store. What a schedule installed before WinGet was reachable keeps being installed the
+  same way, and Microsoft does not support the WinGet command line for SYSTEM.
 - `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs` and `ChocolateyProgramService.cs` apply
   the same rules in the GUI. Change both sides together.
 - `GUI/WinForge.GUI/Services/PowerShell/PowerShellHost.cs` holds the one rule that picks the

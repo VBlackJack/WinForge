@@ -448,6 +448,15 @@ Describe 'Release acceptance workflow' {
         [regex]::Matches($script:Workflow, '-RunId \$env:RUN_ID -ArtifactName \$env:ARTIFACT_NAME').Count | Should -Be 2
     }
 
+    It 'brings PowerShell 7 up to date with the installer that the deployment asks for' {
+        # Otherwise the deployment could upgrade the pwsh that runs the harness
+        $module = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Modules\Prerequisites.psm1') -Raw
+        $module -match "\`$script:PowerShell7InstallerType = '(\w+)'" | Should -BeTrue
+        $type = $Matches[1]
+        $call = [regex]::Match($script:Workflow, 'winget install --id Microsoft\.PowerShell [^\r\n]*').Value
+        $call | Should -Match ([regex]::Escape("--exact --source winget --installer-type $type "))
+    }
+
     It 'leaves the deployment and its job enough time' {
         $script:Workflow -match '(?s)Engine acceptance.*?timeout-minutes: (\d+)' | Should -BeTrue
         [int]$Matches[1] | Should -BeGreaterOrEqual 120

@@ -200,6 +200,7 @@ $script:Timeouts = @{
     ProcessStart                = 60     # 1 minute
     ApiRequest                  = 30     # 30 seconds
     OfficeDetection             = 120    # 2 minutes
+    WinGetQuery                 = 180    # 3 minutes, each query of WinGet run by SYSTEM
 }
 
 # === PARALLEL EXECUTION LIMITS ===
@@ -240,6 +241,8 @@ $script:ExitCodes = @{
         Downgrade                   = -1978334962   # 0x8A15010E
         InstalledVersionUnknown     = -1978335152   # 0x8A150050
         PackagePinned               = -1978335128   # 0x8A150068
+        BlockedByPolicy             = -1978335174   # 0x8A15003A
+        ArchiveExtractFailed        = -1978335140   # 0x8A15005C
     }
     Chocolatey = @{
         Success                     = 0

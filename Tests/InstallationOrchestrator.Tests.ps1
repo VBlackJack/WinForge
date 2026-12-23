@@ -677,6 +677,7 @@ Describe 'Orchestrator with a refused choco' {
         Mock Write-Status { } -ModuleName InstallationMethods
         Mock Test-CommandExists { $true } -ModuleName InstallationOrchestrator
         Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
         Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName InstallationOrchestrator
         Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' } } -ModuleName InstallationMethods
         # Winget does not know the package

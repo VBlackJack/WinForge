@@ -435,6 +435,7 @@ Describe 'InstallationMethods Mock-Based Tests' {
     Context 'Winget community source isolation' {
         It 'accepts native success with a locked version and unavailable observed version' {
             Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+            Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
             Mock Get-InstalledAppVersion { $null } -ModuleName InstallationMethods
             Mock Invoke-NativeCommandUtf8 { @{ ExitCode=0; Output='Successfully installed' } } -ModuleName InstallationMethods
             $result = @(Install-ViaWinget -PackageId 'Fixture.Id' -Version '24.09' -MaxRetries 1)
@@ -446,6 +447,7 @@ Describe 'InstallationMethods Mock-Based Tests' {
 
         It 'does not query Store during installation or failure verification' {
             Mock Test-CommandExists { $true } -ModuleName InstallationMethods
+            Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
             Mock Invoke-NativeCommandUtf8 { @{ ExitCode=-1978335138; Output='' } } -ModuleName InstallationMethods
             $result = @(Install-ViaWinget -PackageId 'Fixture.Id' -MaxRetries 1)
             $result[-1] | Should -BeFalse
@@ -458,7 +460,7 @@ Describe 'InstallationMethods Mock-Based Tests' {
 
     Context 'Install-ViaWinget - Winget Unavailable' {
         BeforeEach {
-            Mock Test-CommandExists { return $false } -ParameterFilter { $Name -eq 'winget' } -ModuleName InstallationMethods
+            Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
             Mock Get-LocalizedString { return $Key } -ModuleName InstallationMethods
         }
 
@@ -467,9 +469,9 @@ Describe 'InstallationMethods Mock-Based Tests' {
             $result | Should -BeFalse
         }
 
-        It 'Should call Test-CommandExists to check for winget' {
+        It 'Should ask which winget may be run' {
             Install-ViaWinget -PackageId 'Test.Package'
-            Should -Invoke -CommandName Test-CommandExists -ModuleName InstallationMethods -Times 1 -ParameterFilter { $Name -eq 'winget' }
+            Should -Invoke -CommandName Get-RunnableWinGet -ModuleName InstallationMethods -Times 1
         }
     }
 
@@ -511,7 +513,7 @@ Describe 'InstallationMethods Mock-Based Tests' {
     Context 'Install-ViaStore - Non-Sandbox with Winget Unavailable' {
         BeforeEach {
             Mock Test-IsWindowsSandbox { return $false } -ModuleName InstallationMethods
-            Mock Test-CommandExists { return $false } -ParameterFilter { $Name -eq 'winget' } -ModuleName InstallationMethods
+            Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName InstallationMethods
             Mock Get-LocalizedString { return $Key } -ModuleName InstallationMethods
             Mock Write-Output { } -ModuleName InstallationMethods
             # Mock Start-Process to prevent opening the Store URI

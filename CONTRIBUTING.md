@@ -60,6 +60,7 @@ WinForge/
 │   ├── PluginManager.psm1  # Plugin system
 │   ├── DirectoryTrust.psm1 # Who can change a folder, protected folders
 │   ├── ChocolateyTrust.psm1 # The only way to run Chocolatey
+│   ├── PackagedProgramTrust.psm1 # Which WinGet may be run, and how
 │   └── RestApiServer.psm1  # REST API
 ├── Modules/                 # Feature modules
 │   ├── InstallationOrchestrator.psm1
@@ -169,9 +170,10 @@ $timeout = Get-DownloadTimeout
 
 ### Chocolatey, catalog and new modules
 
-Tests check the first two rules.
+Tests check the first three rules.
 
 - Never start `choco` by its name. Call `Get-RunnableChocolatey` from `Core/ChocolateyTrust.psm1`, run the `Program` it returns, and report its `Refusal`.
+- Never start `winget` by its name. Call `Get-RunnableWinGet` from `Core/PackagedProgramTrust.psm1`, run its `Program`, add its `ScopeArguments` and report its `Refusal`. The lines that still use the name are listed in `Tests/WinGetAsSystem.Tests.ps1`.
 - After a change of `Apps/Database/applications.json`, run `.\Tools\Update-WizardCatalogue.ps1`.
 - Declare a new module in `Tools/Generate-ModuleManifests.ps1`, then run the script to create its manifest.
 

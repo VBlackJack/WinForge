@@ -76,7 +76,7 @@ profiles must be in the same folder.
 WinForge refuses a profile that does not match its schema, shows the reason and
 returns 1. Its parent profiles are checked too. The application itself does not
 make this check: it can show or schedule a profile that the command line refuses.
-The schedule is then created, but its run ends with code 1 and installs nothing.
+The schedule is then created, but its run ends with code 1 and installs no application.
 To list the refused profiles of the `Profiles` folder and of the application, run
 this from the WinForge folder. It prints nothing when every profile is valid:
 
@@ -224,7 +224,22 @@ The task runs as SYSTEM, so it does not run the installation folder. Scheduling 
 
 A scheduled deployment installs the applications of the profile and, like the command line, Chocolatey, the default runtimes and Java. It never applies Windows settings, the Start menu or the startup blacklist. A deployment started from the application does not apply them either: use the command line with `-ApplySystemConfig` or `-ApplyStartupBlacklist`. If the PC is off at the chosen time, Windows starts the deployment as soon as it can afterwards. A run is stopped after 4 hours.
 
-SYSTEM does not find WinGet, and the Microsoft Store source uses WinGet too. In a schedule, an application that has only these two sources is not installed: it is reported as failed in the log, the run goes on, and it ends with code 1. If it is already installed for all users, SYSTEM sees it and it is not a failure. If it is installed for one account only, or as a Store application, SYSTEM does not see it and reports it as failed at each run. The **Sources** column of App Catalog shows the sources of each application. In the Base profile, which the other shipped profiles inherit, this concerns PowerToys, Quick Assist, Windows Terminal, Windows Terminal Preview, System Informer and WiFi Analyzer: install them from the application or the command line, and schedule your own profile without them, so that the run does not end with code 1.
+A schedule can install applications that only WinGet offers, for all users of the PC. WinGet is used after Chocolatey and direct download. Microsoft does not support the WinGet command line for the SYSTEM account: WinForge uses it because it was tried on Windows 11 ARM64 and Windows Server 2025, and an application it cannot install is reported as failed. Windows 11 x64 and Windows 10 were not measured.
+
+Of the 43 applications that have only WinGet or the Microsoft Store, SYSTEM installed 15 on both systems, and Windows Terminal Preview on Windows 11 ARM64 only (measured on 2026-12-23). Visual C++ 2015-2022 x86 and Windows Terminal were already there on both, and SYSTEM saw them. The other 25 stay out:
+
+- Microsoft Store only (5): Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter, Microsoft PC Manager.
+- Offered for one account only (6): Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe.
+- Delivered as a ZIP file, which WinGet cannot extract for SYSTEM (13): AI Shell and 12 NirSoft tools (FullEventLogView, HashMyFiles, LastActivityView, NetworkInterfacesView, SearchMyFiles, ShellExView, TurnedOnTimesView, UninstallView, USBDeview, WhatIsHang, WifiInfoView, Wireless Network Watcher).
+- Codex CLI, which needs another application delivered as a ZIP file.
+
+A schedule reports them as failed in the log, with the reason, unless Windows already has them. The run goes on and ends with code 1. Some applications finish at the next sign-in of each account: Windows packages, and GitHub Desktop, which installs itself then.
+
+For this, the PC needs App Installer (WinGet) 1.26.510 or later, which arrives after a first sign-in to Windows, and Visual C++ x64, which the schedule installs before the applications. SYSTEM usually does not see an application installed for one account only, a Store application included, unless Windows provides it to all accounts. The schedule then tries to install it for all users. When that works, the copy of the account stays. When it does not, the application is reported as failed, at each run. The **Sources** column of App Catalog shows the sources of each application.
+
+In the Base profile, which the other shipped profiles inherit, a schedule installs PowerToys and System Informer, and Windows Terminal Preview on Windows 11 ARM64. Windows 11 already has Windows Terminal and Quick Assist, and the schedule sees them. WiFi Analyzer comes only from the Store and is reported as failed, and so is Quick Assist when Windows does not have it. Install them from the application or the command line, and schedule your own profile without them, so that the run does not end with code 1.
+
+A schedule made with an earlier version keeps the earlier engine: create it again.
 
 Scheduling is refused when a folder under `%ProgramData%\WinForgeProtected` is owned by another account, or can be changed by anybody other than administrators and SYSTEM. The message names the folder: an administrator must delete it, then create the schedules again. Schedules made by an earlier version read their profile from `%ProgramData%\WinForge\ScheduledProfiles`. New schedules do not use that folder, and WinForge never changes it, even when such a schedule is removed. Keep it, and the old installation folder, until you have recreated these schedules; an administrator can then delete it.
 

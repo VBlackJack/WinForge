@@ -6,7 +6,8 @@
     High-level orchestration logic for application installation.
 
     This module coordinates installation across multiple sources:
-    - Sequential installation with fallback (Winget -> Chocolatey -> Store -> DirectDownload)
+    - Sequential installation with fallback (Winget -> Chocolatey -> Store -> DirectDownload);
+      a session of SYSTEM uses Chocolatey -> DirectDownload -> Winget -> Store
     - Parallel installation for PowerShell 7+
     - Rollback execution (state tracking delegated to StateManager.psm1)
     - Environment restriction checking
@@ -116,6 +117,12 @@ if (-not (Get-Command -Name Get-CachedWingetList -ErrorAction SilentlyContinue))
 
 # Only a judged choco is run
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1') -ErrorAction Stop
+# Only a judged winget is run by SYSTEM
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1') -ErrorAction Stop
+
+# Order for an installation for all accounts: what a schedule installed before winget was
+# reachable keeps being installed the same way, and Microsoft does not support winget as SYSTEM
+$script:MachineScopeMethodOrder = @('Chocolatey', 'DirectDownload', 'Winget', 'Store')
 
 # === TIMEOUT CONFIGURATION ===
 # Import TimeoutSettings and StateManager modules for centralized configuration
@@ -231,10 +238,15 @@ function Invoke-Rollback {
         try {
             switch ($app.Method) {
                 'Winget' {
-                    if ($app.Identifier -and (Get-Command winget -ErrorAction SilentlyContinue)) {
-                        $wingetArgs = @('uninstall', '--id', $app.Identifier, '--silent', '--accept-source-agreements')
-                        $process = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList $wingetArgs -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
-                        $uninstalled = ($null -ne $process -and $process.ExitCode -eq 0)
+                    if ($app.Identifier) {
+                        $winget = Get-RunnableWinGet
+                        # Caught below, as for Chocolatey
+                        if ($winget.Refusal) { throw [System.UnauthorizedAccessException]::new($winget.Refusal) }
+                        if ($winget.Program) {
+                            $wingetArgs = @('uninstall', '--id', $app.Identifier, '--silent', '--accept-source-agreements') + $winget.ScopeArguments
+                            $process = Invoke-NativeCommandUtf8 -FilePath $winget.Program -ArgumentList $wingetArgs -TimeoutSeconds $script:DefaultInstallTimeoutSeconds
+                            $uninstalled = ($null -ne $process -and $process.ExitCode -eq 0)
+                        }
                     }
                 }
                 'Chocolatey' {
@@ -400,6 +412,7 @@ function Invoke-InstallationMethodSequence {
     <#
     .SYNOPSIS
         Tries installation methods in sequence: Winget -> Chocolatey -> Store -> DirectDownload.
+        A session of SYSTEM uses Chocolatey -> DirectDownload -> Winget -> Store.
 
     .DESCRIPTION
         Orchestrates installation attempts across multiple package managers,
@@ -619,6 +632,9 @@ function Invoke-InstallationMethodSequence {
             throw 'Invalid source lock: method, identifier and version must match a supported catalog source.'
         }
         $installMethods = @($installMethods | Where-Object { $_.Name -eq $sourceLock.Method })
+    }
+    if ((Get-RunnableWinGet).MachineScope) {
+        $installMethods = @(foreach ($name in $script:MachineScopeMethodOrder) { $installMethods | Where-Object { $_.Name -eq $name } })
     }
     # One budget for all sources (see Get-InstallTimeBudget).
     $deadline = [datetime]::UtcNow.AddSeconds((Get-InstallTimeBudget))
@@ -928,7 +944,8 @@ function Install-Application {
         1. Checking environment restrictions
         2. Verifying if already installed (skip or upgrade based on ForceUpdate)
         3. Using custom install methods (WindowsFeature/Capability) if specified
-        4. Trying standard methods in sequence (Winget -> Chocolatey -> Store -> DirectDownload)
+        4. Trying standard methods in sequence (Winget -> Chocolatey -> Store -> DirectDownload;
+           a session of SYSTEM uses Chocolatey -> DirectDownload -> Winget -> Store)
 
     .PARAMETER Application
         The application object containing installation sources and configuration.
