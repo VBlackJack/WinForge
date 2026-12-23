@@ -95,7 +95,7 @@ public class ProfileManagementServiceImpl : IProfileManagementService
             throw new FileNotFoundException($"Profile not found: {profileName}");
         }
 
-        string jsonContent = await File.ReadAllTextAsync(profilePath);
+        string jsonContent = await ProfileTextReader.ReadAsync(profilePath);
         using JsonDocument document = JsonDocument.Parse(jsonContent);
         JsonElement root = document.RootElement;
 
@@ -222,7 +222,7 @@ public class ProfileManagementServiceImpl : IProfileManagementService
 
             string? sourcePath = ResolveProfilePath(profileName);
             ProfileJsonWriter.Write(profilePath, profileObj,
-                sourcePath == null ? null : File.ReadAllText(sourcePath));
+                sourcePath == null ? null : ProfileTextReader.Read(sourcePath));
         });
     }
 
@@ -239,7 +239,7 @@ public class ProfileManagementServiceImpl : IProfileManagementService
             throw new FileNotFoundException($"Profile not found: {profileName}");
         }
 
-        string jsonContent = await File.ReadAllTextAsync(profilePath);
+        string jsonContent = await ProfileTextReader.ReadAsync(profilePath);
         using JsonDocument document = JsonDocument.Parse(jsonContent);
         JsonElement root = document.RootElement;
 
