@@ -23,9 +23,7 @@ Note de livraison : les correctifs de cette campagne sont inclus dans `v20260908
 - [Identité du candidat](candidate.json) : empreinte identique côté hôte et invité,
   résultats de régression locaux. [Identité R8](candidate-r8.json) : candidat
   précédent, avant la dernière correction de placement du panneau d'erreur.
-- Le registre canonique des actions reste Datacron `_memory/projects/win11forge.md`,
-  section `Backlog canonique après v2026090703 - réconciliation 2026-09-08`.
-  Ce dossier contient les preuves et ne crée pas une seconde liste d'actions.
+- Ce dossier contient les preuves et ne crée pas une seconde liste d'actions.
 
 Le lot comporte 21 essais : 20 installations avec version détectée indépendamment
 et une détection de version incomplète (VLC). La matrice représente 195 applications

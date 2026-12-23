@@ -311,7 +311,6 @@
         }
       ],
       "EditorFitsWorkArea": true,
-      "AudioLocalPath": "G:\\VM\\WinForge-Recette\\results\\speech-final-audio-r8\\loopback.wav",
       "AudioSha256": "351F48094AB3D9B9105F8B456BC707BE16AB26D76141AA3166B7C081CFC2091A",
       "AudioSeconds": 470.7,
       "Transcript": [
@@ -911,7 +910,6 @@
         }
       ],
       "EditorFitsWorkArea": true,
-      "AudioLocalPath": "G:\\VM\\WinForge-Recette\\results\\speech-final-audio-r9\\loopback.wav",
       "AudioSha256": "9B176182E6F9739A5B92C98149C5C9D026C0AC7E26F6B76C55D3026CFE316C4C",
       "AudioSeconds": 148.67,
       "Transcript": [

@@ -23,9 +23,7 @@ Delivery note: the fixes from this campaign are included in `v2026090801`. Unpub
 - [Candidate identity](candidate.json): matching host/guest executable hash and
   local regression results. [R8 identity](candidate-r8.json) identifies the preceding
   candidate used before the final error-panel placement correction.
-- The canonical action register is Datacron `_memory/projects/win11forge.md`,
-  section `Backlog canonique après v2026090703 - réconciliation 2026-09-08`.
-  This directory contains evidence and does not allocate a second set of actions.
+- This directory contains evidence and does not allocate a second set of actions.
 
 The catalog lot contains 21 trials: 20 installations with independently detected
 versions and one incomplete version detection (VLC). The matrix covers 195
