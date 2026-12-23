@@ -716,6 +716,100 @@ Describe 'ScheduledDeployment protected engine copy' {
         Should -Invoke Register-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
         @(Get-ChildItem $script:SnapshotRoot).Count | Should -Be 0
     }
+
+    It 'starts the task with <Label>' -ForEach @(
+        @{ Label = 'the PowerShell 7 of Program Files when it is there'; HasSeven = $true }
+        @{ Label = 'the Windows PowerShell of the system folder without PowerShell 7'; HasSeven = $false }
+    ) {
+        $script:HasSeven = $HasSeven
+        Mock Test-Path { $script:HasSeven } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -like '*\PowerShell\7\pwsh.exe' }
+        $script:Registered = $null
+        Mock Register-ScheduledTask { $script:Registered = $Action } -ModuleName ScheduledDeployment
+
+        $null = & $script:NewSchedule
+
+        $expected = if ($HasSeven) { Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell\7\pwsh.exe' }
+        else { Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe' }
+        $script:Registered.Execute | Should -BeExactly $expected
+        $script:Registered.Arguments | Should -BeLike '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File *'
+    }
+
+    It 'registers nothing and names both places when neither PowerShell is there' {
+        Mock Test-Path { $false } -ModuleName ScheduledDeployment -ParameterFilter {
+            $LiteralPath -like '*\PowerShell\7\pwsh.exe' -or $LiteralPath -like '*\WindowsPowerShell\v1.0\powershell.exe' }
+
+        { & $script:NewSchedule } | Should -Throw '*PowerShell was not found*\PowerShell\7\pwsh.exe*\WindowsPowerShell\v1.0\powershell.exe*'
+
+        Should -Invoke Register-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+        @(Get-ChildItem $script:SnapshotRoot).Count | Should -Be 0
+    }
+
+    It 'gives the reason <Reason> for a task <Label>' -ForEach @(
+        @{ Label = 'whose program is gone'; Own = $true; Present = $false; Reason = 'MissingProgram' }
+        @{ Label = 'whose program is there'; Own = $true; Present = $true; Reason = '' }
+        @{ Label = 'that is unprotected and whose program is gone'; Own = $false; Present = $false; Reason = 'Unprotected' }
+        @{ Label = 'that is unprotected'; Own = $false; Present = $true; Reason = 'Unprotected' }
+    ) {
+        $directory = if ($Own) { Join-Path $script:SnapshotRoot 'abcd1234' } else { 'C:\Tools\WinForge' }
+        $program = Join-Path $TestDrive "program $([guid]::NewGuid().ToString('N')).exe"
+        if ($Present) { 'x' | Set-Content -LiteralPath $program }
+        $script:Task = [pscustomobject]@{
+            TaskName = 'WinForge_Deployment_abcd1234'; State = 'Ready'; Description = ''; Triggers = @()
+            Actions = @([pscustomobject]@{
+                    Execute = $program; WorkingDirectory = (Join-Path $directory 'Engine')
+                    Arguments = "-NoProfile -File `"$(Join-Path $directory 'Start-ScheduledRun.ps1')`""
+                })
+        }
+        Mock Get-ScheduledTask { if ($TaskPath -eq '\WinForge\') { $script:Task } } -ModuleName ScheduledDeployment
+
+        $listed = @(Get-ScheduledDeployment)[0]
+
+        $listed.RecreationReason | Should -BeExactly $Reason
+        $listed.NeedsRecreation | Should -Be ($Reason -ne '')
+        InModuleScope ScheduledDeployment -Parameters @{ Task = $script:Task } {
+            param($Task)
+            Test-ScheduledDeploymentNeedsRecreation -Task $Task -Id 'abcd1234'
+        } | Should -Be ($Reason -ne '')
+    }
+
+    It 'copies an ANSI profile whose parent has an accented name' {
+        # The file is made of Latin-1 bytes: the ANSI code page of the PC has to read them the same way
+        $accent = [string][char]0xE9
+        $codePage = [System.Text.Encoding]::GetEncoding(0)
+        if ($codePage.GetString([byte[]]@(0xE9)) -cne $accent) {
+            Set-ItResult -Skipped -Because "the ANSI code page $($codePage.CodePage) of this PC cannot read this file"
+            return
+        }
+        $profiles = Join-Path $script:SourceRoot 'Profiles'
+        $parent = "Caf$([char]0xE9)"
+        # One byte per accented character, as a Windows editor saves them in the ANSI code page
+        $ansi = [System.Text.Encoding]::GetEncoding(28591)
+        [System.IO.File]::WriteAllBytes((Join-Path $profiles "$parent.json"), $ansi.GetBytes("{`"Name`":`"$parent`",`"Applications`":[]}"))
+        [System.IO.File]::WriteAllBytes((Join-Path $profiles 'Child.json'), $ansi.GetBytes("{`"Name`":`"Child`",`"Inherits`":[`"$parent`"],`"Applications`":[]}"))
+
+        $deployment = New-ScheduledDeployment -ProfileName Child -ProfileDirectories @($profiles) -ScheduledTime (Get-Date).AddHours(1)
+
+        $copy = Join-Path (Join-Path $script:SnapshotRoot $deployment.Id) "$parent.json"
+        [System.IO.File]::ReadAllText($copy, [System.Text.UTF8Encoding]::new($false, $true)) | Should -BeExactly "{`"Name`":`"$parent`",`"Applications`":[]}"
+    }
+
+    It 'reads the registry as UTF-8 even without a byte order mark' {
+        $name = "Zo$([char]0xE9)"
+        InModuleScope ScheduledDeployment -Parameters @{ Name = $name } {
+            param($Name)
+            $entry = "{`"ProfileName`":`"$Name`",`"TriggerType`":`"Daily`",`"CreatedAt`":`"2026-01-01T00:00:00`",`"CreatedBy`":`"$Name`",`"Options`":null}"
+            [System.IO.File]::WriteAllText($script:ScheduledDeploymentsPath, "{`"aaaa1111`":$entry,`"bbbb2222`":$entry}", [System.Text.UTF8Encoding]::new($false))
+
+            (Get-SavedDeploymentInfo -Id 'aaaa1111').ProfileName | Should -BeExactly $Name
+            # Rewriting the file for one schedule must keep the names of the others
+            Remove-SavedDeploymentInfo -Id 'aaaa1111'
+            (Get-SavedDeploymentInfo -Id 'bbbb2222').ProfileName | Should -BeExactly $Name
+            $added = [ScheduledDeploymentInfo]::new()
+            $added.ProfileName = 'Base'
+            Save-ScheduledDeploymentInfo -Deployment $added
+            (Get-SavedDeploymentInfo -Id 'bbbb2222').ProfileName | Should -BeExactly $Name
+        }
+    }
 }
 
 Describe 'ScheduledDeployment folder trust' {

@@ -492,6 +492,9 @@ function Get-PowerShell7RestartArgument {
     <#
     .SYNOPSIS
         Rebuilds the command line of this deployment from its bound parameters.
+    .DESCRIPTION
+        The child is non interactive when ProcessArgument, the command line of this process,
+        says this one is: a task of SYSTEM must never wait for an answer.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
@@ -500,10 +503,25 @@ function Get-PowerShell7RestartArgument {
         [string]$ScriptPath,
 
         [Parameter(Mandatory)]
-        [System.Collections.IDictionary]$BoundParameters
+        [System.Collections.IDictionary]$BoundParameters,
+
+        [Parameter()]
+        [string[]]$ProcessArgument = @()
     )
 
     '-NoProfile'
+    # The first argument is the program; what follows -File or -Command belongs to the script
+    foreach ($argument in @($ProcessArgument | Select-Object -Skip 1)) {
+        if ($argument -notmatch '^[-/](?<name>[a-z]+)$') { continue }
+        $name = $Matches['name']
+        if ('file'.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase) -or
+            'command'.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase)) { break }
+        # PowerShell accepts -noni and longer
+        if ($name.Length -ge 4 -and 'noninteractive'.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase)) {
+            '-NonInteractive'
+            break
+        }
+    }
     '-ExecutionPolicy'
     $script:ChildExecutionPolicy
     '-File'
@@ -592,14 +610,59 @@ function Invoke-PowerShell7Restart {
         [string]$Path,
 
         [Parameter(Mandatory)]
+        [AllowEmptyString()]
         [string[]]$ArgumentList
     )
 
+    # Nested: the function stays whole for whoever loads it alone
+    function ConvertTo-NativeArgument {
+        param([string]$Argument)
+
+        # An empty argument needs its quotes too, or the next one takes its place
+        if ($Argument -and $Argument -notmatch '[\s"]') {
+            return $Argument
+        }
+
+        # Backslashes count double in front of a quote, the closing one included
+        $escaped = [regex]::Replace($Argument, '(\\*)"', '$1$1\"')
+        $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+        return '"' + $escaped + '"'
+    }
+
+    # Locals, not script constants: the function stays whole for whoever loads it alone
+    $consoleHostName = 'ConsoleHost'
+    $waitStepMilliseconds = 200
+
     [Environment]::SetEnvironmentVariable($script:RestartMarkerVariable, '1')
     try {
-        # Out-Host keeps the child output out of the return value
-        & $Path @ArgumentList | Out-Host
-        return $LASTEXITCODE
+        # Elsewhere, as in a background job, standard output may carry the protocol of the host
+        if ($Host.Name -ne $consoleHostName) {
+            & $Path @ArgumentList | Out-Host
+            return $LASTEXITCODE
+        }
+
+        # No pipe: it would also wait for every program an installer leaves running
+        $commandLine = @(foreach ($argument in $ArgumentList) { ConvertTo-NativeArgument -Argument $argument }) -join ' '
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new($Path, $commandLine)
+        $startInfo.UseShellExecute = $false
+        $startInfo.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+
+        $process = [System.Diagnostics.Process]::Start($startInfo)
+        try {
+            # In steps: PowerShell can only be stopped between two of them
+            while (-not $process.WaitForExit($waitStepMilliseconds)) { }
+            return $process.ExitCode
+        } finally {
+            if (-not $process.HasExited) {
+                try {
+                    $process.Kill()
+                } catch {
+                    # It ended on its own in the meantime
+                    Write-Verbose $_.Exception.Message
+                }
+            }
+            $process.Dispose()
+        }
     } finally {
         [Environment]::SetEnvironmentVariable($script:RestartMarkerVariable, $null)
     }
@@ -751,11 +814,18 @@ if (-not $SkipPrerequisites) {
 
         if ($restartPath) {
             Write-Log -Message (Get-LogString -Key 'deploy.restarting_ps7' -Parameters @{ Path = $restartPath } -DefaultValue 'Restarting the deployment in PowerShell 7: {Path}') -Level 'Warning'
-            $restartArguments = @(Get-PowerShell7RestartArgument -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters)
+            $restartArguments = @(Get-PowerShell7RestartArgument -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters -ProcessArgument ([Environment]::GetCommandLineArgs()))
 
-            $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments
+            $childExitCode = $null
+            try {
+                $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments
+            } catch {
+                Write-Log -Message (Get-LogString -Key 'deploy.restart_ps7_failed' -Parameters @{ Error = $_.Exception.GetBaseException().Message } -DefaultValue 'PowerShell 7 did not start, so the deployment goes on in Windows PowerShell: {Error}') -Level 'Warning'
+            }
 
-            return (Stop-Deployment -ExitCode $childExitCode)
+            if ($null -ne $childExitCode) {
+                return (Stop-Deployment -ExitCode $childExitCode)
+            }
         }
     }
 } else {

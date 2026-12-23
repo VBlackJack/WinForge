@@ -418,3 +418,367 @@ Describe 'Scheduled acceptance workflow step' {
         ($minutes * 60 - $parameter.DefaultValue.Value) | Should -BeGreaterOrEqual 300
     }
 }
+
+Describe 'Scheduled acceptance without PowerShell 7' {
+    BeforeAll {
+        $names = 'Get-ExpectedTaskProgram', 'Assert-TaskProgram', 'Assert-FilePresence', 'Get-ProbeTaskArgument',
+        'Assert-LogPowerShellVersion', 'Assert-ContinuedInPowerShell7', 'Assert-NoPowerShellInstallation',
+        'Assert-RunSucceeded', 'Wait-ScheduledRun'
+        $sources = foreach ($wanted in $names) {
+            $definition = $script:Ast.Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $wanted
+                }, $true)
+            if (-not $definition) { throw "Function not found: $wanted" }
+            $definition.Extent.Text
+        }
+        . ([scriptblock]::Create($sources -join "`n"))
+
+        $english = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Config\Locales\en.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $script:Header = $english.log.powershell_version
+        $script:Installing = $english.prerequisites.powershell.installing
+        $script:Already = $english.prerequisites.powershell.already_installed
+    }
+
+    It 'has a switch with its help' {
+        $parameter = $script:Ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'WindowsPowerShell' }
+        $parameter.StaticType | Should -Be ([switch])
+        $script:Ast.Extent.Text | Should -Match '(?m)^\.PARAMETER WindowsPowerShell\s*$'
+    }
+
+    It 'expects the PowerShell 7 of Program Files, or the one of the system folder with the switch' {
+        Get-ExpectedTaskProgram -ProgramFiles 'C:\PF' -SystemDirectory 'C:\W\system32' | Should -Be 'C:\PF\PowerShell\7\pwsh.exe'
+        Get-ExpectedTaskProgram -ProgramFiles 'C:\PF' -SystemDirectory 'C:\W\system32' -WindowsPowerShell |
+            Should -Be 'C:\W\system32\WindowsPowerShell\v1.0\powershell.exe'
+    }
+
+    It 'judges the program of the task without regard to case or quotes' {
+        Assert-TaskProgram -Program '"c:\pf\PowerShell\7\PWSH.EXE"' -Expected 'C:\PF\PowerShell\7\pwsh.exe' | Should -Match 'pwsh'
+        { Assert-TaskProgram -Program 'C:\other\pwsh.exe' -Expected 'C:\PF\PowerShell\7\pwsh.exe' } | Should -Throw '*C:\other\pwsh.exe*'
+    }
+
+    It 'judges a file that must be there or not' {
+        $file = Join-Path $TestDrive 'there.exe'
+        Set-Content -LiteralPath $file -Value 'x'
+        Assert-FilePresence -Path $file -Expected $true | Should -Match 'there'
+        Assert-FilePresence -Path (Join-Path $TestDrive 'gone.exe') -Expected $false | Should -Match 'gone'
+        { Assert-FilePresence -Path $file -Expected $false } | Should -Throw
+        { Assert-FilePresence -Path (Join-Path $TestDrive 'gone.exe') -Expected $true } | Should -Throw
+    }
+
+    It 'starts the probe with the policy of the task' {
+        Get-ProbeTaskArgument -EncodedCommand 'QQ==' | Should -Be '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand QQ=='
+    }
+
+    It 'quotes the header line of the version' {
+        $line = $script:Header.Replace('{Version}', '5.1.26100.1')
+        Assert-LogPowerShellVersion -Line 'x', $line -Template $script:Header -Version '5.1' | Should -Be "'$line'"
+    }
+
+    It 'refuses <Label> for version 7' -ForEach @(
+        @{ Label = 'a log without header'; Version = $null }
+        @{ Label = 'a log of 5.1'; Version = '5.1.1' }
+        @{ Label = 'a version that only begins alike'; Version = '70.0' }
+    ) {
+        $lines = @('x')
+        if ($Version) { $lines += $script:Header.Replace('{Version}', $Version) }
+        { Assert-LogPowerShellVersion -Line $lines -Template $script:Header -Version '7' } | Should -Throw
+    }
+
+    It 'wants the first log in 5.1 and the last one in 7' {
+        $five = $script:Header.Replace('{Version}', '5.1.1')
+        $seven = $script:Header.Replace('{Version}', '7.5.0')
+        Assert-ContinuedInPowerShell7 -First $five -Last $seven -Template $script:Header -From '5.1' -To '7' | Should -Match '5\.1\.1.*7\.5\.0'
+        { Assert-ContinuedInPowerShell7 -First $seven -Last $seven -Template $script:Header -From '5.1' -To '7' } | Should -Throw
+        { Assert-ContinuedInPowerShell7 -First $five -Last $five -Template $script:Header -From '5.1' -To '7' } | Should -Throw
+        { Assert-ContinuedInPowerShell7 -First @() -Last @() -Template $script:Header -From '5.1' -To '7' } | Should -Throw
+    }
+
+    It 'sees that PowerShell 7 is not installed again' {
+        $skip = '[x] [Info] ' + $script:Already.Replace('{Version}', '7.5.0')
+        $install = '[x] [Info] ' + $script:Installing
+        Assert-NoPowerShellInstallation -Line $skip -Installing $script:Installing -AlreadyInstalled $script:Already | Should -Match '7\.5\.0'
+        { Assert-NoPowerShellInstallation -Line $skip, $install -Installing $script:Installing -AlreadyInstalled $script:Already } | Should -Throw
+        { Assert-NoPowerShellInstallation -Line 'x' -Installing $script:Installing -AlreadyInstalled $script:Already } | Should -Throw
+    }
+
+    It 'wants a run that ended by itself with result 0' {
+        Assert-RunSucceeded -Run ([pscustomobject]@{ Ended = $true; Result = 0 }) | Should -Match 'result 0'
+        { Assert-RunSucceeded -Run ([pscustomobject]@{ Ended = $true; Result = 1 }) } | Should -Throw
+        { Assert-RunSucceeded -Run ([pscustomobject]@{ Ended = $false; Result = $null }) } | Should -Throw
+        { Assert-RunSucceeded -Run $null } | Should -Throw
+    }
+
+    It 'waits for two readings of an ended task' {
+        $script:Readings = 0
+        Mock Start-Sleep { }
+        Mock Get-ScheduledTask { $script:Readings++; [pscustomobject]@{ State = if ($script:Readings -lt 3) { 'Running' } else { 'Ready' } } }
+        Mock Get-ScheduledTaskInfo { [pscustomobject]@{ LastTaskResult = 0; LastRunTime = Get-Date } }
+        $script:Polls = 0
+
+        $run = Wait-ScheduledRun -TaskName 'n' -TaskPath '\p\' -StartedAt (Get-Date).AddSeconds(-1) -TimeoutSeconds 30 -PollSeconds 1 `
+            -PendingResult 267009 -OnPoll { $script:Polls++ }
+
+        $run.Ended | Should -BeTrue
+        $run.Result | Should -Be 0
+        $script:Polls | Should -Be 4
+    }
+
+    It 'gives up on a task that stays running' {
+        Mock Start-Sleep { }
+        Mock Get-ScheduledTask { [pscustomobject]@{ State = 'Running' } }
+        Mock Get-ScheduledTaskInfo { [pscustomobject]@{ LastTaskResult = 267009; LastRunTime = Get-Date } }
+
+        $run = Wait-ScheduledRun -TaskName 'n' -TaskPath '\p\' -StartedAt (Get-Date) -TimeoutSeconds 1 -PollSeconds 1 -PendingResult 267009
+
+        $run.Ended | Should -BeFalse
+        $run.Result | Should -BeNullOrEmpty
+    }
+
+    It 'runs the schedule a second time with the switch' {
+        @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-ScheduledRun' }, $true)).Count |
+            Should -Be 2
+    }
+
+    It 'checks that Chocolatey came with the run, which only Windows PowerShell can have installed' {
+        $checks = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-ScheduledCheck' }, $true))
+        $check = @($checks | Where-Object { $_.Extent.Text -match "'Chocolatey is there after the run'" })
+        $check.Count | Should -Be 1
+        $check[0].Extent.Text | Should -Match ([regex]::Escape("Assert-FilePresence -Path (Join-Path `$chocolateyRoot 'bin\choco.exe') -Expected `$true"))
+        $run = $script:Ast.Find({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-ScheduledRun' }, $true)
+        $check[0].Extent.StartOffset | Should -BeGreaterThan $run.Extent.StartOffset
+        $block = $check[0].Parent
+        while ($block -and $block -isnot [System.Management.Automation.Language.IfStatementAst]) { $block = $block.Parent }
+        $block.Clauses[0].Item1.Extent.Text | Should -Be '$WindowsPowerShell'
+    }
+
+    It 'reads every file as UTF-8, the encoding that both shells read right' {
+        $reads = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Get-Content' }, $true))
+        $reads.Count | Should -BeGreaterThan 0
+        foreach ($read in $reads) { $read.Extent.Text | Should -Match '-Encoding UTF8' }
+    }
+}
+
+Describe 'Scheduled acceptance workflow case without PowerShell 7' {
+    BeforeAll {
+        $workflow = (Get-Content -LiteralPath (Join-Path $script:RepoRoot '.github\workflows\release-acceptance.yml') -Raw -Encoding UTF8) -replace "`r", ''
+        $script:Job = [regex]::Match($workflow, '(?s)\n  engine:\n.*?(?=\n  application:\n)').Value
+        $script:Steps = @($script:Job -split '\n(?=      - )' | Select-Object -Skip 1)
+        $script:OwnCondition = "matrix\.case == 'without-powershell-7'"
+        $script:Own = @($script:Steps | Where-Object { $_ -match $script:OwnCondition })
+        $removal = @($script:Own | Where-Object { $_ -match '- name: Remove ' })
+        $script:FromRemoval = if ($removal.Count) { @($script:Steps | Select-Object -Skip ([array]::IndexOf($script:Steps, $removal[0]))) } else { @() }
+        $script:Run = @($script:Own | Where-Object { $_ -match 'Test-ScheduledAcceptance\.ps1' })
+    }
+
+    It 'has the case <Case> named <Name> with the artifact <Artifact>' -ForEach @(
+        @{ Case = 'complete'; Name = 'Engine acceptance'; Artifact = 'release-acceptance-engine' }
+        @{ Case = 'without-powershell-7'; Name = 'Engine acceptance without PowerShell 7'; Artifact = 'release-acceptance-without-powershell-7' }
+    ) {
+        $script:Job | Should -Match "- case: $Case\n +name: $Name\n +artifact: $Artifact\n"
+        $script:Job | Should -Match ([regex]::Escape('name: ${{ matrix.name }}'))
+        $script:Job | Should -Match ([regex]::Escape('name: ${{ matrix.artifact }}'))
+        $script:Job | Should -Match 'fail-fast: false'
+    }
+
+    It 'keeps every step of one case out of the other, the common steps apart' {
+        $common = 'uses: actions/checkout', '- name: Check the inputs', '- name: Download the package', '- name: Extract as a download', '- name: Upload the engine results'
+        foreach ($step in $script:Steps) {
+            if ($common | Where-Object { $step.Contains($_) }) {
+                $step | Should -Not -Match 'matrix\.case'
+            } elseif ($step -notmatch $script:OwnCondition) {
+                # A step that needs the removal of 7-Zip is skipped with it
+                $step | Should -Match "matrix\.case == 'complete'|steps\.clean\.outcome == 'success'"
+            }
+        }
+        @($script:Steps | Where-Object { $_ -match 'id: clean' })[0] | Should -Match "matrix\.case == 'complete'"
+    }
+
+    It 'calls the script with the switch and the package, with its own results' {
+        $script:Run.Count | Should -Be 1
+        $script:Run[0] | Should -Match ([regex]::Escape('.\Tools\Test-ScheduledAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT'))
+        $script:Run[0] | Should -Match '-WindowsPowerShell\b'
+        $script:Run[0] | Should -Match ([regex]::Escape('-ReportDirectory results\windows-powershell '))
+    }
+
+    It 'uses no pwsh from the removal of PowerShell 7 on' {
+        $script:FromRemoval.Count | Should -BeGreaterThan 2
+        foreach ($step in $script:FromRemoval) {
+            $step | Should -Not -Match 'shell: pwsh|\bpwsh\s+-'
+            if ($step -match '(?m)^        run:') { $step | Should -Match '(?m)^        shell: powershell$' }
+        }
+    }
+
+    It 'guards every removal with the runner' {
+        $removals = @($script:Own | Where-Object { $_ -match '- name: Remove ' })
+        $removals.Count | Should -Be 2
+        foreach ($step in $removals) {
+            $step | Should -Match ([regex]::Escape('$env:GITHUB_ACTIONS -cne ''true'''))
+            $step | Should -Match ([regex]::Escape('$env:RUNNER_ENVIRONMENT -cne ''github-hosted'''))
+        }
+    }
+
+    It 'leaves the script the time for two runs and its report' {
+        $script:Run[0] -match 'timeout-minutes: (\d+)' | Should -BeTrue
+        $minutes = [int]$Matches[1]
+        $parameter = $script:Ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'RunTimeoutSeconds' }
+        ($minutes * 60 - 2 * $parameter.DefaultValue.Value) | Should -BeGreaterOrEqual 300
+    }
+}
+
+Describe 'Scheduled acceptance of a run that stays blocked' {
+    BeforeAll {
+        $names = 'Test-ChildProcess', 'Select-BlockedProcess', 'Get-ProcessTreeLine', 'Get-BlockedConnectionLine',
+        'Get-InstallerEventLine', 'Copy-ChocolateyLog', 'Add-BlockedRunPart', 'Save-BlockedRun'
+        $sources = foreach ($wanted in $names) {
+            $definition = $script:Ast.Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $wanted
+                }, $true)
+            if (-not $definition) { throw "Function not found: $wanted" }
+            $definition.Extent.Text
+        }
+        # The constants as the script sets them
+        $constants = 'LauncherName', 'InstallerProcessNames', 'InstallerEventMinutes', 'BlockedRunName', 'ChocolateyLogName'
+        $sources += foreach ($wanted in $constants) {
+            $assignment = @($script:Ast.EndBlock.Statements | Where-Object {
+                    $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq "`$$wanted"
+                })
+            if ($assignment.Count -ne 1) { throw "Constant not found: $wanted" }
+            $assignment[0].Extent.Text
+        }
+        . ([scriptblock]::Create($sources -join "`n"))
+
+        function New-TestProcess {
+            param([int]$Id, [int]$Parent, [int]$Minute, [string]$Name = 'pwsh.exe', [string]$CommandLine = $Name)
+            [pscustomobject]@{ ProcessId = $Id; ParentProcessId = $Parent; CreationDate = ([datetime]'2026-01-01 10:00:00').AddMinutes($Minute)
+                Name = $Name; CommandLine = $CommandLine; KernelModeTime = 10000000; UserModeTime = 25000000 }
+        }
+        function Get-TestTree {
+            param([object[]]$Process)
+            @(Get-ProcessTreeLine -Process $Process -LauncherName $LauncherName -InstallerName $InstallerProcessNames)
+        }
+        $script:Launcher = New-TestProcess -Id 10 -Parent 4 -Minute 0 -CommandLine 'pwsh.exe -File "C:\s\Start-ScheduledRun.ps1"'
+    }
+
+    It 'indents every descendant of the launcher by its depth' {
+        $lines = Get-TestTree -Process (New-TestProcess -Id 30 -Parent 20 -Minute 2 -Name 'msiexec.exe'),
+            (New-TestProcess -Id 20 -Parent 10 -Minute 1 -Name 'choco.exe' -CommandLine "choco.exe install`r`npowershell-core"),
+            $script:Launcher, (New-TestProcess -Id 99 -Parent 4 -Minute 0 -Name 'other.exe')
+
+        $lines.Count | Should -Be 3
+        $lines[0] | Should -Match '^pid=10 parent=4 started=2026-01-01 10:00:00 cpu=3\.5s .*Start-ScheduledRun\.ps1'
+        $lines[1] | Should -Match '^  pid=20 parent=10 .*choco\.exe install  ?powershell-core$'
+        $lines[2] | Should -Match '^    pid=30 parent=20 '
+    }
+
+    It 'keeps an installer whose parent is gone, and what it started' {
+        $lines = Get-TestTree -Process $script:Launcher, (New-TestProcess -Id 41 -Parent 40 -Minute 3 -Name 'setup.exe'),
+            (New-TestProcess -Id 40 -Parent 7777 -Minute 2 -Name 'msiexec.exe'), (New-TestProcess -Id 50 -Parent 7778 -Minute 4 -Name 'winget.exe')
+
+        $lines[1] | Should -Be 'Installers outside the tree of the task:'
+        $lines[2] | Should -Match '^pid=40 parent=7777 '
+        $lines[3] | Should -Match '^  pid=41 parent=40 '
+        $lines[4] | Should -Match '^pid=50 '
+        $lines.Count | Should -Be 5
+    }
+
+    It 'says that no process of the task was found' {
+        $lines = Get-TestTree -Process (New-TestProcess -Id 40 -Parent 7 -Minute 2 -Name 'msiexec.exe')
+        $lines[0] | Should -Be "No process has $LauncherName in its command line."
+        $lines[2] | Should -Match '^pid=40 '
+    }
+
+    It 'does not take a process older than its parent for its child: the pid was used again' {
+        $lines = Get-TestTree -Process $script:Launcher, (New-TestProcess -Id 60 -Parent 10 -Minute -5 -Name 'old.exe')
+        $lines.Count | Should -Be 1
+    }
+
+    It 'ends on parents that form a cycle' {
+        $first = New-TestProcess -Id 10 -Parent 20 -Minute 0 -CommandLine 'pwsh.exe -File Start-ScheduledRun.ps1'
+        $lines = Get-TestTree -Process $first, (New-TestProcess -Id 20 -Parent 10 -Minute 0), (New-TestProcess -Id 0 -Parent 0 -Minute 0)
+        $lines.Count | Should -Be 2
+    }
+
+    Context 'the collector' {
+        BeforeEach {
+            $script:Reports = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $script:Chocolatey = Join-Path $script:Reports 'choco'
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $script:Chocolatey 'logs')
+            Set-Content -LiteralPath (Join-Path $script:Chocolatey 'logs\chocolatey.log') -Value 'waiting'
+            Mock Get-CimInstance { $script:Launcher }
+            Mock Get-NetTCPConnection {
+                [pscustomobject]@{ OwningProcess = 10; State = 'SynSent'; RemoteAddress = '192.0.2.1'; RemotePort = 443 }
+                [pscustomobject]@{ OwningProcess = 999; State = 'Established'; RemoteAddress = '192.0.2.2'; RemotePort = 80 }
+            }
+            Mock Get-WinEvent { [pscustomobject]@{ TimeCreated = [datetime]'2026-01-01 10:05:00'; Id = 1040; Message = "Beginning a transaction`r`nmore" } }
+        }
+
+        It 'keeps the tree, the connections, the events and the Chocolatey logs' {
+            Save-BlockedRun -Directory $script:Reports -ChocolateyRoot $script:Chocolatey
+
+            $text = Get-Content -LiteralPath (Join-Path $script:Reports 'blocked-run.txt') -Raw -Encoding UTF8
+            $text | Should -Match 'pid=10 parent=4 '
+            $text | Should -Match 'pid=10 SynSent 192\.0\.2\.1:443'
+            $text | Should -Not -Match '192\.0\.2\.2'
+            $text | Should -Match '2026-01-01 10:05:00 1040 Beginning a transaction'
+            $text | Should -Not -Match '(?m)^more'
+            Join-Path $script:Reports 'chocolatey-logs\chocolatey.log' | Should -Exist
+        }
+
+        It 'writes the error of the part <Command> in its place and the other parts' -ForEach @(
+            @{ Command = 'Get-CimInstance'; Kept = '1040 Beginning' }
+            @{ Command = 'Get-NetTCPConnection'; Kept = '1040 Beginning' }
+            @{ Command = 'Get-WinEvent'; Kept = 'SynSent' }
+        ) {
+            Mock $Command { throw "broken $Command" }
+
+            { Save-BlockedRun -Directory $script:Reports -ChocolateyRoot $script:Chocolatey } | Should -Not -Throw
+
+            $text = Get-Content -LiteralPath (Join-Path $script:Reports 'blocked-run.txt') -Raw -Encoding UTF8
+            $text | Should -Match "broken $Command"
+            $text | Should -Match $Kept
+            Join-Path $script:Reports 'chocolatey-logs\chocolatey.log' | Should -Exist
+        }
+
+        It 'says that Chocolatey has no log folder' {
+            Save-BlockedRun -Directory $script:Reports -ChocolateyRoot (Join-Path $script:Reports 'nowhere')
+            Get-Content -LiteralPath (Join-Path $script:Reports 'blocked-run.txt') -Raw -Encoding UTF8 | Should -Match 'Not collected: .*nowhere'
+        }
+
+        It 'does not stop the acceptance when the report cannot be written' {
+            { Save-BlockedRun -Directory (Join-Path $script:Chocolatey 'logs\chocolatey.log') -ChocolateyRoot $script:Chocolatey -WarningAction SilentlyContinue } |
+                Should -Not -Throw
+        }
+
+        It 'keeps the files of the first run when the second one blocks too' {
+            Save-BlockedRun -Directory $script:Reports -ChocolateyRoot $script:Chocolatey
+            Save-BlockedRun -Directory $script:Reports -ChocolateyRoot $script:Chocolatey -Suffix '-second'
+            foreach ($name in 'blocked-run.txt', 'blocked-run-second.txt', 'chocolatey-logs', 'chocolatey-logs-second') {
+                Join-Path $script:Reports $name | Should -Exist
+            }
+        }
+    }
+
+    It 'collects in the run that did not end, before the task is stopped or removed' {
+        function Get-Command_ {
+            param($Root, [string]$Name)
+            $Root.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq $Name }, $true)
+        }
+        $run = $script:Ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-ScheduledRun' }, $true)
+        $save = @(Get-Command_ $script:Ast 'Save-BlockedRun')
+        $save.Count | Should -Be 1
+        $save[0].Extent.StartOffset | Should -BeGreaterThan (@(Get-Command_ $run 'Wait-ScheduledRun')[0].Extent.StartOffset)
+        $save[0].Extent.EndOffset | Should -BeLessThan $run.Extent.EndOffset
+        $block = $save[0].Parent
+        while ($block -and $block -isnot [System.Management.Automation.Language.IfStatementAst]) { $block = $block.Parent }
+        $block.Clauses[0].Item1.Extent.Text | Should -Be '-not $run.Ended'
+        $ends = @(@(Get-Command_ $script:Ast 'Stop-ScheduledTask') + @(Get-Command_ $script:Ast 'Remove-ScheduledDeployment'))
+        $ends.Count | Should -Be 2
+        $calls = @(Get-Command_ $script:Ast 'Invoke-ScheduledRun')
+        foreach ($call in $calls) {
+            foreach ($end in $ends) { $call.Extent.StartOffset | Should -BeLessThan $end.Extent.StartOffset }
+        }
+        $calls[1].Extent.Text | Should -Match '-Suffix \$SecondRunSuffix'
+    }
+}

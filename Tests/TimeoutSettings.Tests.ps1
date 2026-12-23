@@ -390,3 +390,50 @@ Describe 'TimeoutSettings Module' {
         }
     }
 }
+
+Describe 'The timeouts of the prerequisites' {
+    BeforeAll {
+        Import-Module $script:ModulePath -Force
+        $script:RealConfigPath = InModuleScope TimeoutSettings { $script:ConfigPath }
+    }
+
+    AfterAll {
+        InModuleScope TimeoutSettings -Parameters @{ Path = $script:RealConfigPath } { $script:ConfigPath = $Path }
+        $null = Get-TimeoutSettings -Force
+    }
+
+    It 'gives <Seconds> seconds for <Operation>' -ForEach @(
+        @{ Operation = 'Installer'; Seconds = 3600 }
+        @{ Operation = 'PowerShell7Chocolatey'; Seconds = 600 }
+    ) {
+        $null = Get-TimeoutSettings -Force
+
+        Get-PrerequisiteTimeout -Operation $Operation | Should -Be $Seconds
+    }
+
+    It '<Case>' -ForEach @(
+        @{ Case = 'keeps the other values of a file without the section'; Section = $null; Installer = 3600 }
+        @{ Case = 'keeps the other values of a file with half the section'; Section = @{ powerShell7ChocolateyTimeoutSeconds = 61 }; Installer = 3600 }
+        @{ Case = 'reads the section of the file'; Section = @{ installerTimeoutSeconds = 62; powerShell7ChocolateyTimeoutSeconds = 61 }; Installer = 62 }
+        @{ Case = 'keeps the other values of a file with a null section'; Section = 'null'; Installer = 3600 }
+        @{ Case = 'gives the default for a value of 0'; Section = @{ installerTimeoutSeconds = 0 }; Installer = 3600 }
+        @{ Case = 'gives the default for a negative value'; Section = @{ installerTimeoutSeconds = -5 }; Installer = 3600 }
+        @{ Case = 'gives the default for a text'; Section = @{ installerTimeoutSeconds = 'soon' }; Installer = 3600 }
+    ) {
+        $json = Get-Content -LiteralPath $script:RealConfigPath -Raw | ConvertFrom-Json
+        $json.download.timeoutSeconds = 111
+        $json.PSObject.Properties.Remove('prerequisites')
+        if ($Section) {
+            $value = if ($Section -is [string]) { $null } else { $Section }
+            $json | Add-Member -NotePropertyName prerequisites -NotePropertyValue $value
+        }
+        $path = Join-Path $TestDrive 'timeouts.json'
+        $json | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path
+        InModuleScope TimeoutSettings -Parameters @{ Path = $path } { $script:ConfigPath = $Path }
+
+        $config = Get-TimeoutSettings -Force
+
+        $config.Download.TimeoutSeconds | Should -Be 111
+        Get-PrerequisiteTimeout -Operation Installer | Should -Be $Installer
+    }
+}

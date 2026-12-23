@@ -212,6 +212,14 @@ not come from a place that a standard user can change.
 `Modules/ScheduledDeployment.psm1` copies the engine, the application catalog and the profiles into
 `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Only Administrators and SYSTEM may
 own or change that folder. A folder that does not meet this rule is refused, never repaired.
+The PowerShell of the task is chosen when the schedule is created: the PowerShell 7 of Program
+Files, else the Windows PowerShell of the system folder. PATH is not used. A run started in Windows
+PowerShell continues in PowerShell 7 in the same way as a command-line deployment.
+
+A profile is read with `Read-ProfileText` (`Core/Core.psm1`) everywhere in the engine: UTF-8 first,
+then the ANSI code page of Windows when the bytes are not valid UTF-8. The two shells do not read
+a file without a byte order mark in the same way, so no other reader may be added. The application
+follows the same rule with `ProfileTextReader` (`GUI/WinForge.GUI/Helpers`).
 
 ## Configuration validation
 

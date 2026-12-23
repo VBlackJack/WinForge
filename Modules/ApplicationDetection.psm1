@@ -93,6 +93,10 @@ $script:WildcardPathPattern = '[\*\?]'
 # Exit code that proves a detection command succeeded.
 $script:SuccessExitCode = 0
 
+# The column right after the exact id of a winget list, without the bound winget may
+# write before it. Without a digit it is no version: Unknown, or the source name.
+$script:WingetListVersionPattern = '(?im)\s{0}[ \t]+(?:[<>][ \t]*)?(\S*\d\S*)'
+
 # Judged by their own rule at each detection, never read from the command cache.
 $script:ChocolateyRuleNames = @('choco', 'choco.exe')
 
@@ -1037,14 +1041,9 @@ function Get-InstalledAppVersion {
         try {
             $result = Invoke-WinGetListQuery -WinGet $winget -ArgumentList @('list', '--id', $WingetId, '--accept-source-agreements')
             $output = if ($result) { $result.Output } else { '' }
-            # Parse version from winget list output (format: Name  Id  Version  Available  Source)
-            # Version is typically after the ID column
-            $lines = $output -split "`n" | Where-Object { $_ -match [regex]::Escape($WingetId) }
-            if ($lines) {
-                # Extract version using regex - version is usually a pattern like 1.2.3 or 1.2.3.4
-                if ($lines[0] -match '\s(\d+[\.\d]+)\s') {
-                    return $Matches[1]
-                }
+            # The display name may contain digits, so only the column after the id is read.
+            if ($output -match ($script:WingetListVersionPattern -f [regex]::Escape($WingetId))) {
+                return $Matches[1]
             }
         } catch {
             Write-Verbose "Winget version detection failed for $WingetId : $($_.Exception.Message)"

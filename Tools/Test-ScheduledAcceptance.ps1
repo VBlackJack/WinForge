@@ -27,8 +27,16 @@
     Root of the extracted release package.
 .PARAMETER ReportDirectory
     Receives the JSON report, the summary, the task information and the logs of the SYSTEM run.
+    When a run does not end in time, also receives blocked-run.txt (processes of the task, their
+    TCP connections, Windows Installer events) and chocolatey-logs; "-second" for the second run.
 .PARAMETER IdentityPath
     The package-identity.json written by Expand-DownloadedRelease.ps1, repeated in the report.
+.PARAMETER RunTimeoutSeconds
+    Longest wait for one run of the task.
+.PARAMETER WindowsPowerShell
+    Proves a schedule on a machine without PowerShell 7, which must not have Chocolatey either.
+    The task must start in Windows PowerShell 5.1, install PowerShell 7 and continue in it. The
+    same schedule then runs a second time and must not install PowerShell 7 again.
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
@@ -37,7 +45,8 @@ param(
     [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$RootPath,
     [Parameter(Mandatory)][string]$ReportDirectory,
     [string]$IdentityPath,
-    [ValidateRange(60, 3600)][int]$RunTimeoutSeconds = 1200
+    [ValidateRange(60, 3600)][int]$RunTimeoutSeconds = 1200,
+    [switch]$WindowsPowerShell
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -49,6 +58,9 @@ $ScheduleDaysAhead = 30
 $PollSeconds = 5
 $ProbeTimeoutSeconds = 120
 $SystemSid = 'S-1-5-18'
+# How the version of a log header begins: the run that starts, then the one that continues it
+$StartVersion = '5.1'
+$ContinueVersion = '7'
 # Results of a task that is running, has not run yet, or waits in the queue
 $PendingTaskResults = @(267009, 267011, 267045)
 # Settings the profile requests, so that "nothing changed" has something to prove
@@ -65,6 +77,14 @@ $UninstallKeys = $MachineUninstallKeys + "HKCU:\$UninstallSubKey" + $SystemUnins
 $ExplorerAdvancedSubKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 # 7-Zip is preinstalled on runner images with these packages; removing the program leaves them
 $StaleChocolateyPackages = @('7zip', '7zip.install', '7zip.portable')
+# What is kept of a run that does not end. The launcher is the program of the task's command line
+$LauncherName = 'Start-ScheduledRun.ps1'
+# Listed even outside the tree of the task: their parent may be gone, or a service
+$InstallerProcessNames = @('msiexec.exe', 'choco.exe', 'winget.exe')
+$InstallerEventMinutes = 30
+$BlockedRunName = 'blocked-run'
+$ChocolateyLogName = 'chocolatey-logs'
+$SecondRunSuffix = '-second'
 
 function Test-ScheduledAcceptanceHost {
     [OutputType([bool])]
@@ -206,6 +226,279 @@ function Get-WinGetOnlyStatement {
     )
     $machine = if ($Present) { 'installed' } else { 'absent' }
     "Seen for $Name, which only WinGet provides: $machine on the machine, log: $Outcome, task result: $TaskResult."
+}
+
+function Get-ExpectedTaskProgram {
+    # The program the product gives its task: PowerShell 7 of Program Files, else the one of Windows
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$ProgramFiles,
+        [Parameter(Mandatory)][string]$SystemDirectory,
+        [switch]$WindowsPowerShell
+    )
+    if ($WindowsPowerShell) { return Join-Path $SystemDirectory 'WindowsPowerShell\v1.0\powershell.exe' }
+    Join-Path $ProgramFiles 'PowerShell\7\pwsh.exe'
+}
+
+function Assert-TaskProgram {
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Program,
+        [Parameter(Mandatory)][string]$Expected
+    )
+    if ("$Program".Trim('"') -ine $Expected) { throw "The task starts '$Program', not '$Expected'." }
+    "the task starts $Expected"
+}
+
+function Assert-FilePresence {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][bool]$Expected
+    )
+    $there = Test-Path -LiteralPath $Path -PathType Leaf
+    $said = "$(if ($there) { 'present' } else { 'absent' }): $Path"
+    if ($there -ne $Expected) { throw "Unexpected, $said" }
+    $said
+}
+
+function Assert-LogPowerShellVersion {
+    # Template: the header line of the logger, as the locale file of the package words it
+    [OutputType([string])]
+    param(
+        [AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line,
+        [Parameter(Mandatory)][string]$Template,
+        [Parameter(Mandatory)][string]$Version
+    )
+    $pattern = '^' + [regex]::Escape($Template).Replace('\{Version}', '(?<version>\S+)') + '\s*$'
+    $header = @($Line -match $pattern) | Select-Object -First 1
+    if (-not $header) { throw "No line '$Template' in the log." }
+    $read = [regex]::Match($header, $pattern).Groups['version'].Value
+    if ($read -ne $Version -and -not $read.StartsWith("$Version.", [StringComparison]::Ordinal)) {
+        throw "Expected PowerShell $Version, the log says: '$header'"
+    }
+    "'$header'"
+}
+
+function Assert-ContinuedInPowerShell7 {
+    [OutputType([string])]
+    param(
+        [AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$First,
+        [AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Last,
+        [Parameter(Mandatory)][string]$Template,
+        [Parameter(Mandatory)][string]$From,
+        [Parameter(Mandatory)][string]$To
+    )
+    $start = Assert-LogPowerShellVersion -Line $First -Template $Template -Version $From
+    $end = Assert-LogPowerShellVersion -Line $Last -Template $Template -Version $To
+    "first log: $start, last log: $end"
+}
+
+function Assert-NoPowerShellInstallation {
+    # The skip must be said too: a log without either line would prove nothing
+    [OutputType([string])]
+    param(
+        [AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line,
+        [Parameter(Mandatory)][string]$Installing,
+        [Parameter(Mandatory)][string]$AlreadyInstalled
+    )
+    $installation = @($Line -match ('\] ' + [regex]::Escape($Installing) + '\s*$'))
+    if ($installation.Count) { throw "PowerShell 7 is installed again: '$($installation[0])'" }
+    $skip = @($Line -match ('\] ' + [regex]::Escape($AlreadyInstalled).Replace('\{Version}', '\S+') + '\s*$'))
+    if (-not $skip.Count) { throw "The log does not say '$AlreadyInstalled'." }
+    "'$($skip[0])'"
+}
+
+function Assert-RunSucceeded {
+    # No run at all when the one before it never ended
+    param([AllowNull()]$Run)
+    if (-not $Run) { throw 'The run did not take place.' }
+    if (-not $Run.Ended) { throw 'The run did not end by itself.' }
+    if ($Run.Result -ne 0) { throw "Task result '$($Run.Result)', expected 0." }
+    'ended by itself, task result 0'
+}
+
+function Wait-ScheduledRun {
+    # Waits until the task that was started is over. Result is $null when it did not end in time
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$TaskName,
+        [Parameter(Mandatory)][string]$TaskPath,
+        [Parameter(Mandatory)][datetime]$StartedAt,
+        [Parameter(Mandatory)][int]$TimeoutSeconds,
+        [Parameter(Mandatory)][int]$PollSeconds,
+        [Parameter(Mandatory)][long[]]$PendingResult,
+        [scriptblock]$OnPoll = { }
+    )
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $ended = $false
+    $readings = 0
+    while (-not $ended -and $watch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        Start-Sleep -Seconds $PollSeconds
+        $null = & $OnPoll
+        $current = Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath
+        $info = Get-ScheduledTaskInfo -TaskName $TaskName -TaskPath $TaskPath
+        # Two readings in a row: a task that is being started may look idle once
+        $readings = if (Test-ScheduledRunEnded -State "$($current.State)" -LastTaskResult $info.LastTaskResult -LastRunTime $info.LastRunTime `
+                -StartedAt $StartedAt -PendingResult $PendingResult) { $readings + 1 } else { 0 }
+        $ended = $readings -ge 2
+    }
+    $watch.Stop()
+    $info = Get-ScheduledTaskInfo -TaskName $TaskName -TaskPath $TaskPath
+    [pscustomobject]@{
+        Ended = $ended
+        Result = if ($ended) { [long]$info.LastTaskResult } else { $null }
+        Info = $info
+        Duration = $watch.Elapsed.ToString('hh\:mm\:ss')
+    }
+}
+
+function Test-ChildProcess {
+    # A parent id may have been used again: a process older than its parent is not its child
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Parent, [Parameter(Mandatory)]$Process)
+    if ($Process.ParentProcessId -ne $Parent.ProcessId) { return $false }
+    return $null -eq $Parent.CreationDate -or $null -eq $Process.CreationDate -or $Process.CreationDate -ge $Parent.CreationDate
+}
+
+function Select-BlockedProcess {
+    # The launcher's processes and their descendants, then the installers not met on the way
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Process,
+        [Parameter(Mandatory)][string]$LauncherName,
+        [Parameter(Mandatory)][string[]]$InstallerName
+    )
+    # Oldest first, so that an ancestor is met before its descendants
+    $all = @($Process | Sort-Object CreationDate, ProcessId)
+    $starts = @($all | Where-Object { "$($_.CommandLine)".Contains($LauncherName) } | ForEach-Object { @{ Process = $_; InTask = $true } })
+    $starts += @($all | Where-Object { $InstallerName -contains $_.Name } | ForEach-Object { @{ Process = $_; InTask = $false } })
+    # Also what ends a cycle of parents
+    $seen = [System.Collections.Generic.HashSet[long]]::new()
+    foreach ($start in $starts) {
+        $pending = [System.Collections.Generic.Stack[object]]::new()
+        $pending.Push([pscustomobject]@{ Process = $start.Process; Depth = 0; InTask = $start.InTask })
+        while ($pending.Count) {
+            $entry = $pending.Pop()
+            if (-not $seen.Add([long]$entry.Process.ProcessId)) { continue }
+            $entry
+            $children = @($all | Where-Object { Test-ChildProcess -Parent $entry.Process -Process $_ })
+            [array]::Reverse($children)
+            foreach ($child in $children) {
+                $pending.Push([pscustomobject]@{ Process = $child; Depth = $entry.Depth + 1; InTask = $entry.InTask })
+            }
+        }
+    }
+}
+
+function Get-ProcessTreeLine {
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Process,
+        [Parameter(Mandatory)][string]$LauncherName,
+        [Parameter(Mandatory)][string[]]$InstallerName
+    )
+    $entries = @(Select-BlockedProcess -Process $Process -LauncherName $LauncherName -InstallerName $InstallerName)
+    if (-not @($entries | Where-Object InTask).Count) { "No process has $LauncherName in its command line." }
+    $outside = $false
+    foreach ($entry in $entries) {
+        if (-not $entry.InTask -and -not $outside) {
+            $outside = $true
+            'Installers outside the tree of the task:'
+        }
+        $item = $entry.Process
+        $started = if ($item.CreationDate) { $item.CreationDate.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture) } else { 'unknown' }
+        # Kernel and user time are counted in units of 100 ns
+        $seconds = ([double]$item.KernelModeTime + [double]$item.UserModeTime) / [timespan]::TicksPerSecond
+        $command = if ($item.CommandLine) { $item.CommandLine -replace '\r?\n', ' ' } else { $item.Name }
+        [string]::Format([cultureinfo]::InvariantCulture, '{0}pid={1} parent={2} started={3} cpu={4:0.0}s {5}',
+            ('  ' * $entry.Depth), $item.ProcessId, $item.ParentProcessId, $started, $seconds, $command)
+    }
+}
+
+function Get-BlockedConnectionLine {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Process)
+    $ids = @(Select-BlockedProcess -Process $Process -LauncherName $LauncherName -InstallerName $InstallerProcessNames |
+            ForEach-Object { $_.Process.ProcessId })
+    $lines = @(Get-NetTCPConnection -ErrorAction Stop | Where-Object { $ids -contains $_.OwningProcess } |
+            ForEach-Object { "pid=$($_.OwningProcess) $($_.State) $($_.RemoteAddress):$($_.RemotePort)" })
+    if ($lines.Count) { $lines } else { 'none' }
+}
+
+function Get-InstallerEventLine {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][int]$Minutes)
+    $filter = @{ LogName = 'Application'; ProviderName = 'MsiInstaller'; StartTime = (Get-Date).AddMinutes(-$Minutes) }
+    try {
+        $found = @(Get-WinEvent -FilterHashtable $filter -ErrorAction Stop)
+    } catch {
+        # An empty answer is an error for this command
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+        return 'none'
+    }
+    foreach ($item in $found) {
+        $time = $item.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture)
+        "$time $($item.Id) $(@("$($item.Message)" -split '\r?\n')[0])"
+    }
+}
+
+function Copy-ChocolateyLog {
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$ChocolateyRoot, [Parameter(Mandatory)][string]$Destination)
+    $source = Join-Path $ChocolateyRoot 'logs'
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "No folder $source" }
+    $null = New-Item -ItemType Directory -Force -Path $Destination -ErrorAction Stop
+    # One file that refuses the copy must not keep the others back
+    $refused = @()
+    Copy-Item -Path (Join-Path $source '*') -Destination $Destination -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable refused
+    if ($refused.Count) { throw "Copy incomplete: $($refused -join '; ')" }
+    "copied to $Destination"
+}
+
+function Add-BlockedRunPart {
+    # Each part is on its own: its error takes its place in the file
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][scriptblock]$Collect
+    )
+    $lines = try { @(& $Collect) } catch { "Not collected: $($_.Exception.Message)" }
+    Add-Content -LiteralPath $Path -Value (@("== $Title ==") + @($lines) + '') -Encoding utf8 -ErrorAction Stop
+}
+
+function Save-BlockedRun {
+    # Why a run does not end, kept before anything is stopped. The command lines may hold secrets:
+    # the script refuses every machine that is not disposable (Test-ScheduledAcceptanceHost).
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][string]$ChocolateyRoot,
+        [string]$Suffix = ''
+    )
+    try {
+        $path = Join-Path $Directory "$BlockedRunName$Suffix.txt"
+        $null = New-Item -ItemType File -Force -Path $path -ErrorAction Stop
+        # The processes and connections first: they may be gone a moment later
+        Add-BlockedRunPart -Path $path -Title 'Processes of the task and installers' -Collect {
+            Get-ProcessTreeLine -Process @(Get-CimInstance Win32_Process -ErrorAction Stop) -LauncherName $LauncherName -InstallerName $InstallerProcessNames
+        }
+        Add-BlockedRunPart -Path $path -Title 'TCP connections of these processes' -Collect {
+            Get-BlockedConnectionLine -Process @(Get-CimInstance Win32_Process -ErrorAction Stop)
+        }
+        Add-BlockedRunPart -Path $path -Title "Windows Installer events of the last $InstallerEventMinutes minutes" -Collect {
+            Get-InstallerEventLine -Minutes $InstallerEventMinutes
+        }
+        Add-BlockedRunPart -Path $path -Title 'Chocolatey logs' -Collect {
+            Copy-ChocolateyLog -ChocolateyRoot $ChocolateyRoot -Destination (Join-Path $Directory "$ChocolateyLogName$Suffix")
+        }
+    } catch {
+        # Never in the place of the failure it describes
+        Write-Warning "The blocked run could not be recorded: $($_.Exception.Message)"
+    }
+}
+
+function Get-ProbeTaskArgument {
+    # The policy of the scheduled task: Windows PowerShell may refuse scripts by default
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$EncodedCommand)
+    "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $EncodedCommand"
 }
 
 function Get-LogProblemLine {
@@ -433,18 +726,22 @@ if (-not $PSCmdlet.ShouldProcess($ExpectedComputerName, 'Schedule and run as SYS
 
 $root = (Resolve-Path -LiteralPath $RootPath).Path
 $reportRoot = (New-Item -ItemType Directory -Force -Path $ReportDirectory).FullName
-$identity = if ($IdentityPath) { Get-Content -LiteralPath $IdentityPath -Raw | ConvertFrom-Json }
+# Every read says UTF-8: Windows PowerShell would read a file without BOM as ANSI. What this
+# script writes has a BOM there and none in PowerShell 7, and such a read takes both
+$identity = if ($IdentityPath) { Get-Content -LiteralPath $IdentityPath -Raw -Encoding UTF8 | ConvertFrom-Json }
 $report = New-ScheduledAcceptanceReport -Directory $reportRoot -Identity $identity
 $applications = @(Get-ScheduledAcceptanceApplication)
 $programFiles = $env:ProgramW6432
-$powerShellPath = Join-Path $programFiles 'PowerShell\7\pwsh.exe'
+$systemDirectory = [Environment]::SystemDirectory
+$powerShell7Path = Get-ExpectedTaskProgram -ProgramFiles $programFiles -SystemDirectory $systemDirectory
+$taskProgram = Get-ExpectedTaskProgram -ProgramFiles $programFiles -SystemDirectory $systemDirectory -WindowsPowerShell:$WindowsPowerShell
 # LocalApplicationData of SYSTEM, where the deployment of the task writes its log
 $systemProfile = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$SystemSid").ProfileImagePath)
 $systemLogDirectory = Join-Path $systemProfile 'AppData\Local\WinForge\Logs'
 $logCopy = Join-Path $reportRoot 'system-logs'
 
 function Get-SettingSnapshot {
-    $services = (Get-Content -LiteralPath (Join-Path $root 'Config\SystemSettings.json') -Raw | ConvertFrom-Json).Services
+    $services = (Get-Content -LiteralPath (Join-Path $root 'Config\SystemSettings.json') -Raw -Encoding UTF8 | ConvertFrom-Json).Services
     $names = @($services.ToDisable) + @($services.ToManual) + @('DiagTrack') | Sort-Object -Unique
     $lines = @(Get-DnsClientServerAddress -AddressFamily IPv4 | Sort-Object InterfaceAlias |
             ForEach-Object { "dns $($_.InterfaceAlias)=$($_.ServerAddresses -join ',')" })
@@ -469,15 +766,45 @@ function Get-DeploymentLogName {
     @(Get-ChildItem -LiteralPath $systemLogDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue | ForEach-Object Name)
 }
 
+function Get-RunLogLine {
+    param([AllowEmptyCollection()][object[]]$Log)
+    @($Log | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding UTF8 })
+}
+
+function Invoke-ScheduledRun {
+    # Starts the schedule, waits for its end and reads the logs that this run wrote
+    param([Parameter(Mandatory)]$Task, [Parameter(Mandatory)][string]$TaskPath, [Parameter(Mandatory)][string]$InfoName, [string]$Suffix = '')
+    $known = @(Get-DeploymentLogName)
+    $startedAt = Get-Date
+    Start-ScheduledDeployment -Id $Task.Id
+    $run = Wait-ScheduledRun -TaskName $Task.TaskName -TaskPath $TaskPath -StartedAt $startedAt -TimeoutSeconds $RunTimeoutSeconds `
+        -PollSeconds $PollSeconds -PendingResult $PendingTaskResults -OnPoll { Copy-SystemLog }
+    if (-not $run.Ended) { Save-BlockedRun -Directory $reportRoot -ChocolateyRoot $chocolateyRoot -Suffix $Suffix }
+    # Times as text: Windows PowerShell writes a date in JSON as a number
+    [ordered]@{ LastRunTime = "$($run.Info.LastRunTime)"; LastTaskResult = $run.Info.LastTaskResult; NextRunTime = "$($run.Info.NextRunTime)" } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reportRoot $InfoName) -Encoding utf8
+    Copy-SystemLog
+    # One log for each PowerShell of the run, in the order of their names
+    $logs = @(Get-ChildItem -LiteralPath $systemLogDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue |
+            Where-Object { $known -notcontains $_.Name } | Sort-Object Name)
+    $run | Add-Member -NotePropertyMembers @{
+        Logs = $logs
+        Lines = @(Get-RunLogLine -Log $logs)
+        First = @(Get-RunLogLine -Log @($logs | Select-Object -First 1))
+        Last = @(Get-RunLogLine -Log @($logs | Select-Object -Last 1))
+    }
+    $run
+}
+
 function Get-SystemWinGet {
     # A second task, beside the deployment, that only asks SYSTEM what it finds and uses
-    param([Parameter(Mandatory)][string]$EnginePath)
+    param([Parameter(Mandatory)][string]$EnginePath, [Parameter(Mandatory)][string]$Program)
     $receipt = Join-Path $reportRoot 'system-winget.json'
     $temporary = Join-Path (Split-Path $EnginePath -Parent) "probe-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $code = Get-SystemWinGetProbeCode -ReceiptPath $receipt -EnginePath $EnginePath -TemporaryPath $temporary
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
     $name = "WinForgeAcceptance_probe_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
+    $action = New-ScheduledTaskAction -Execute $Program -Argument (Get-ProbeTaskArgument -EncodedCommand $encoded)
     $account = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $null = Register-ScheduledTask -TaskName $name -Action $action -Principal $account
     try {
@@ -486,7 +813,7 @@ function Get-SystemWinGet {
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 2
             if ((Test-Path -LiteralPath $receipt) -and "$((Get-ScheduledTask -TaskName $name).State)" -ne 'Running') {
-                return Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+                return Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
             }
         }
         throw "The probe task gave no answer in $ProbeTimeoutSeconds seconds."
@@ -505,6 +832,7 @@ try {
     $text = @{ completed = $locale.install.completed; failed = $locale.install.failed; already_installed = $locale.install.already_installed }
     $warning = ($locale.security.archive.dangerous_filetype_warning -split '\{Entry\}')[0]
     $report.ArchiveWarningPattern = '\[Warning\].*' + [regex]::Escape($warning)
+    $engineText = @{ Header = $locale.log.powershell_version; Installing = $locale.prerequisites.powershell.installing; Already = $locale.prerequisites.powershell.already_installed }
 
     # The removal of the preinstalled 7-Zip leaves Chocolatey saying it has it: it would not install
     $chocolateyRoot = if ($env:ChocolateyInstall) { $env:ChocolateyInstall } else { Join-Path $env:ProgramData 'chocolatey' }
@@ -513,6 +841,14 @@ try {
             if (-not (Test-ChocolateyRecord -Root $chocolateyRoot -Package $package)) { continue }
             & (Join-Path $chocolateyRoot 'bin\choco.exe') uninstall $package --yes --skip-autouninstaller --skip-powershell --limit-output | Out-Host
             $report.Notes.Add("Removed the stale Chocolatey record '$package' (exit code $LASTEXITCODE): the program was already gone.")
+        }
+    }
+    if ($WindowsPowerShell) {
+        Invoke-ScheduledCheck $report 'PowerShell 7 is not in Program Files before the run' {
+            Assert-FilePresence -Path $powerShell7Path -Expected $false
+        }
+        Invoke-ScheduledCheck $report 'Chocolatey is not there before the run' {
+            Assert-FilePresence -Path (Join-Path $chocolateyRoot 'bin\choco.exe') -Expected $false
         }
     }
     foreach ($application in $applications) {
@@ -549,35 +885,15 @@ try {
     $report.Measurements['Protected folder'] = $snapshot
     $report.Measurements['Account of the task'] = $registered.Principal.UserId
 
-    $known = @(Get-DeploymentLogName)
-    $startedAt = Get-Date
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    Start-ScheduledDeployment -Id $task.Id
-    $ended = $false
-    $readings = 0
-    while (-not $ended -and $watch.Elapsed.TotalSeconds -lt $RunTimeoutSeconds) {
-        Start-Sleep -Seconds $PollSeconds
-        Copy-SystemLog
-        $current = Get-ScheduledTask -TaskName $task.TaskName -TaskPath $taskFolder
-        $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $taskFolder
-        # Two readings in a row: a task that is being started may look idle once
-        $readings = if (Test-ScheduledRunEnded -State "$($current.State)" -LastTaskResult $info.LastTaskResult -LastRunTime $info.LastRunTime `
-                -StartedAt $startedAt -PendingResult $PendingTaskResults) { $readings + 1 } else { 0 }
-        $ended = $readings -ge 2
-    }
-    $watch.Stop()
-    $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $taskFolder
-    $info | Select-Object LastRunTime, LastTaskResult, NextRunTime | ConvertTo-Json |
-        Set-Content -LiteralPath (Join-Path $reportRoot 'scheduled-task-info.json') -Encoding utf8
-    $result = if ($ended) { [long]$info.LastTaskResult } else { $null }
+    $first = Invoke-ScheduledRun -Task $task -TaskPath $taskFolder -InfoName 'scheduled-task-info.json'
+    $ended = $first.Ended
+    $result = $first.Result
+    $logs = $first.Logs
+    $lines = $first.Lines
     $report.Measurements['Ended by itself'] = $ended
-    $report.Measurements['LastTaskResult'] = $info.LastTaskResult
-    $report.Measurements['Duration'] = $watch.Elapsed.ToString('hh\:mm\:ss')
-    Copy-SystemLog
+    $report.Measurements['LastTaskResult'] = $first.Info.LastTaskResult
+    $report.Measurements['Duration'] = $first.Duration
 
-    $logs = @(Get-ChildItem -LiteralPath $systemLogDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue |
-            Where-Object { $known -notcontains $_.Name } | Sort-Object Name)
-    $lines = @($logs | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding UTF8 })
     $report.Measurements['Log of the run'] = if ($logs.Count) { ($logs | ForEach-Object FullName) -join '; ' } else { "none in $systemLogDirectory" }
     $report.Measurements['Account in the log header'] = "$($lines -match '^User: ' | Select-Object -First 1)"
     $problems = Get-LogProblemLine -Line $lines
@@ -606,6 +922,21 @@ try {
         if (-not ($lines -match ([regex]::Escape($expected) + '\s*$'))) { throw "No line '$expected' in the log." }
         "log written in $systemLogDirectory"
     }
+    Invoke-ScheduledCheck $report 'The task starts the expected PowerShell' {
+        Assert-TaskProgram -Program @($registered.Actions)[0].Execute -Expected $taskProgram
+    }
+    if ($WindowsPowerShell) {
+        Invoke-ScheduledCheck $report "The run started in Windows PowerShell $StartVersion and continued in PowerShell $ContinueVersion" {
+            Assert-ContinuedInPowerShell7 -First $first.First -Last $first.Last -Template $engineText.Header -From $StartVersion -To $ContinueVersion
+        }
+        Invoke-ScheduledCheck $report 'PowerShell 7 is in Program Files after the run' {
+            Assert-FilePresence -Path $powerShell7Path -Expected $true
+        }
+        # The child skips the prerequisites: only the part in Windows PowerShell installs it
+        Invoke-ScheduledCheck $report 'Chocolatey is there after the run' {
+            Assert-FilePresence -Path (Join-Path $chocolateyRoot 'bin\choco.exe') -Expected $true
+        }
+    }
     $wingetOnly = @($report.Applications | Where-Object Role -EQ 'WinGetOnly')[0]
     $report.Measurements['WinGet-only application'] = Get-WinGetOnlyStatement -Name $wingetOnly.Name -Present $wingetOnly.Present -Outcome $wingetOnly.LogOutcome -TaskResult $result
     Invoke-ScheduledCheck $report "$($wingetOnly.Name) is told truthfully" {
@@ -622,13 +953,32 @@ try {
     Invoke-ScheduledCheck $report 'The task result matches the machine' {
         Assert-TaskResultMatchesMachine -Application $report.Applications.ToArray() -TaskResult $result
     }
+    if ($WindowsPowerShell) {
+        # A task that is still running would not be started again
+        $second = if ($ended) { Invoke-ScheduledRun -Task $task -TaskPath $taskFolder -InfoName 'scheduled-task-info-second.json' -Suffix $SecondRunSuffix }
+        if ($second) {
+            $report.Measurements['Second run'] = "$($second.Duration), task result $($second.Info.LastTaskResult)"
+            $report.Measurements['Log of the second run'] = ($second.Logs | ForEach-Object FullName) -join '; '
+        }
+        Invoke-ScheduledCheck $report 'The second run ended by itself with task result 0' {
+            Assert-RunSucceeded -Run $second
+        }
+        Invoke-ScheduledCheck $report "The second run started in Windows PowerShell $StartVersion and continued in PowerShell $ContinueVersion" {
+            if (-not $second) { throw 'The run did not take place.' }
+            Assert-ContinuedInPowerShell7 -First $second.First -Last $second.Last -Template $engineText.Header -From $StartVersion -To $ContinueVersion
+        }
+        Invoke-ScheduledCheck $report 'The second run does not install PowerShell 7 again' {
+            if (-not $second) { throw 'The run did not take place.' }
+            Assert-NoPowerShellInstallation -Line $second.Lines -Installing $engineText.Installing -AlreadyInstalled $engineText.Already
+        }
+    }
     Invoke-ScheduledCheck $report 'The run changes no Windows setting' {
         $difference = @(Compare-Object -ReferenceObject $settings -DifferenceObject @(Get-SettingSnapshot))
         if ($difference.Count) { throw "Settings changed: $(($difference | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ')" }
     }
     # A measure, asked after the run so that it cannot disturb it
     try {
-        $probe = Get-SystemWinGet -EnginePath $task.EnginePath
+        $probe = Get-SystemWinGet -EnginePath $task.EnginePath -Program @($registered.Actions)[0].Execute
         $report.Measurements['SYSTEM finds winget'] = if ($probe.Command) { "yes: $($probe.Command) $($probe.Version)" } else { 'no' }
         $report.Measurements['winget.exe in WindowsApps'] = "$($probe.PackagedPrograms -join '; ')"
         $report.Measurements['WinGet used by SYSTEM'] = Get-SystemWinGetStatement -Used $probe.Used
@@ -659,7 +1009,9 @@ try {
     }
     Save-ScheduledAcceptanceReport -Report $report
     if ($env:GITHUB_STEP_SUMMARY) {
-        ConvertTo-ScheduledSummary -Report $report | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+        # Without the BOM that Windows PowerShell would put before the first heading
+        $summaryText = (@(ConvertTo-ScheduledSummary -Report $report) -join "`n") + "`n"
+        [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $summaryText, [Text.UTF8Encoding]::new($false))
     }
 }
 if (-not (Test-ScheduledAcceptancePassed -Report $report)) { exit 1 }

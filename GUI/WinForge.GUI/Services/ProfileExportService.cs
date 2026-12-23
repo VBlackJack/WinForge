@@ -17,6 +17,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WinForge.GUI.Helpers;
 using WinForge.GUI.Models;
 
 namespace WinForge.GUI.Services;
@@ -149,7 +150,7 @@ public class ProfileExportService : IProfileExportService
             return null;
         }
 
-        string json = await File.ReadAllTextAsync(filePath);
+        string json = await ProfileTextReader.ReadAsync(filePath);
         return await ImportFromJsonAsync(json);
     }
 

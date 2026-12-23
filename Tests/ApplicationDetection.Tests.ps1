@@ -1063,3 +1063,55 @@ Describe 'The Chocolatey library after a refusal' {
         }
     }
 }
+
+Describe 'Get-InstalledAppVersion reads the column after the exact winget id' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1') -Force
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName ApplicationDetection
+    }
+
+    It 'reads <Expected> from <Case>' -ForEach @(
+        @{ Case = 'a single matching line'; Expected = '1.2.3'
+            Lines = @('Name  Id  Version  Source', '---------------------------', 'App  Vendor.App  1.2.3  winget') }
+        @{ Case = 'the first of two matching lines'; Expected = '1.2.3'
+            Lines = @('App  Vendor.App  1.2.3  winget', 'App  Vendor.App  4.5.6  winget') }
+        @{ Case = 'a line with digits in the name'; Expected = '25.01'
+            Lines = @('7-Zip 24.09 (x64)  Vendor.App  25.01  winget') }
+        @{ Case = 'a version written below a bound'; Expected = '1.2.3'
+            Lines = @('App  Vendor.App  < 1.2.3  1.2.4  winget') }
+        @{ Case = 'a version written above a bound'; Expected = '1.2.3'
+            Lines = @('App  Vendor.App  > 1.2.3  winget') }
+        @{ Case = 'a version with letters'; Expected = '1.2.3-beta'
+            Lines = @('App  Vendor.App  1.2.3-beta  winget') }
+        @{ Case = 'the exact id after a longer one'; Expected = '1.2.3'
+            Lines = @('App Beta  Vendor.App.Beta  9.9.9  winget', 'App  Vendor.App  1.2.3  winget') }
+    ) {
+        $output = $Lines -join "`r`n"
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [pscustomobject]@{ Output = $output; ExitCode = 0 } }.GetNewClosure()
+
+        Get-InstalledAppVersion -WingetId 'Vendor.App' | Should -BeExactly $Expected
+    }
+
+    It 'gives no version for <Case>' -ForEach @(
+        @{ Case = 'an unknown version'; Line = 'App  Vendor.App  Unknown  winget' }
+        @{ Case = 'an empty version column'; Line = 'App  Vendor.App            winget' }
+        @{ Case = 'the line of a longer id only'; Line = 'App  Vendor.App.Beta  9.9.9  winget' }
+    ) {
+        $output = $Line
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [pscustomobject]@{ Output = $output; ExitCode = 0 } }.GetNewClosure()
+
+        Get-InstalledAppVersion -WingetId 'Vendor.App' | Should -BeNullOrEmpty
+    }
+
+    It 'asks Chocolatey when winget does not know the version' {
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName ApplicationDetection
+        Mock Get-ChocolateyListArguments -ModuleName ApplicationDetection { @('list') }
+        Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
+            $text = if ($FilePath -eq 'choco') { 'fixture 3.4.5' } else { 'App  Vendor.App  Unknown  winget' }
+            [pscustomobject]@{ Output = $text; ExitCode = 0 }
+        }
+
+        Get-InstalledAppVersion -WingetId 'Vendor.App' -ChocolateyId 'fixture' | Should -Be '3.4.5'
+    }
+}

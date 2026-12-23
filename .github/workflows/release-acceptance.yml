@@ -23,13 +23,25 @@ env:
 
 jobs:
   engine:
-    name: Engine acceptance
+    name: ${{ matrix.name }}
     runs-on: windows-latest
+    # Each case has its own clean machine. Above timeout-minutes: a test reads the first limit after a name
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: complete
+            name: Engine acceptance
+            artifact: release-acceptance-engine
+          - case: without-powershell-7
+            name: Engine acceptance without PowerShell 7
+            artifact: release-acceptance-without-powershell-7
     timeout-minutes: 150
     steps:
       # The deployment installs PowerShell 7 with winget. An upgrade made then would replace
       # the pwsh that runs the harness, so it is made before the first pwsh step.
       - name: Bring PowerShell 7 up to date
+        if: ${{ matrix.case == 'complete' }}
         shell: powershell
         run: |
           winget install --id Microsoft.PowerShell --exact --source winget --installer-type wix --silent --accept-package-agreements --accept-source-agreements
@@ -68,6 +80,7 @@ jobs:
           "PACKAGE_ROOT=$package" >> $env:GITHUB_ENV
 
       - name: Deploy three applications with the package
+        if: ${{ matrix.case == 'complete' }}
         # A hung installer fails this step only: the guest scenarios still run
         timeout-minutes: 75
         shell: pwsh
@@ -79,7 +92,8 @@ jobs:
 
       - name: Remove the preinstalled 7-Zip
         id: clean
-        if: ${{ !cancelled() && steps.extract.outcome == 'success' }}
+        # The steps below that ask for its success belong to the complete case with it
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' && matrix.case == 'complete' }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -124,11 +138,67 @@ jobs:
           .\Tools\Test-ScheduledAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
             -ReportDirectory results\scheduled -IdentityPath results\engine\package-identity.json -Confirm:$false
 
+      # The case without PowerShell 7. From the removal on, every step runs in Windows PowerShell
+      - name: Remove the preinstalled 7-Zip and PowerShell 7
+        if: ${{ matrix.case == 'without-powershell-7' }}
+        timeout-minutes: 15
+        shell: powershell
+        run: |
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Only on a disposable GitHub-hosted runner.' }
+          $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          $entries = @(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and ($_.DisplayName -like '7-Zip*' -or $_.DisplayName -like 'PowerShell 7*') })
+          foreach ($entry in $entries) {
+            Write-Host "Removing $($entry.DisplayName)"
+            if ($entry.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$') {
+              $process = Start-Process msiexec.exe -ArgumentList '/x', $entry.PSChildName, '/qn', '/norestart' -Wait -PassThru
+            } else {
+              $process = Start-Process ($entry.UninstallString.Trim('"')) -ArgumentList '/S' -Wait -PassThru
+            }
+            if ($process.ExitCode -notin 0, 3010) { throw "Uninstall exit code $($process.ExitCode)" }
+          }
+          $programs = (Join-Path $env:ProgramFiles '7-Zip\7z.exe'), (Join-Path $env:ProgramW6432 'PowerShell\7\pwsh.exe')
+          $deadline = (Get-Date).AddMinutes(2)
+          while ((Test-Path -Path $programs) -contains $true -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          foreach ($program in $programs) {
+            if (Test-Path -LiteralPath $program) { throw "Still present: $program" }
+          }
+
+      - name: Remove Chocolatey
+        if: ${{ matrix.case == 'without-powershell-7' }}
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Only on a disposable GitHub-hosted runner.' }
+          $root = if ($env:ChocolateyInstall) { $env:ChocolateyInstall } else { Join-Path $env:ProgramData 'chocolatey' }
+          $root = $root.TrimEnd('\')
+          if (Test-Path -LiteralPath (Join-Path $root 'bin\choco.exe')) { Remove-Item -LiteralPath $root -Recurse -Force }
+          if (Test-Path -LiteralPath (Join-Path $root 'bin\choco.exe')) { throw "Chocolatey is still present in $root." }
+          function Remove-RootEntry([string]$Path) {
+            @($Path -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $root -and -not $_.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) }) -join ';'
+          }
+          [Environment]::SetEnvironmentVariable('ChocolateyInstall', $null, 'Machine')
+          [Environment]::SetEnvironmentVariable('Path', (Remove-RootEntry ([Environment]::GetEnvironmentVariable('Path', 'Machine'))), 'Machine')
+          # The later steps have the environment of the runner, not that of the machine
+          'ChocolateyInstall=', "Path=$(Remove-RootEntry $env:Path)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Deploy on schedule as SYSTEM without PowerShell 7
+        if: ${{ matrix.case == 'without-powershell-7' }}
+        # The script waits 20 minutes for each of two runs and then writes its results
+        timeout-minutes: 50
+        shell: powershell
+        run: |
+          # Files marked as downloaded would be refused or prompted for otherwise
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          .\Tools\Test-ScheduledAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT -WindowsPowerShell `
+            -ReportDirectory results\windows-powershell -IdentityPath results\engine\package-identity.json -Confirm:$false
+
       - name: Upload the engine results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: release-acceptance-engine
+          name: ${{ matrix.artifact }}
           path: results
           if-no-files-found: warn
 

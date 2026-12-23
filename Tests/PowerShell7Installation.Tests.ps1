@@ -175,6 +175,82 @@ Describe 'PowerShell 7 goes to Program Files' {
     }
 }
 
+# A daily schedule starts in Windows PowerShell when the machine had no PowerShell 7 at its creation
+Describe 'PowerShell 7 step of a SYSTEM run' {
+    BeforeEach {
+        $script:Present = $true
+        $script:Calls = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Status { } -ModuleName Prerequisites
+        Mock Get-LogString { $Key } -ModuleName Prerequisites
+        Mock Test-PowerShell7Session { $false } -ModuleName Prerequisites
+        Mock Test-PowerShell7InProgramFiles { $script:Present } -ModuleName Prerequisites
+        Mock Get-PowerShell7FileVersion { '7.6.1' } -ModuleName Prerequisites
+        Mock Test-CommandAvailable { $true } -ModuleName Prerequisites
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco.exe'; Refusal = $null } } -ModuleName Prerequisites
+        Mock Invoke-ExternalProcess {
+            $script:Calls.Add([System.IO.Path]::GetFileNameWithoutExtension($FilePath))
+            $true
+        } -ModuleName Prerequisites
+    }
+
+    It 'starts nothing when Program Files has it, and says which version' {
+        Mock Test-SystemAccount { $true } -ModuleName Prerequisites
+
+        Install-PowerShell7 | Should -BeTrue
+
+        $script:Calls.Count | Should -Be 0
+        Should -Invoke Get-LogString -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter {
+            $Key -eq 'prerequisites.powershell.already_installed' -and $Parameters['Version'] -eq '7.6.1' }
+    }
+
+    It '<Label>' -ForEach @(
+        @{ Label = 'installs again with -Force'; System = $true; Force = $true; Present = $true }
+        @{ Label = 'installs when Program Files has none'; System = $true; Force = $false; Present = $false }
+        @{ Label = 'still asks a source for another account'; System = $false; Force = $false; Present = $true }
+    ) {
+        Mock Test-SystemAccount { $System } -ModuleName Prerequisites
+        $script:Present = $Present
+
+        $null = Install-PowerShell7 -Force:$Force
+
+        $script:Calls.Count | Should -BeGreaterThan 0
+    }
+}
+
+Describe 'A PowerShell 7 that only PATH gives' {
+    BeforeAll {
+        $tokens = $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $script:Root 'Deploy-Win11Environment.ps1'), [ref]$tokens, [ref]$errors)
+        $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -in 'Get-ResultValue', 'Get-PowerShell7RestartPath' }, $true) |
+            ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
+        $script:MinimumParallelMajorVersion = 7
+    }
+
+    It 'is never what a deployment restarts in' {
+        $folder = Join-Path $TestDrive 'in path'
+        $null = New-Item -ItemType File -Force (Join-Path $folder 'pwsh.exe')
+        Mock Invoke-EnvironmentRefresh { } -ModuleName Prerequisites
+        Mock Test-PowerShell7InProgramFiles { $false } -ModuleName Prerequisites
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
+        Mock Get-NativeVersionText { $null } -ModuleName Prerequisites
+        $formerPath = $env:PATH
+        try {
+            $env:PATH = "$folder;$formerPath"
+            $result = Test-Prerequisites
+        }
+        finally {
+            $env:PATH = $formerPath
+        }
+
+        $result.PowerShell7.Installed | Should -BeTrue
+        $result.PowerShell7.ExecutablePath | Should -BeNullOrEmpty
+        Get-PowerShell7RestartPath -PrerequisiteResult $result -HostMajorVersion 5 -AlreadyRestarted $false | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Where PowerShell 7 has to be' {
     It 'looks in Program Files only, not in PATH' {
         $programFiles = Join-Path $TestDrive 'Program Files'

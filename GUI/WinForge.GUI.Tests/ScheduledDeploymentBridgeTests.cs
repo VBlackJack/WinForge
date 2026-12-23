@@ -69,6 +69,29 @@ public sealed class ScheduledDeploymentBridgeTests
         Assert.Equal(Resources.Resources.ScheduledDeployment_NeedsRecreation, schedule.RecreationNotice);
     }
 
+    [Theory]
+    [InlineData("MissingProgram", "ScheduledDeployment_MissingPowerShell")]
+    [InlineData("Unprotected", "ScheduledDeployment_NeedsRecreation")]
+    [InlineData("", "ScheduledDeployment_NeedsRecreation")]
+    public async Task Listing_SaysWhyAScheduleHasToBeCreatedAgain(string reason, string notice)
+    {
+        using TestWorkspace workspace = new TestWorkspace();
+        string engine = Engine.Replace(
+            "NeedsRecreation = $true;", $"NeedsRecreation = $true; RecreationReason = '{reason}';", StringComparison.Ordinal);
+
+        ScheduledDeploymentService service = Service(workspace);
+        // The module is read at each call: this variant replaces the one the helper wrote
+        File.WriteAllText(
+            Path.Join(workspace.RepositoryRoot, "Modules", "ScheduledDeployment.psm1"), engine, new System.Text.UTF8Encoding(true));
+
+        ScheduledDeploymentModel schedule = Assert.Single(await service.GetScheduledDeploymentsAsync());
+
+        Assert.Equal(reason, schedule.RecreationReason);
+        string? expected = Resources.Resources.ResourceManager.GetString(notice, Resources.Resources.Culture);
+        Assert.NotNull(expected);
+        Assert.Equal(expected, schedule.RecreationNotice);
+    }
+
     [Fact]
     public async Task Creating_PassesTheRefusalOfTheEngineOn()
     {

@@ -157,9 +157,10 @@ Ce prototype facultatif ne remplace pas le moteur de déploiement.
 
 ## Prérequis d'exécution
 
-Les déploiements SYSTEM nécessitent PowerShell 7 installé pour toute la machine par
-MSI. Une installation MSIX utilisateur ne remplace pas ce prérequis. Les tâches
-utilisent le chemin complet de l'exécutable et signalent explicitement son absence.
+Un déploiement planifié sous SYSTEM utilise le PowerShell 7 de Program Files s'il est là à
+la création de la planification, sinon le Windows PowerShell du dossier système. Une
+installation MSIX de PowerShell 7 pour un utilisateur n'est jamais utilisée. La tâche
+contient le chemin complet de l'exécutable.
 Les commandes natives avec délai maximal prennent également en charge Windows
 PowerShell 5.1, y compris les arguments contenant des guillemets.
 

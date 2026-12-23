@@ -70,6 +70,10 @@ $script:DefaultTimeouts = @{
         ExecutionTimeoutSeconds = 30
         LoadTimeoutSeconds = 10
     }
+    Prerequisites = @{
+        InstallerTimeoutSeconds = 3600    # Chocolatey gives up by itself after 45 minutes
+        PowerShell7ChocolateyTimeoutSeconds = 600
+    }
 }
 
 # === CONFIGURATION LOADING ===
@@ -108,8 +112,21 @@ function Get-TimeoutSettings {
     if (Test-Path $script:ConfigPath) {
         try {
             $json = Get-Content $script:ConfigPath -Raw -ErrorAction Stop | ConvertFrom-Json
+            # A file written before this section existed keeps its other values: under strict
+            # mode, a missing property would throw and lose them all
+            $prerequisites = $script:DefaultTimeouts.Prerequisites.Clone()
+            $section = $json.PSObject.Properties['prerequisites']
+            foreach ($name in @($prerequisites.Keys)) {
+                $property = if ($section -and $section.Value) { $section.Value.PSObject.Properties[$name] }
+                # Only a positive whole number is a limit: 0 would set none
+                $value = if ($property) { $property.Value }
+                if (($value -is [int] -or $value -is [long]) -and $value -gt 0 -and $value -le [int]::MaxValue) {
+                    $prerequisites[$name] = [int]$value
+                }
+            }
 
             $script:TimeoutConfig = @{
+                Prerequisites = $prerequisites
                 Installation = @{
                     DefaultTimeoutSeconds = if ($null -ne $json.installation.defaultTimeoutSeconds) {
                         $json.installation.defaultTimeoutSeconds
@@ -379,6 +396,34 @@ function Get-ApiTimeout {
     }
 }
 
+function Get-PrerequisiteTimeout {
+    <#
+    .SYNOPSIS
+        Gets the time a source of a prerequisite may take.
+    .DESCRIPTION
+        Returns the configured limit in seconds: the general one of an installer, or the shorter
+        one of the Chocolatey package of PowerShell 7, which another source follows.
+    .PARAMETER Operation
+        Type of source (Installer, PowerShell7Chocolatey).
+    .OUTPUTS
+        Timeout in seconds.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('Installer', 'PowerShell7Chocolatey')]
+        [string]$Operation
+    )
+
+    $config = Get-TimeoutSettings
+
+    switch ($Operation) {
+        'Installer' { return $config.Prerequisites.InstallerTimeoutSeconds }
+        'PowerShell7Chocolatey' { return $config.Prerequisites.PowerShell7ChocolateyTimeoutSeconds }
+    }
+}
+
 # === MODULE EXPORTS ===
 Export-ModuleMember -Function @(
     'Get-TimeoutSettings',
@@ -388,5 +433,6 @@ Export-ModuleMember -Function @(
     'Get-DownloadTimeout',
     'Get-CacheTtl',
     'Get-PluginTimeout',
-    'Get-ApiTimeout'
+    'Get-ApiTimeout',
+    'Get-PrerequisiteTimeout'
 )

@@ -261,7 +261,7 @@ public partial class AppsViewModel
             return [];
         }
 
-        return ReadDirectAppIds(await File.ReadAllTextAsync(profilePath));
+        return ReadDirectAppIds(await ProfileTextReader.ReadAsync(profilePath));
     }
 
     /// <summary>
@@ -303,7 +303,7 @@ public partial class AppsViewModel
             return;
         }
 
-        string jsonContent = await File.ReadAllTextAsync(profilePath);
+        string jsonContent = await ProfileTextReader.ReadAsync(profilePath);
         using JsonDocument document = JsonDocument.Parse(jsonContent);
         JsonElement root = document.RootElement;
 
@@ -793,7 +793,7 @@ public partial class AppsViewModel
             throw new FileNotFoundException($"Profile not found: {profileName}");
         }
 
-        string jsonContent = await File.ReadAllTextAsync(profilePath);
+        string jsonContent = await ProfileTextReader.ReadAsync(profilePath);
         using JsonDocument document = JsonDocument.Parse(jsonContent);
         JsonElement root = document.RootElement;
 

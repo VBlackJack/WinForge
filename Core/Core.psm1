@@ -545,6 +545,31 @@ function Assert-InternetConnection {
 
 # === UTILITY FUNCTIONS ===
 
+function Read-ProfileText {
+    <#
+    .SYNOPSIS
+        Reads the text of a profile file, the same way in both shells.
+    .DESCRIPTION
+        Strict UTF-8, then the ANSI code page of Windows when the bytes are not valid
+        UTF-8. Every other error goes to the caller.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    # .NET reads a relative path from the folder of the process, not from the location
+    $fullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
+    try {
+        return [System.IO.File]::ReadAllText($fullPath, [System.Text.UTF8Encoding]::new($false, $true))
+    } catch [System.Text.DecoderFallbackException] {
+        # Encoding.Default is UTF-8 in PowerShell 7: code page 0 is the ANSI one in both
+        return [System.IO.File]::ReadAllText($fullPath, [System.Text.Encoding]::GetEncoding(0))
+    }
+}
+
 function Get-StringHash {
     <#
     .SYNOPSIS
@@ -883,6 +908,7 @@ Export-ModuleMember -Function @(
 
     # Utilities
     'Get-StringHash',
+    'Read-ProfileText',
     'ConvertTo-SafeFileName',
     'Test-CommandExists',
     'Invoke-NativeCommandUtf8',

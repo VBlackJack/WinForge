@@ -18,15 +18,24 @@ namespace WinForge.GUI.Models;
 
 public partial class ScheduledDeploymentModel
 {
+    private const string MissingProgramReason = "MissingProgram";
+
     /// <summary>
-    /// The task runs code from a folder that is not protected.
+    /// The task has to be removed and created again.
     /// </summary>
     public bool NeedsRecreation { get; init; }
 
     /// <summary>
+    /// Why, as the engine says it: Unprotected, MissingProgram or empty.
+    /// </summary>
+    public string RecreationReason { get; init; } = string.Empty;
+
+    /// <summary>
     /// What to do about it; empty for a sound schedule.
     /// </summary>
-    public string RecreationNotice => NeedsRecreation
-        ? Resources.Resources.ScheduledDeployment_NeedsRecreation
-        : string.Empty;
+    public string RecreationNotice => !NeedsRecreation
+        ? string.Empty
+        : RecreationReason == MissingProgramReason
+            ? Resources.Resources.ScheduledDeployment_MissingPowerShell
+            : Resources.Resources.ScheduledDeployment_NeedsRecreation;
 }

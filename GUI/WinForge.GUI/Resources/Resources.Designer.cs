@@ -1125,6 +1125,7 @@ public class Resources
     public static string History_Operation_Update => ResourceManager.GetString("History_Operation_Update", resourceCulture);
     public static string ScheduledDeployment_Col_Notice => ResourceManager.GetString("ScheduledDeployment_Col_Notice", resourceCulture);
     public static string ScheduledDeployment_InvalidTime => ResourceManager.GetString("ScheduledDeployment_InvalidTime", resourceCulture);
+    public static string ScheduledDeployment_MissingPowerShell => ResourceManager.GetString("ScheduledDeployment_MissingPowerShell", resourceCulture);
     public static string ScheduledDeployment_NeedsRecreation => ResourceManager.GetString("ScheduledDeployment_NeedsRecreation", resourceCulture);
     public static string ScheduledDeployment_PastTime => ResourceManager.GetString("ScheduledDeployment_PastTime", resourceCulture);
     public static string Settings_CorruptFile_Kept => ResourceManager.GetString("Settings_CorruptFile_Kept", resourceCulture);

@@ -27,7 +27,7 @@ internal static class ProfileJsonWriter
 {
     public static void Write(string path, IReadOnlyDictionary<string, object> changes, string? sourceJson = null, bool overwrite = true)
     {
-        string? existingJson = File.Exists(path) ? File.ReadAllText(path) : sourceJson;
+        string? existingJson = File.Exists(path) ? ProfileTextReader.Read(path) : sourceJson;
         JsonObject payload = existingJson == null
             ? new JsonObject()
             : JsonNode.Parse(existingJson) as JsonObject
