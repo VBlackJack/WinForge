@@ -12,10 +12,20 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Modifié
 
+- L'application ne lance PowerShell 7 que depuis `C:\Program Files\PowerShell\7`, sinon elle utilise Windows PowerShell. Un déploiement en ligne de commande ne continue lui aussi que dans ce PowerShell 7. Un PowerShell 7 installé depuis le Microsoft Store, ou par WinGet pour un seul compte, n'est plus lancé. Pour retrouver PowerShell 7, cliquez sur **Installer les outils** sur la page **Prérequis**. La page et le journal de l'application disent quand il manque.
 - Dans un profil, `Version` est facultatif et peut être `1.0`, `2026122301` ou `1.0.0-beta.1`, et `Name` accepte les caractères qu'un nom de fichier accepte.
+
+### Sécurité
+
+- Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
+- Dans l'application, une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
+- Les liens, les journaux et les dossiers sont ouverts avec les droits du bureau. Quand WinForge ne peut pas savoir à qui est le bureau, il n'ouvre rien et affiche l'adresse ou le chemin, pour que vous l'ouvriez vous-même. Quand WinForge s'exécute avec un autre compte que celui du bureau, il les ouvre toujours lui-même, dans ce compte.
 
 ### Corrigé
 
+- Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
+- L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
+- Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
 - Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement.
 - Quand un profil ne peut pas être chargé, la ligne de commande donne la raison au lieu de toujours dire qu'il est introuvable.
 - Le menu en console écrit un profil valide quand vous choisissez une seule application ou aucune.
@@ -25,6 +35,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Dans la plus petite fenêtre, la page Applications défile jusqu'à sa liste quand un profil est appliqué, au lieu de ne plus lui laisser de place.
 - La page Paramètres affiche le résultat de chaque action en bas de page, dans tous les onglets, et un lecteur d'écran le lit. La raison d'une planification refusée n'était souvent que dans l'onglet **À propos**, sur une seule ligne qui pouvait être coupée et avec une icône verte. Une erreur a maintenant une icône rouge et un long message est entier. Le message disparaît quand vous changez d'onglet ou de page. Quand les planifications ne peuvent pas être listées, la raison est au-dessus de la liste.
 - L'en-tête "Journaux" de la liste des applications est entier, et une date choisie dans les Journaux s'affiche en format court.
+
+### Supprimé
+
+- L'ancien code qui mettait à jour WinForge depuis son propre menu console. Aucun menu n'y menait, donc rien de visible ne change.
 
 ## [2026122301] - 2026-12-23
 

@@ -642,7 +642,6 @@
       "title": "Settings & Options",
       "view_info": "View Framework Information",
       "view_logs": "View Logs Directory",
-      "check_updates": "Check for Updates",
       "about": "About WinForge",
       "option_prompt": "Option"
     },
@@ -659,19 +658,6 @@
       "recent": "Recent Logs:",
       "no_logs": "No logs found.",
       "no_directory": "Logs directory does not exist yet."
-    },
-    "updates": {
-      "title": "Check for Updates",
-      "current_version": "Current Version: {Version}",
-      "no_mechanism": "No update mechanism configured (requires Git repository).",
-      "check_failed": "Unable to check for updates: {Error}",
-      "published_at": "Published: {Date}",
-      "release_notes": "Release notes (preview):",
-      "install_prompt": "Download and install this update now? (Y/N)",
-      "install_cancelled": "Update installation cancelled.",
-      "install_failed": "Update installation failed.",
-      "restart_hint": "Restart WinForge to apply the update.",
-      "no_response": "No response from update service"
     },
     "about": {
       "title": "About WinForge",
@@ -1647,37 +1633,7 @@
     }
   },
   "update": {
-    "checking": "Checking for updates...",
-    "available": "Update available: v{Version}",
-    "current": "Current version: v{Version}",
-    "latest": "Latest version: v{Version}",
-    "no_update": "You are running the latest version",
-    "downloading": "Downloading update: {FileName}",
-    "download_complete": "Download completed",
-    "backup_creating": "Creating backup: {Name}",
-    "backup_created": "Backup created: {Path}",
-    "backup_failed": "Backup failed: {Error}",
-    "installing": "Installing update...",
-    "install_success": "Update installed successfully",
-    "install_failed": "Update failed: {Error}",
-    "restoring": "Restoring from backup: {Path}",
-    "restore_complete": "Restore completed",
-    "available_backups": "Available backups: {Count}",
-    "release_notes": "Release Notes:",
-    "prerelease_warning": "This is a pre-release version",
-    "batch_cache_failed": "Failed to build batch update cache: {Error}",
-    "fetch_failed": "Failed to fetch release info: {Error}",
-    "no_assets": "No downloadable assets found in release",
-    "no_suitable_asset": "No suitable asset found for download",
-    "downloading_asset": "Downloading update: {FileName}",
-    "download_completed_path": "Download completed: {Path}",
-    "download_failed": "Download failed: {Error}",
-    "restore_failed": "Restore failed: {Error}",
-    "backup_abort": "Backup failed, aborting update",
-    "restore_attempt": "Attempting to restore from backup...",
-    "restore_also_failed": "Restore also failed. Manual intervention required.",
-    "installing_from": "Installing update from: {Path}",
-    "fetch_release_failed": "Failed to fetch latest release information"
+    "batch_cache_failed": "Failed to build batch update cache: {Error}"
   },
   "telemetry": {
     "initialized": "Telemetry collector initialized",

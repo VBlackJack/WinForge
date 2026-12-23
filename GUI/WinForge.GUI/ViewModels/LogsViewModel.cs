@@ -17,7 +17,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -41,6 +40,7 @@ public partial class LogsViewModel : ObservableObject
     private readonly string _jsonLogsPath;
     private readonly IFileDialogService _fileDialogService;
     private readonly IDialogService _dialogService;
+    private readonly IDesktopOpener _desktopOpener;
     private readonly ILoggingService _logger;
 
     [ObservableProperty]
@@ -84,8 +84,10 @@ public partial class LogsViewModel : ObservableObject
         IFileDialogService? fileDialogService = null,
         IDialogService? dialogService = null,
         IRepositoryPathService? pathService = null,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        IDesktopOpener? desktopOpener = null)
     {
+        _desktopOpener = desktopOpener ?? new DesktopOpener(new ProcessLauncher());
         _fileDialogService = fileDialogService ?? new FileDialogService();
         _dialogService = dialogService ?? new DialogService();
         IRepositoryPathService resolvedPathService = pathService ?? new RepositoryPathService();
@@ -259,11 +261,7 @@ public partial class LogsViewModel : ObservableObject
             {
                 Directory.CreateDirectory(_logsPath);
             }
-            using Process? process = Process.Start(new ProcessStartInfo
-            {
-                FileName = _logsPath,
-                UseShellExecute = true
-            });
+            _desktopOpener.OpenPath(_logsPath);
         }
         catch (Exception ex)
         {
@@ -425,11 +423,7 @@ public partial class LogsViewModel : ObservableObject
                 return;
             }
 
-            using Process? process = Process.Start(new ProcessStartInfo
-            {
-                FileName = logFile.FullPath,
-                UseShellExecute = true
-            });
+            _desktopOpener.OpenPath(logFile.FullPath);
         }
         catch (Exception ex)
         {

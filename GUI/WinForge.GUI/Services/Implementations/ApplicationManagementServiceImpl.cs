@@ -468,43 +468,24 @@ try {{
         }
     }
 
-    /// <inheritdoc/>
-    public async Task<InstallResult> InstallApplicationAsync(
-        ApplicationModel app,
-        bool isDryRun,
-        bool forceUpdate = false,
-        Action<string>? progressCallback = null)
+    /// <summary>
+    /// The process that installs one application, with the definition it carries if any.
+    /// </summary>
+    internal ProcessStartInfo CreateInstallationStartInfo(ApplicationModel app, bool forceUpdate)
     {
-        // Handle dry run mode
-        if (isDryRun)
-        {
-            progressCallback?.Invoke($"{Resources.Resources.Common_DryRun} {LogFormat(nameof(Resources.Resources.AppManagement_SimulatingInstall), app.Name)}");
-            await Task.Delay(500);
-            return InstallResult.DryRun(app.Name);
-        }
-
         string corePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Core", "Core.psm1"));
         string dbModulePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDatabase.psm1"));
         string enginePath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "InstallationEngine.psm1"));
         string orchestratorPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "InstallationOrchestrator.psm1"));
         string detectionPath = PowerShellValidation.EscapeSingleQuoted(_pathService.GetPathForPowerShell("Modules", "ApplicationDetection.psm1"));
 
-        return await Task.Run(async () =>
-        {
-            StringBuilder logBuilder = new StringBuilder();
-            List<string> outputLines = new List<string>();
+        string forceUpdateSwitch = forceUpdate ? " -ForceUpdate" : "";
+        string encodedDefinition = app.FrozenDefinitionJson is null ? string.Empty :
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(app.FrozenDefinitionJson));
+        string validatedAppId = PowerShellValidation.ValidateAppId(app.AppId);
+        string escapedAppId = PowerShellValidation.EscapeForPowerShell(validatedAppId);
 
-            try
-            {
-                progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_PreparingInstall), app.Name));
-
-                string forceUpdateSwitch = forceUpdate ? " -ForceUpdate" : "";
-                string encodedDefinition = app.FrozenDefinitionJson is null ? string.Empty :
-                    Convert.ToBase64String(Encoding.UTF8.GetBytes(app.FrozenDefinitionJson));
-                string validatedAppId = PowerShellValidation.ValidateAppId(app.AppId);
-                string escapedAppId = PowerShellValidation.EscapeForPowerShell(validatedAppId);
-
-                string script = $@"
+        string script = $@"
 $ErrorActionPreference = 'Continue'
 
 $script:OriginalHost = $host.UI.RawUI
@@ -546,24 +527,51 @@ try {{
 }}
 ";
 
+        string psPath = _executionService.GetPowerShellPath();
+        string repoRoot = _pathService.GetSafeRepositoryRoot();
+        string encodedScript = PowerShellHost.Encode(script);
+
+        return new ProcessStartInfo
+        {
+            FileName = psPath,
+            Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy {PowerShellExecutionPolicy.ProcessScopePolicy} -EncodedCommand {encodedScript}",
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            CreateNoWindow = true
+        };
+    }
+
+    /// <inheritdoc/>
+    public async Task<InstallResult> InstallApplicationAsync(
+        ApplicationModel app,
+        bool isDryRun,
+        bool forceUpdate = false,
+        Action<string>? progressCallback = null)
+    {
+        // Handle dry run mode
+        if (isDryRun)
+        {
+            progressCallback?.Invoke($"{Resources.Resources.Common_DryRun} {LogFormat(nameof(Resources.Resources.AppManagement_SimulatingInstall), app.Name)}");
+            await Task.Delay(500);
+            return InstallResult.DryRun(app.Name);
+        }
+
+        return await Task.Run(async () =>
+        {
+            StringBuilder logBuilder = new StringBuilder();
+            List<string> outputLines = new List<string>();
+
+            try
+            {
+                progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_PreparingInstall), app.Name));
+
+                ProcessStartInfo startInfo = CreateInstallationStartInfo(app, forceUpdate);
+
                 progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.Common_InstallingItem), app.Name));
-
-                string psPath = _executionService.GetPowerShellPath();
-                string repoRoot = _pathService.GetSafeRepositoryRoot();
-                string encodedScript = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-
-                ProcessStartInfo startInfo = new ProcessStartInfo
-                {
-                    FileName = psPath,
-                    Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy {PowerShellExecutionPolicy.ProcessScopePolicy} -EncodedCommand {encodedScript}",
-                    WorkingDirectory = repoRoot,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8,
-                    CreateNoWindow = true
-                };
 
                 using Process process = new Process { StartInfo = startInfo };
                 bool rawOutputOmitted = false;

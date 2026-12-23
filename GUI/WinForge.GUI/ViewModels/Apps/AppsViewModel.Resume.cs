@@ -28,7 +28,8 @@ public partial class AppsViewModel
     /// <remarks>
     /// The catalog is loaded if it has not been initialised yet. Apps that no longer
     /// exist in the catalog require a frozen installation definition. Missing
-    /// definitions stop recovery so no unresolved action is silently discarded.
+    /// definitions stop recovery so no unresolved action is silently discarded. The
+    /// coordinator installs from a frozen definition only while it equals the catalogue.
     ///
     /// The new batch creates its own checkpoint via the coordinator; the caller is
     /// responsible for deleting the original checkpoint after the resumed operation

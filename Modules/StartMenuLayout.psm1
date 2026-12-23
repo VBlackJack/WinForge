@@ -434,7 +434,9 @@ function Set-StartMenuLayout {
             try {
                 Stop-Process -Name StartMenuExperienceHost -Force -ErrorAction SilentlyContinue
                 Start-Sleep -Milliseconds 500
-                Start-Process explorer.exe -ErrorAction SilentlyContinue
+                # By its full path: a bare name would be looked for through PATH
+                $explorer = [System.IO.Path]::Combine([Environment]::GetFolderPath('Windows'), 'explorer.exe')
+                Start-Process -FilePath $explorer -ErrorAction SilentlyContinue
                 Write-Status -Message (Get-LogString 'startmenu.layout.restart.success') -Level 'Success'
             }
             catch {

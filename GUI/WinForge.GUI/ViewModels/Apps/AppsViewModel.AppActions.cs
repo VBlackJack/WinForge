@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services;
 using WinForge.GUI.Services.Coordinators;
 
 namespace WinForge.GUI.ViewModels;
@@ -55,11 +55,7 @@ public partial class AppsViewModel
 
         try
         {
-            using Process? process = Process.Start(new ProcessStartInfo
-            {
-                FileName = app.OfficialUrl,
-                UseShellExecute = true
-            });
+            _desktopOpener.OpenLink(app.OfficialUrl);
         }
         catch (Exception ex)
         {

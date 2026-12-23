@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Unit tests for WinForge UpdateManager v3.1.4
-    Tests version comparison, update checking, and backup functions
+    Tests version comparison and the caches of the winget updates
 
 .NOTES
     Author: Julien Bombled
@@ -47,22 +47,6 @@ Describe 'UpdateManager Module' {
 
         It 'Should export Compare-SemanticVersions function' {
             Get-Command Compare-SemanticVersions -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
-        }
-
-        It 'Should export Test-UpdateAvailable function' {
-            Get-Command Test-UpdateAvailable -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
-        }
-
-        It 'Should export Get-AvailableBackups function' {
-            Get-Command Get-AvailableBackups -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
-        }
-
-        It 'Should export Get-UpdateConfiguration function' {
-            Get-Command Get-UpdateConfiguration -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
-        }
-
-        It 'Should export Set-UpdateConfiguration function' {
-            Get-Command Set-UpdateConfiguration -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
         }
 
         It 'Should export Clear-WingetUpdatesCache function' {
@@ -129,45 +113,6 @@ Describe 'UpdateManager Module' {
             Compare-SemanticVersions -Version1 '1.0.0-beta' -Version2 '1.0.0' | Should -Be -1
         }
     }
-
-    Context 'Get-UpdateConfiguration' {
-        It 'Should return configuration hashtable' {
-            $config = Get-UpdateConfiguration
-            $config | Should -BeOfType [hashtable]
-        }
-
-        It 'Should have AutoCheckEnabled property' {
-            $config = Get-UpdateConfiguration
-            $config.Keys | Should -Contain 'AutoCheckEnabled'
-        }
-
-        It 'Should have CheckIntervalHours property' {
-            $config = Get-UpdateConfiguration
-            $config.Keys | Should -Contain 'CheckIntervalHours'
-        }
-    }
-
-    Context 'Set-UpdateConfiguration' {
-        It 'Should accept AutoCheckEnabled parameter' {
-            { Set-UpdateConfiguration -AutoCheckEnabled $true } | Should -Not -Throw
-        }
-
-        It 'Should accept CheckIntervalHours parameter' {
-            { Set-UpdateConfiguration -CheckIntervalHours 12 } | Should -Not -Throw
-        }
-
-        It 'Should accept IncludePrerelease parameter' {
-            { Set-UpdateConfiguration -IncludePrerelease $false } | Should -Not -Throw
-        }
-    }
-
-    Context 'Get-AvailableBackups' {
-        It 'Should return array or empty' {
-            $backups = @(Get-AvailableBackups)
-            # Can be empty if no backups exist
-            { $backups.Count } | Should -Not -Throw
-        }
-    }
 }
 
 Describe 'Compare-SemanticVersions Extended' {
@@ -220,25 +165,6 @@ Describe 'Compare-SemanticVersions Extended' {
 
         It 'Should handle leading zeros' {
             Compare-SemanticVersions -Version1 '1.01.0' -Version2 '1.1.0' | Should -Be 0
-        }
-    }
-}
-
-Describe 'Test-UpdateAvailable' {
-    Context 'Basic Functionality' {
-        It 'Should return PSCustomObject' {
-            $result = Test-UpdateAvailable
-            $result | Should -BeOfType [PSCustomObject]
-        }
-
-        It 'Should have UpdateAvailable property' {
-            $result = Test-UpdateAvailable
-            $result.PSObject.Properties.Name | Should -Contain 'UpdateAvailable'
-        }
-
-        It 'Should have CurrentVersion property' {
-            $result = Test-UpdateAvailable
-            $result.PSObject.Properties.Name | Should -Contain 'CurrentVersion'
         }
     }
 }
@@ -336,28 +262,6 @@ Describe 'Test-IsNewerVersion' {
 }
 
 Describe 'UpdateManager Integration' {
-    Context 'Configuration Persistence' {
-        It 'Should persist AutoCheckEnabled setting' {
-            $originalConfig = Get-UpdateConfiguration
-            $originalValue = $originalConfig.AutoCheckEnabled
-
-            # Toggle the value
-            Set-UpdateConfiguration -AutoCheckEnabled (-not $originalValue)
-            $newConfig = Get-UpdateConfiguration
-            $newConfig.AutoCheckEnabled | Should -Be (-not $originalValue)
-
-            # Restore original value
-            Set-UpdateConfiguration -AutoCheckEnabled $originalValue
-        }
-
-        It 'Should validate CheckIntervalHours range' {
-            # Should accept valid values
-            { Set-UpdateConfiguration -CheckIntervalHours 1 } | Should -Not -Throw
-            { Set-UpdateConfiguration -CheckIntervalHours 24 } | Should -Not -Throw
-            { Set-UpdateConfiguration -CheckIntervalHours 168 } | Should -Not -Throw
-        }
-    }
-
     Context 'Version File Access' {
         It 'Should read version from Config/version.json' {
             $version = Get-CurrentVersion
@@ -378,13 +282,7 @@ Describe 'UpdateManager Export Completeness' {
             @{ FunctionName = 'Get-CurrentVersion' }
             @{ FunctionName = 'Compare-SemanticVersions' }
             @{ FunctionName = 'Test-IsNewerVersion' }
-            @{ FunctionName = 'Test-UpdateAvailable' }
-            @{ FunctionName = 'Get-UpdateConfiguration' }
-            @{ FunctionName = 'Set-UpdateConfiguration' }
-            @{ FunctionName = 'Get-AvailableBackups' }
             @{ FunctionName = 'Clear-WingetUpdatesCache' }
-            @{ FunctionName = 'Backup-CurrentVersion' }
-            @{ FunctionName = 'Restore-PreviousVersion' }
         ) {
             param($FunctionName)
             Get-Command -Module UpdateManager -Name $FunctionName -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
@@ -400,20 +298,6 @@ Describe 'UpdateManager Security' {
 
         It 'Should handle unicode in version strings' {
             { Compare-SemanticVersions -Version1 '1.0.0-\u00e9' -Version2 '1.0.0' } | Should -Not -Throw
-        }
-    }
-}
-
-Describe 'Backup Functions' {
-    Context 'Backup-CurrentVersion' {
-        It 'Should be available' {
-            Get-Command Backup-CurrentVersion -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
-        }
-    }
-
-    Context 'Restore-PreviousVersion' {
-        It 'Should be available' {
-            Get-Command Restore-PreviousVersion -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
         }
     }
 }

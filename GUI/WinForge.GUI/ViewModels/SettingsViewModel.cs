@@ -16,7 +16,6 @@
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -46,6 +45,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private readonly IToastService? _toastService;
     private readonly IApplicationLifetimeService _applicationLifetimeService;
     private readonly IProcessLauncher _processLauncher;
+    private readonly IDesktopOpener _desktopOpener;
     private readonly IFileDialogService _fileDialogService;
     private readonly IDialogService _dialogService;
     private readonly IRepositoryPathService _pathService;
@@ -406,7 +406,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         IRepositoryPathService? pathService = null,
         IScheduledDeploymentService? scheduledDeploymentService = null,
         ILoggerFactory? loggerFactory = null,
-        ICloseGuard? closeGuard = null)
+        ICloseGuard? closeGuard = null,
+        IDesktopOpener? desktopOpener = null)
     {
         _closeGuard = closeGuard;
         _pickedScheduleDate = _newScheduledTime.Date;
@@ -420,6 +421,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         _detectionService = detectionService;
         _applicationLifetimeService = applicationLifetimeService ?? new ApplicationLifetimeService();
         _processLauncher = processLauncher ?? new ProcessLauncher();
+        _desktopOpener = desktopOpener ?? new DesktopOpener(_processLauncher);
         _fileDialogService = fileDialogService ?? new FileDialogService();
         _dialogService = dialogService ?? new DialogService();
         _pathService = pathService ?? new RepositoryPathService();
@@ -898,12 +900,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                 Directory.CreateDirectory(logFolderPath);
             }
 
-            // Open in Windows Explorer
-            using Process? process = Process.Start(new ProcessStartInfo
-            {
-                FileName = logFolderPath,
-                UseShellExecute = true
-            });
+            _desktopOpener.OpenPath(logFolderPath);
         }
         catch (Exception ex)
         {
@@ -919,15 +916,13 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            using Process? process = Process.Start(new ProcessStartInfo
-            {
-                FileName = ProjectLinks.Repository,
-                UseShellExecute = true
-            });
+            _desktopOpener.OpenLink(ProjectLinks.Repository);
         }
         catch (Exception ex)
         {
             _logger.LogWarning($"Failed to open GitHub: {ex.Message}");
+            StatusMessage = string.Format(CultureInfo.CurrentCulture, Resources.Resources.Settings_OpenGitHubFailed, ex.Message);
+            _toastService?.ShowError(StatusMessage);
         }
     }
 

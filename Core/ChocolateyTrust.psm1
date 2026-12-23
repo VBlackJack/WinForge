@@ -200,12 +200,15 @@ function Get-ChocolateyCommandPath {
         another folder. PATHEXT is not read: the user controls it, and an entry of it could
         lead to another program. No other extension either: Chocolatey is always choco.exe.
         The application follows the same rule.
+    .PARAMETER SearchPath
+        The PATH value to search. Without it, the PATH of this process.
     #>
     [CmdletBinding()]
     [OutputType([string])]
-    param()
+    param([AllowNull()][AllowEmptyString()][string]$SearchPath)
 
-    foreach ($folder in ([string]$env:PATH -split ';')) {
+    if (-not $PSBoundParameters.ContainsKey('SearchPath')) { $SearchPath = [string]$env:PATH }
+    foreach ($folder in ($SearchPath -split ';')) {
         if (-not $folder -or $folder -cne $folder.Trim() -or $folder -notmatch $script:FullPathPattern) { continue }
         try {
             $candidate = [System.IO.Path]::Combine($folder, $script:ChocolateyProgramFile)
@@ -476,6 +479,7 @@ function Assert-ChocolateyDirectoryTrusted {
 
 Export-ModuleMember -Function @(
     'Get-RunnableChocolatey',
+    'Get-ChocolateyCommandPath',
     'Get-ChocolateyLibraryPath',
     'Resolve-DetectionProgram',
     'Assert-ChocolateyDirectoryTrusted',

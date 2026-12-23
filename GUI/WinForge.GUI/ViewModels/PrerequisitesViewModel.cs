@@ -48,7 +48,7 @@ public partial class PrerequisitesViewModel : ViewModelBase
     /// Prerequisites status.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsWingetMissing), nameof(PowerShellVersionText),
+    [NotifyPropertyChangedFor(nameof(IsWingetMissing), nameof(IsPowerShell7Missing), nameof(PowerShellVersionText),
         nameof(WingetVersionText), nameof(ChocolateyVersionText),
         nameof(HasStatus), nameof(IsStatusCheckFailed))]
     [NotifyCanExecuteChangedFor(nameof(InstallPrerequisitesCommand))]
@@ -113,6 +113,9 @@ public partial class PrerequisitesViewModel : ViewModelBase
 
     /// <summary>Whether a check found no WinGet, which nothing here can install.</summary>
     public bool IsWingetMissing => Status is { CheckFailed: false, WingetInstalled: false };
+
+    /// <summary>Whether a check found no PowerShell 7 in Program Files.</summary>
+    public bool IsPowerShell7Missing => Status is { CheckFailed: false, PowerShell7Installed: false };
 
     /// <summary>The PowerShell 7 version, or words saying that there is none.</summary>
     public string PowerShellVersionText => VersionText(Status?.PowerShell7Installed, Status?.PowerShellVersion);

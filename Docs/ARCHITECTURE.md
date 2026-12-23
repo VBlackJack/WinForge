@@ -136,8 +136,8 @@ not come from a place that a standard user can change.
   returns the accounts, other than the trusted ones, that own or can change it.
   `Find-ReparsePointInPath` returns the first junction or symbolic link of a path.
 - `New-ProtectedStagingDirectory`, in the same module, creates the folder where a downloaded
-  installer is prepared: direct downloads, the Chocolatey package, the PowerShell 7 MSI and
-  the extraction of a WinForge update (its ZIP stays in the user's data folder). In an elevated session it is a new folder
+  installer is prepared: direct downloads, the Chocolatey package and the PowerShell 7 MSI.
+  In an elevated session it is a new folder
   `<Program Files>\WinForge-staging\WinForge-staging-<guid>` that only Administrators and SYSTEM
   can change, and nothing is run when it cannot be created. It is not below ProgramData, where
   every user can create folders. For a direct download, the installer also gets its `TEMP`
@@ -158,6 +158,25 @@ not come from a place that a standard user can change.
   A refused Chocolatey counts as installed, with an unknown version.
 - `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs` and `ChocolateyProgramService.cs` apply
   the same rules in the GUI. Change both sides together.
+- `GUI/WinForge.GUI/Services/PowerShell/PowerShellHost.cs` holds the one rule that picks the
+  PowerShell the application starts: the `pwsh.exe` of `%ProgramFiles%\PowerShell\7`, else the
+  Windows PowerShell of the Windows folder. The application runs elevated, so PATH, the Store
+  alias and the folders of the account are not used. The restart of a command-line deployment in
+  PowerShell 7 uses the same file of Program Files.
+- The module path statement keeps the module folders of the PC in an elevated session. It is
+  written in three places that must stay identical: `PowerShellHost.cs`, which puts it before
+  every script of the application, `Deploy-Win11Environment.ps1` and
+  `Tools/Deployment-Workbench.ps1`. `Tests/ElevatedModulePath.Tests.ps1` compares them. It uses
+  only language and .NET calls, because a cmdlet would already look for a module. Opening a
+  parallel runspace rewrites the module path of the process: the parallel installation sets it
+  back, and the registry scan of detection opens no runspace.
+- `GUI/WinForge.GUI/Services/DesktopOpener.cs` opens the links, logs and folders. It accepts an
+  http or https address, or an existing full path. The shell of the desktop user opens it
+  without administrator rights. When the shell belongs to another account, the application opens
+  it itself. When the account cannot be told, it is refused rather than opened elevated.
+- A resumed or retried installation uses its stored definition only while it equals the entry of
+  the catalog (`AppInstallationCoordinator`). For such an installation the catalog decides; the
+  stored record only confirms it.
 
 `Modules/ScheduledDeployment.psm1` copies the engine, the application catalog and the profiles into
 `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Only Administrators and SYSTEM may

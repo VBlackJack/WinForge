@@ -12,10 +12,20 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Changed
 
+- The application starts PowerShell 7 only from `C:\Program Files\PowerShell\7`, else it uses Windows PowerShell. A command-line deployment also continues only in that PowerShell 7. A PowerShell 7 installed from the Microsoft Store, or by WinGet for one account, is no longer started. To get PowerShell 7 back, click **Install tools** on the **Prerequisites** page. The page and the log of the application say when it is missing.
 - In a profile, `Version` is optional and can be `1.0`, `2026122301` or `1.0.0-beta.1`, and `Name` accepts the characters that a file name accepts.
+
+### Security
+
+- An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
+- In the application, an installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
+- Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it still opens them itself, in that account.
 
 ### Fixed
 
+- A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
+- Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
+- Accents in the messages that the installation scripts give back to the application are no longer lost.
 - A profile that does not match its schema is refused with the reason, and the command returns 1: an unknown property at the root, `Applications` missing or not a list, `Inherits` not a list, or a `Version` that does not start with a number. A profile that inherits from a refused one is refused too. A missing parent still gives only a warning.
 - When a profile cannot be loaded, the command line gives the reason instead of always saying that it was not found.
 - The console menu writes a valid profile when you choose one application or none.
@@ -25,6 +35,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
 - Settings shows the result of each action at the bottom of the page, in every tab, and a screen reader says it. The reason for a refused schedule was often only in the **About** tab, on one line that could be cut and with a green icon. An error now has a red icon and a long message is whole. The message goes when you change tab or page. When the schedules cannot be listed, the reason is above the list.
 - The French header "Journaux" of the application list is whole, and a date chosen in Logs is shown in its short form.
+
+### Removed
+
+- The old code that updated WinForge from its own console menu. No menu led there, so nothing visible changes.
 
 ## [2026122301] - 2026-12-23
 
