@@ -698,12 +698,12 @@ function Test-PowerShell7InProgramFiles {
 }
 
 function Write-PowerShell7MissingMessage {
-    <# .SYNOPSIS Says that no source left PowerShell 7 where schedules need it. #>
+    <# .SYNOPSIS Says that no source left PowerShell 7 in Program Files. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][ValidateSet('Warning', 'Error')][string]$Level)
 
     if (Test-PowerShell7InProgramFiles) { return }
-    Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed_machine' -DefaultValue 'PowerShell 7 is not in {Path} after every source was tried. Schedules need it there. Install the PowerShell 7 MSI package.' -Parameters @{ Path = Get-PowerShell7ProgramFilesPath }) -Level $Level
+    Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.install_failed_machine' -DefaultValue 'PowerShell 7 is not in {Path} after every source was tried. WinForge works without it. To get it, install PowerShell 7 for all users.' -Parameters @{ Path = Get-PowerShell7ProgramFilesPath }) -Level $Level
 }
 
 function Complete-PowerShell7Installation {
@@ -733,10 +733,17 @@ function Install-PowerShell7 {
         Installs PowerShell 7 using a prioritized method chain: Winget first, then Chocolatey,
         and finally a direct MSI download as a last resort. A source succeeds only when it says
         so and PowerShell 7 is then in Program Files. Without the Force switch, skips
-        installation only when the session runs PowerShell 7+ and Program Files has it.
+        installation when Program Files has it and the session runs PowerShell 7+ or is SYSTEM.
     #>
     [CmdletBinding()]
     param([switch]$Force)
+
+    # A schedule of SYSTEM can start in Windows PowerShell: it would ask for it again at each run
+    if (-not $Force -and (Test-SystemAccount) -and (Test-PowerShell7InProgramFiles)) {
+        $version = Get-PowerShell7FileVersion -Path (Get-PowerShell7ProgramFilesPath)
+        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.already_installed' -Parameters @{ Version = $version }) -Level 'Info'
+        return $true
+    }
 
     # A session of the MSIX package or of a portable copy is version 7 too: only the copy of
     # Program Files serves schedules

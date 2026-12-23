@@ -344,7 +344,7 @@
       "install_failed": "Failed to install PowerShell 7: {Error}",
       "install_failed_unknown": "PowerShell 7 installation failed: Unknown error",
       "not_in_program_files": "{Source} did not put PowerShell 7 in {Path}: the next source is tried",
-      "install_failed_machine": "PowerShell 7 is not in {Path} after every source was tried. Schedules need it there. Install the PowerShell 7 MSI package."
+      "install_failed_machine": "PowerShell 7 is not in {Path} after every source was tried. WinForge works without it. To get it, install PowerShell 7 for all users."
     },
     "dotnet": {
       "installing": "Installing {Name}...",
@@ -2003,7 +2003,7 @@
       "reparsePoint": "Scheduled deployment storage must not traverse reparse points: {Path}",
       "engineVerification": "The engine copy does not match its source: {Path}",
       "invalidDirectory": "Refusing to delete a folder for an invalid deployment ID: {Id}",
-      "powerShell7Required": "Scheduled SYSTEM deployments require a machine-wide PowerShell 7 installation.",
+      "powerShellNotFound": "PowerShell was not found: neither {PowerShell7Path} nor {WindowsPowerShellPath} exists.",
       "unsafeDirectory": "The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.",
       "directoryExists": "The deployment folder already exists: {Path}. An administrator must delete it.",
       "sourceLink": "The WinForge folder must not contain symbolic links or junctions: {Path}",

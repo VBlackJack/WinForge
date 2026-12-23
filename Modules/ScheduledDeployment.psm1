@@ -77,6 +77,12 @@ $script:TrustedSids = @('S-1-5-18', 'S-1-5-32-544')
 $script:AdministratorsSid = 'S-1-5-32-544'
 # Local time, without offset, of a trigger start
 $script:TriggerTimeFormat = 'yyyy-MM-ddTHH:mm:ss'
+# Below the Program Files and the system folder. Never PATH: SYSTEM runs what the task names
+$script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
+$script:WindowsPowerShellRelativePath = 'WindowsPowerShell\v1.0\powershell.exe'
+# Why a schedule has to be created again
+$script:ReasonUnprotected = 'Unprotected'
+$script:ReasonMissingProgram = 'MissingProgram'
 # Script run by the task: it moves the temporary folder before anything of the engine loads
 $script:TaskLauncherName = 'Start-ScheduledRun.ps1'
 $script:TaskLauncherContent = @'
@@ -128,7 +134,7 @@ function Get-ScheduledProfileBundle {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $source = $candidate; break }
     }
     if (-not $source) { throw [System.IO.FileNotFoundException]::new("Profile not found: $ProfileName") }
-    $content = [System.IO.File]::ReadAllText($source)
+    $content = Read-ProfileText -Path $source
     $profileData = $content | ConvertFrom-Json -ErrorAction Stop
     $Bundle[$ProfileName] = $content
     if ($profileData.PSObject.Properties['Inherits']) {
@@ -410,27 +416,73 @@ function Remove-ScheduledDeploymentDirectory {
     Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
 }
 
+function Get-ScheduledPowerShellPath {
+    <# .SYNOPSIS Returns the PowerShell of a task: PowerShell 7 for all users, else Windows PowerShell. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    # Not GetFolderPath: a 32-bit process gets Program Files (x86) from it
+    $powerShell7 = Join-Path (Get-ProgramFilesDirectory) $script:PowerShell7RelativePath
+    if (Test-Path -LiteralPath $powerShell7 -PathType Leaf) { return $powerShell7 }
+    $windowsPowerShell = Join-Path ([Environment]::SystemDirectory) $script:WindowsPowerShellRelativePath
+    if (Test-Path -LiteralPath $windowsPowerShell -PathType Leaf) { return $windowsPowerShell }
+    throw (Get-LogString -Key 'scheduledDeployment.error.powerShellNotFound' -DefaultValue 'PowerShell was not found: neither {PowerShell7Path} nor {WindowsPowerShellPath} exists.' -Parameters @{ PowerShell7Path = $powerShell7; WindowsPowerShellPath = $windowsPowerShell })
+}
+
+function Test-ScheduledProgramMissing {
+    <# .SYNOPSIS Tells whether an action names a program by a full path where there is no file. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][object]$Action)
+
+    if (-not $Action.PSObject.Properties['Execute']) { return $false }
+    $program = ([string]$Action.Execute).Trim('"')
+    # A bare name is searched by the scheduler: nothing to say about it
+    if ($program -notmatch '^([A-Za-z]:\\|\\\\)') { return $false }
+    return -not (Test-Path -LiteralPath $program -PathType Leaf)
+}
+
+function Get-ScheduledDeploymentRecreationReason {
+    <#
+    .SYNOPSIS
+        Tells why a task has to be created again; empty for a sound one.
+    .DESCRIPTION
+        Unprotected: it runs code outside its protected engine copy. MissingProgram: its program
+        is gone, so it never starts and nothing else says so. Unprotected wins.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][object]$Task,
+        [Parameter(Mandatory)][string]$Id
+    )
+    if (-not $Task.PSObject.Properties['Actions']) { return '' }
+    $deploymentDirectory = Join-Path $script:ProfileSnapshotRoot $Id
+    $engine = Join-Path $deploymentDirectory $script:EngineDirectoryName
+    $launcher = '-File "' + (Join-Path $deploymentDirectory $script:TaskLauncherName) + '"'
+    $reason = ''
+    foreach ($action in @($Task.Actions)) {
+        if ($null -eq $action) { continue }
+        $directory = if ($action.PSObject.Properties['WorkingDirectory']) { [string]$action.WorkingDirectory } else { '' }
+        $arguments = if ($action.PSObject.Properties['Arguments']) { [string]$action.Arguments } else { '' }
+        if ($directory -ne $engine -or $arguments.IndexOf($launcher, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            return $script:ReasonUnprotected
+        }
+        if (Test-ScheduledProgramMissing -Action $action) { $reason = $script:ReasonMissingProgram }
+    }
+    return $reason
+}
+
 function Test-ScheduledDeploymentNeedsRecreation {
-    <# .SYNOPSIS Tells whether a task still runs code outside its protected engine copy. #>
+    <# .SYNOPSIS Tells whether a task has to be removed and created again. #>
     [CmdletBinding()]
     [OutputType([bool])]
     param(
         [Parameter(Mandatory)][object]$Task,
         [Parameter(Mandatory)][string]$Id
     )
-    if (-not $Task.PSObject.Properties['Actions']) { return $false }
-    $deploymentDirectory = Join-Path $script:ProfileSnapshotRoot $Id
-    $engine = Join-Path $deploymentDirectory $script:EngineDirectoryName
-    $launcher = '-File "' + (Join-Path $deploymentDirectory $script:TaskLauncherName) + '"'
-    foreach ($action in @($Task.Actions)) {
-        if ($null -eq $action) { continue }
-        $directory = if ($action.PSObject.Properties['WorkingDirectory']) { [string]$action.WorkingDirectory } else { '' }
-        $arguments = if ($action.PSObject.Properties['Arguments']) { [string]$action.Arguments } else { '' }
-        if ($directory -ne $engine -or $arguments.IndexOf($launcher, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
-            return $true
-        }
-    }
-    return $false
+    return [bool](Get-ScheduledDeploymentRecreationReason -Task $Task -Id $Id)
 }
 
 # === SCHEDULED DEPLOYMENT CLASS ===
@@ -450,6 +502,7 @@ class ScheduledDeploymentInfo {
     [string]$EngineVersion
     [string]$EnginePath
     [bool]$NeedsRecreation
+    [string]$RecreationReason  # Unprotected, MissingProgram or empty
 
     ScheduledDeploymentInfo() {
         $this.Id = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -707,10 +760,7 @@ function New-ScheduledDeployment {
             Assert-ScheduledTreeTrusted -Path $snapshotDirectory
 
             # Create the action
-            $powerShellPath = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell\7\pwsh.exe'
-            if (-not (Test-Path -LiteralPath $powerShellPath -PathType Leaf)) {
-                throw (Get-LogString -Key 'scheduledDeployment.error.powerShell7Required' -DefaultValue 'Scheduled SYSTEM deployments require a machine-wide PowerShell 7 installation.')
-            }
+            $powerShellPath = Get-ScheduledPowerShellPath
             $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$launcherPath`" $arguments" -WorkingDirectory $engineDirectory
 
             # Create the trigger based on type
@@ -942,7 +992,8 @@ function Get-ScheduledDeployment {
                 if (-not $IncludeCompleted -and $deployment.Status -eq 'Completed') { continue }
 
                 # Only returned: callers parse the output of this function, nothing may be printed
-                $deployment.NeedsRecreation = Test-ScheduledDeploymentNeedsRecreation -Task $task -Id $deploymentId
+                $deployment.RecreationReason = Get-ScheduledDeploymentRecreationReason -Task $task -Id $deploymentId
+                $deployment.NeedsRecreation = [bool]$deployment.RecreationReason
 
                 $results += $deployment
             }
@@ -1180,7 +1231,7 @@ function Save-ScheduledDeploymentInfo {
         $deployments = @{}
 
         if (Test-Path $script:ScheduledDeploymentsPath) {
-            $content = Get-Content -Path $script:ScheduledDeploymentsPath -Raw -ErrorAction SilentlyContinue
+            $content = Get-Content -Path $script:ScheduledDeploymentsPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
             if ($content) {
                 $existing = $content | ConvertFrom-Json -ErrorAction SilentlyContinue
                 if ($existing) {
@@ -1233,7 +1284,7 @@ function Get-SavedDeploymentInfo {
             return $null
         }
 
-        $content = Get-Content -Path $script:ScheduledDeploymentsPath -Raw -ErrorAction SilentlyContinue
+        $content = Get-Content -Path $script:ScheduledDeploymentsPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if (-not $content) {
             return $null
         }
@@ -1288,7 +1339,7 @@ function Remove-SavedDeploymentInfo {
             return
         }
 
-        $content = Get-Content -Path $script:ScheduledDeploymentsPath -Raw -ErrorAction SilentlyContinue
+        $content = Get-Content -Path $script:ScheduledDeploymentsPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if (-not $content) {
             return
         }

@@ -3460,6 +3460,9 @@ Cette action est irréversible.</value>
   <data name="ScheduledDeployment_Col_Notice" xml:space="preserve">
     <value>Attention</value>
   </data>
+  <data name="ScheduledDeployment_MissingPowerShell" xml:space="preserve">
+    <value>Le PowerShell de cette planification n'est plus sur le PC : supprimez-la, puis recréez-la.</value>
+  </data>
   <data name="ScheduledDeployment_NeedsRecreation" xml:space="preserve">
     <value>Planification ancienne non protégée : supprimez-la, puis recréez-la.</value>
   </data>
@@ -3590,6 +3593,6 @@ Cette action est irréversible.</value>
     <value>Impossible d'ouvrir la page du projet : {0}</value>
   </data>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
-    <value>PowerShell 7 est absent de Program Files. Les applications s'installent quand même, avec Windows PowerShell. Les déploiements planifiés et l'option -Parallel de la ligne de commande en ont besoin : utilisez Installer les outils.</value>
+    <value>PowerShell 7 est absent de Program Files. Les applications s'installent et les planifications s'exécutent quand même, avec Windows PowerShell. Les déploiements avec l'option -Parallel de la ligne de commande en ont besoin : utilisez Installer les outils.</value>
   </data>
 </root>

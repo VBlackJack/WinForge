@@ -69,6 +69,7 @@ Get-ScheduledDeployment 6>$null | ForEach-Object {{
         LastRunTime = if ($_.LastRunTime -and $_.LastRunTime -ne [datetime]::MinValue) {{ $_.LastRunTime.ToString('o') }} else {{ $null }}
         LastRunResult = $_.LastRunResult
         NeedsRecreation = [bool]$_.NeedsRecreation
+        RecreationReason = [string]$_.RecreationReason
         DaysOfWeek = @($_.Options.DaysOfWeek | Where-Object {{ $_ }})
     }}
 }} | ConvertTo-Json -Compress
@@ -225,6 +226,7 @@ try {{
             LastRunTime = DateTime.TryParse(json.LastRunTime, out DateTime lastRunTime) ? lastRunTime : null,
             LastRunResult = json.LastRunResult,
             NeedsRecreation = json.NeedsRecreation,
+            RecreationReason = json.RecreationReason ?? string.Empty,
             DaysOfWeek = triggerType == ScheduledTriggerType.Weekly ? ParseDays(json.DaysOfWeek) : []
         };
     }
@@ -252,6 +254,7 @@ try {{
         public string? LastRunTime { get; set; }
         public string? LastRunResult { get; set; }
         public bool NeedsRecreation { get; set; }
+        public string? RecreationReason { get; set; }
         public List<string>? DaysOfWeek { get; set; }
     }
 }

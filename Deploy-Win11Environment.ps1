@@ -492,6 +492,9 @@ function Get-PowerShell7RestartArgument {
     <#
     .SYNOPSIS
         Rebuilds the command line of this deployment from its bound parameters.
+    .DESCRIPTION
+        The child is non interactive when ProcessArgument, the command line of this process,
+        says this one is: a task of SYSTEM must never wait for an answer.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
@@ -500,10 +503,25 @@ function Get-PowerShell7RestartArgument {
         [string]$ScriptPath,
 
         [Parameter(Mandatory)]
-        [System.Collections.IDictionary]$BoundParameters
+        [System.Collections.IDictionary]$BoundParameters,
+
+        [Parameter()]
+        [string[]]$ProcessArgument = @()
     )
 
     '-NoProfile'
+    # The first argument is the program; what follows -File or -Command belongs to the script
+    foreach ($argument in @($ProcessArgument | Select-Object -Skip 1)) {
+        if ($argument -notmatch '^[-/](?<name>[a-z]+)$') { continue }
+        $name = $Matches['name']
+        if ('file'.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase) -or
+            'command'.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase)) { break }
+        # PowerShell accepts -noni and longer
+        if ($name.Length -ge 4 -and 'noninteractive'.StartsWith($name, [System.StringComparison]::OrdinalIgnoreCase)) {
+            '-NonInteractive'
+            break
+        }
+    }
     '-ExecutionPolicy'
     $script:ChildExecutionPolicy
     '-File'
@@ -751,7 +769,7 @@ if (-not $SkipPrerequisites) {
 
         if ($restartPath) {
             Write-Log -Message (Get-LogString -Key 'deploy.restarting_ps7' -Parameters @{ Path = $restartPath } -DefaultValue 'Restarting the deployment in PowerShell 7: {Path}') -Level 'Warning'
-            $restartArguments = @(Get-PowerShell7RestartArgument -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters)
+            $restartArguments = @(Get-PowerShell7RestartArgument -ScriptPath $PSCommandPath -BoundParameters $PSBoundParameters -ProcessArgument ([Environment]::GetCommandLineArgs()))
 
             $childExitCode = Invoke-PowerShell7Restart -Path $restartPath -ArgumentList $restartArguments
 

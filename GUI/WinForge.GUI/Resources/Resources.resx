@@ -4492,6 +4492,9 @@ This action cannot be undone.</value>
   <data name="ScheduledDeployment_Col_Notice" xml:space="preserve">
     <value>Attention</value>
   </data>
+  <data name="ScheduledDeployment_MissingPowerShell" xml:space="preserve">
+    <value>The PowerShell of this schedule is no longer on the PC: delete it, then create it again.</value>
+  </data>
   <data name="ScheduledDeployment_NeedsRecreation" xml:space="preserve">
     <value>Old, unprotected schedule: delete it, then create it again.</value>
   </data>
@@ -4622,6 +4625,6 @@ This action cannot be undone.</value>
     <value>Could not open the project page: {0}</value>
   </data>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
-    <value>PowerShell 7 is not in Program Files. Applications still install, with Windows PowerShell. Scheduled deployments and the -Parallel option of the command line need it: use Install tools.</value>
+    <value>PowerShell 7 is not in Program Files. Applications still install and schedules still run, with Windows PowerShell. The -Parallel option of the command line needs it: use Install tools.</value>
   </data>
 </root>

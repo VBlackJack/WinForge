@@ -324,6 +324,31 @@ Describe 'Restart into PowerShell 7' {
         $arguments -join '|' | Should -BeExactly ('-NoProfile|-ExecutionPolicy|Bypass|-File|C:\Win Forge\Deploy.ps1|-ProfileName|My profile|' +
             '-SkipSystemConfig|-MaxParallelJobs|3|-ValidateSources|-RepairSources|-ApplyStartupBlacklist|-Parallel|-ApplySystemConfig|-SkipPrerequisites')
     }
+
+    It 'keeps the child non interactive for <Line>' -ForEach @(
+        @{ Line = 'powershell.exe -NonInteractive -File a.ps1' }
+        @{ Line = 'powershell.exe -noni -File a.ps1' }
+        @{ Line = 'pwsh.exe /NONINT -NoProfile -Command x' }
+        @{ Line = 'pwsh.exe -NoProfile -ExecutionPolicy Bypass -noninteractive -f a.ps1' }
+    ) {
+        $arguments = @(Get-PowerShell7RestartArgument -ScriptPath 'a.ps1' -BoundParameters @{} -ProcessArgument ($Line -split ' '))
+
+        $arguments -join '|' | Should -BeExactly '-NoProfile|-NonInteractive|-ExecutionPolicy|Bypass|-File|a.ps1|-SkipPrerequisites'
+    }
+
+    It 'leaves the child interactive for <Line>' -ForEach @(
+        @{ Line = 'powershell.exe -NoProfile -File a.ps1' }
+        @{ Line = 'powershell.exe -File a.ps1 -NonInteractive' }
+        @{ Line = 'powershell.exe -f a.ps1 -noni' }
+        @{ Line = 'pwsh.exe -c a.ps1 -noni' }
+        @{ Line = 'pwsh.exe -Command a.ps1 -NonInteractive' }
+        @{ Line = 'pwsh.exe -non -File a.ps1' }
+        @{ Line = 'C:\tools\-noni' }
+    ) {
+        $arguments = @(Get-PowerShell7RestartArgument -ScriptPath 'a.ps1' -BoundParameters @{} -ProcessArgument ($Line -split ' '))
+
+        $arguments | Should -Not -Contain '-NonInteractive'
+    }
 }
 
 Describe 'Deployment log and summary' {

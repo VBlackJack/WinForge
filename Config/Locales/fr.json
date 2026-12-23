@@ -344,7 +344,7 @@
       "install_failed": "Échec de l'installation de PowerShell 7 : {Error}",
       "install_failed_unknown": "Échec de l'installation de PowerShell 7 : Erreur inconnue",
       "not_in_program_files": "{Source} n'a pas placé PowerShell 7 dans {Path} : la source suivante est essayée",
-      "install_failed_machine": "PowerShell 7 n'est pas dans {Path} après avoir essayé toutes les sources. Les planifications en ont besoin à cet endroit. Installez le paquet MSI de PowerShell 7."
+      "install_failed_machine": "PowerShell 7 n'est pas dans {Path} après avoir essayé toutes les sources. WinForge fonctionne sans lui. Pour l'obtenir, installez PowerShell 7 pour tous les utilisateurs."
     },
     "dotnet": {
       "installing": "Installation de {Name}...",
@@ -2003,7 +2003,7 @@
       "reparsePoint": "Le stockage des déploiements planifiés ne doit pas traverser de point d'analyse : {Path}",
       "engineVerification": "La copie du moteur ne correspond pas à sa source : {Path}",
       "invalidDirectory": "Suppression refusée : identifiant de déploiement non valide : {Id}",
-      "powerShell7Required": "Les déploiements planifiés exécutés par SYSTEM exigent une installation de PowerShell 7 pour toute la machine.",
+      "powerShellNotFound": "PowerShell est introuvable : ni {PowerShell7Path} ni {WindowsPowerShellPath} n'existe.",
       "unsafeDirectory": "Le dossier {Path} n'est pas fiable : il doit appartenir aux administrateurs ou à SYSTEM et personne d'autre ne doit pouvoir le modifier. Un administrateur doit le supprimer.",
       "directoryExists": "Le dossier du déploiement existe déjà : {Path}. Un administrateur doit le supprimer.",
       "sourceLink": "Le dossier de WinForge ne doit contenir ni lien symbolique ni jonction : {Path}",
