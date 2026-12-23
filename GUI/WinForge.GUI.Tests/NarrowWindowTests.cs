@@ -243,18 +243,10 @@ public sealed class NarrowWindowTests
                 return;
             }
 
-            UserControl view;
-            string key;
-            string firstButton;
-            if (page == "Logs")
-            {
-                (view, key, firstButton) = (new LogsView(), "Logs_Subtitle", "Logs_Refresh");
-            }
-            else
-            {
-                (view, key, firstButton) = (new PrerequisitesView(), "Prerequisites_PageDescription", "Prerequisites_Check");
-            }
-
+            bool logs = page == "Logs";
+            UserControl view = logs ? new LogsView() : new PrerequisitesView();
+            string key = logs ? "Logs_Subtitle" : "Prerequisites_PageDescription";
+            string firstButton = logs ? "Logs_Refresh" : "Prerequisites_Check";
             Layout(view);
             TextBlock subtitle = Text(view, Resources.Resources.ResourceManager.GetString(key, culture)!);
             string label = Resources.Resources.ResourceManager.GetString(firstButton, culture)!;
