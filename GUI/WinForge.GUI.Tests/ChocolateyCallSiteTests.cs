@@ -249,6 +249,7 @@ public sealed class ChocolateyCallSiteTests : IDisposable
         FakeChocolatey verification = FakeChocolatey.Refused();
         FakeChocolatey prerequisites = FakeChocolatey.Absent();
         FakeChocolatey editor = FakeChocolatey.Absent();
+        FakeChocolatey probe = FakeChocolatey.Absent();
         ApplicationEditorViewModel viewModel = new(
             new MockApplicationDatabaseService(), new MockPackageVerificationService(),
             new PackageSearchService(chocolatey: editor))
@@ -261,11 +262,14 @@ public sealed class ChocolateyCallSiteTests : IDisposable
         FromOwnThread(() => new PackageVerificationService(chocolatey: verification).VerifyChocolateyPackageAsync("git"));
         FromOwnThread(() => CheckAsync(prerequisites));
         FromOwnThread(() => viewModel.SearchChocolateyPackagesCommand.ExecuteAsync(null));
+        FromOwnThread(() => Probe(probe, new RecordingRunner()).ProbeAsync(
+            Rule("choco --version"), PathValidationPolicy.Strict));
 
         Assert.True(search.FoundOnPoolThread);
         Assert.True(verification.FoundOnPoolThread);
         Assert.True(prerequisites.FoundOnPoolThread);
         Assert.True(editor.FoundOnPoolThread);
+        Assert.True(probe.FoundOnPoolThread);
         Assert.Equal(Loc.Verify_ChocoUnavailable, viewModel.ChocolateySearchStatus);
     }
 

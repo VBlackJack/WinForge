@@ -773,6 +773,38 @@ Describe 'Orchestrator with a refused choco' {
         $result.UpdateUnavailable | Should -BeFalse
     }
 
+    It 'asks again after the judgement, about a real library that <Name> the package' -ForEach @(
+        @{ Name = 'holds'; Package = 'fixture'; Failed = $true }
+        @{ Name = 'does not hold'; Package = 'another'; Failed = $false }
+    ) {
+        $base = Join-Path $TestDrive "r $([guid]::NewGuid().ToString('N'))"
+        $user = Join-Path $base 'user'
+        $script:RealInstall = Join-Path $base 'real'
+        $null = New-Item -ItemType Directory -Path (Join-Path $user 'lib'), (Join-Path $script:RealInstall "lib\$Package") -Force
+        'package' | Set-Content -LiteralPath (Join-Path $script:RealInstall "lib\$Package\$Package.nupkg")
+        Mock Get-ChocolateyMachineInstall { } -ModuleName ChocolateyTrust
+        Mock Get-RunnableChocolatey {
+            $env:ChocolateyInstall = $script:RealInstall
+            [pscustomobject]@{ Program = $null; Refusal = 'refused: fixture' }
+        } -ModuleName InstallationOrchestrator
+        $savedPath = $env:PATH
+        $savedInstall = $env:ChocolateyInstall
+        try {
+            $env:ChocolateyInstall = $user
+            $env:PATH = Join-Path $TestDrive 'nothing'
+
+            $result = Invoke-ApplicationUpgrade -Application $script:RefusedApp
+        }
+        finally {
+            $env:PATH = $savedPath
+            $env:ChocolateyInstall = $savedInstall
+        }
+
+        $result.Message | Should -BeLike '*refused: fixture*'
+        $result.UpdateUnavailable | Should -Be (-not $Failed)
+        $result.AlreadyInstalled | Should -Be (-not $Failed)
+    }
+
     It 'keeps the winget reason when winget really failed' {
         Mock Invoke-NativeCommandUtf8 { @{ ExitCode = -1978335224; Output = '' } } -ModuleName InstallationOrchestrator
 

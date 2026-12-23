@@ -2277,6 +2277,12 @@ Cette action est irréversible.</value>
   <data name="Verify_NotCheckedSource" xml:space="preserve">
     <value>{0}. Source non vérifiée : {1}</value>
   </data>
+  <data name="Verify_SourceFailed" xml:space="preserve">
+    <value>{0} n'a pas répondu ({1})</value>
+  </data>
+  <data name="Verify_ExitCode" xml:space="preserve">
+    <value>code de sortie {0}</value>
+  </data>
   <data name="Verify_ChocoUnavailable" xml:space="preserve">
     <value>Chocolatey n'est pas disponible sur ce système</value>
   </data>

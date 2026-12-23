@@ -94,6 +94,9 @@ public record PackageVerificationResult(
     /// <summary>Whether the source could not be asked: the package is neither found nor missing.</summary>
     public bool NotChecked { get; init; }
 
+    /// <summary>Whether the tool of the source is not installed, so the source does not exist here.</summary>
+    public bool ToolAbsent { get; init; }
+
     /// <summary>Creates a success result.</summary>
     public static PackageVerificationResult Found(string packageId, PackageSource source, string? version = null) =>
         new(true, packageId, source, version);
@@ -158,6 +161,13 @@ public record ApplicationSourcesVerificationResult(
 
     /// <summary>Whether sources are configured and none of them was checked.</summary>
     public bool NoSourceChecked => CheckedCount > 0 && Results.All(result => result.NotChecked);
+
+    /// <summary>
+    /// Whether nothing can be said about the entry: no source is valid, and a source that
+    /// exists here was not checked, or none was checked at all.
+    /// </summary>
+    public bool IsUndecided => !HasValidSource &&
+        (NoSourceChecked || Results.Any(result => result.NotChecked && !result.ToolAbsent));
 
     /// <summary>Why the first unchecked source was not checked, or null.</summary>
     public string? NotCheckedReason => Results.FirstOrDefault(result => result.NotChecked)?.ErrorMessage;

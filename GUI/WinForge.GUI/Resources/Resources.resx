@@ -3358,6 +3358,14 @@ This action cannot be undone.</value>
     <value>{0}. Source not checked: {1}</value>
     <comment>Result with an unchecked source (0=result,1=reason)</comment>
   </data>
+  <data name="Verify_SourceFailed" xml:space="preserve">
+    <value>{0} did not answer ({1})</value>
+    <comment>Source that did not answer (0=tool,1=reason)</comment>
+  </data>
+  <data name="Verify_ExitCode" xml:space="preserve">
+    <value>exit code {0}</value>
+    <comment>Reason of a tool that failed without a text (0=exit code)</comment>
+  </data>
   <data name="Verify_ChocoUnavailable" xml:space="preserve">
     <value>Chocolatey is not available on this system</value>
     <comment>Chocolatey not available warning</comment>

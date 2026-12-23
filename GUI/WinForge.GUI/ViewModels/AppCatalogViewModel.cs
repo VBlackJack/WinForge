@@ -599,7 +599,8 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
         int invalidCount = 0;
         int errorCount = 0;
         int notCheckedCount = 0;
-        string? notCheckedReason = null;
+        string? undecidedReason = null;
+        string? skippedReason = null;
 
         try
         {
@@ -633,15 +634,15 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
 
                     ApplicationSourcesVerificationResult result = await _verificationService.VerifyAllSourcesAsync(sources, _verificationCts.Token);
 
-                    notCheckedReason ??= result.NotCheckedReason;
-
                     // Not checked is not invalid: what was known about the entry stays.
-                    if (result.NoSourceChecked)
+                    if (result.IsUndecided)
                     {
                         notCheckedCount++;
+                        undecidedReason ??= result.NotCheckedReason;
                     }
                     else
                     {
+                        skippedReason ??= result.NotCheckedReason;
                         app.Verified = result.HasValidSource;
                         if (result.HasValidSource) validCount++;
                         else invalidCount++;
@@ -680,11 +681,11 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
                 if (notCheckedCount > 0)
                 {
                     StatusMessage = string.Format(
-                        Loc.Verify_NotCheckedSummary, StatusMessage, notCheckedCount, notCheckedReason);
+                        Loc.Verify_NotCheckedSummary, StatusMessage, notCheckedCount, undecidedReason);
                 }
-                else if (notCheckedReason != null)
+                else if (skippedReason != null)
                 {
-                    StatusMessage = string.Format(Loc.Verify_NotCheckedSource, StatusMessage, notCheckedReason);
+                    StatusMessage = string.Format(Loc.Verify_NotCheckedSource, StatusMessage, skippedReason);
                 }
             }
         }
@@ -743,7 +744,10 @@ public partial class AppCatalogViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            SelectedApplication.Verified = result.HasValidSource;
+            if (!result.IsUndecided)
+            {
+                SelectedApplication.Verified = result.HasValidSource;
+            }
 
             if (result.HasValidSource)
             {

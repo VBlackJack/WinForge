@@ -14,9 +14,12 @@
  * limitations under the License.
  */
 
+using System.IO;
+using System.Text;
 using Moq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
+using WinForge.GUI.Services.Implementations;
 using WinForge.GUI.ViewModels;
 using Loc = WinForge.GUI.Resources.Resources;
 
@@ -25,73 +28,112 @@ namespace WinForge.GUI.Tests;
 /// <summary>
 /// A source that could not be asked is neither valid nor invalid.
 /// </summary>
-public sealed class VerificationNotCheckedTests
+public sealed class VerificationNotCheckedTests : IDisposable
 {
-    private const string Reason = "test reason";
+    private const string WingetReason = "winget reason";
+    private const string ChocolateyReason = "chocolatey reason";
     private const string Known = "Vendor.Known";
     private const string Unknown = "Vendor.Unknown";
+    private const string Unavailable = "Vendor.Unavailable";
+    private const string Refused = "refused";
+    private const string Absent = "absent";
+    private const string Failed = "failed";
+    private const string Missing = "missing";
+
+    // Far below the life of the slow program: past it, the answer waited for the tool.
+    private static readonly TimeSpan AnswerBound = TimeSpan.FromSeconds(60);
+
+    private readonly TestWorkspace _workspace = new();
+
+    public void Dispose() => _workspace.Dispose();
 
     public enum Outcome
     {
+        // No source was checked.
         NotChecked,
+        // A source was checked, but what is left could still be valid.
+        Kept,
         Valid,
         Invalid
     }
 
+    public static TheoryData<string?, string, Outcome> Entries => new()
+    {
+        { null, Refused, Outcome.NotChecked },
+        { Known, Refused, Outcome.Valid },
+        { Unknown, Absent, Outcome.Invalid },
+        { Unknown, Refused, Outcome.Kept },
+        { Unknown, Failed, Outcome.Kept },
+        { Unknown, Missing, Outcome.Invalid },
+        { Unavailable, Missing, Outcome.Kept },
+        { Unavailable, Absent, Outcome.NotChecked },
+        { null, Absent, Outcome.NotChecked },
+        { null, Failed, Outcome.NotChecked }
+    };
+
     [Theory]
-    [InlineData(null, Outcome.NotChecked)]
-    [InlineData(Known, Outcome.Valid)]
-    [InlineData(Unknown, Outcome.Invalid)]
-    public async Task AllEntries(string? winget, Outcome outcome)
+    [MemberData(nameof(Entries))]
+    public async Task AllEntries(string? winget, string chocolatey, Outcome outcome)
     {
         foreach (bool before in new[] { false, true })
         {
             AppCatalogViewModel viewModel = Catalog();
-            EditableApplicationModel app = App(winget, before);
+            EditableApplicationModel app = App(winget, chocolatey, before);
             viewModel.Applications.Add(app);
 
             await viewModel.VerifyAllSourcesCommand.ExecuteAsync(null);
 
-            Assert.Equal(outcome == Outcome.NotChecked ? before : outcome == Outcome.Valid, app.Verified);
-            string summary = string.Format(
-                Loc.ResourceManager.GetString("Verify_CompleteSummary", Loc.Culture)!, outcome == Outcome.Valid ? 1 : 0, outcome == Outcome.Invalid ? 1 : 0);
-            Assert.Equal(
-                outcome == Outcome.NotChecked
-                    ? string.Format(Loc.Verify_NotCheckedSummary, summary, 1, Reason)
-                    : string.Format(Loc.Verify_NotCheckedSource, summary, Reason),
-                viewModel.StatusMessage);
+            bool undecided = outcome is Outcome.NotChecked or Outcome.Kept;
+            Assert.Equal(undecided ? before : outcome == Outcome.Valid, app.Verified);
+            string summary = Summary(valid: outcome == Outcome.Valid ? 1 : 0, invalid: outcome == Outcome.Invalid ? 1 : 0);
+            string? reason = Reason(winget, chocolatey);
+            string expected = undecided ? string.Format(Loc.Verify_NotCheckedSummary, summary, 1, reason)
+                : reason is null ? summary
+                : string.Format(Loc.Verify_NotCheckedSource, summary, reason);
+            Assert.Equal(expected, viewModel.StatusMessage);
         }
     }
 
+    [Fact]
+    public async Task AllEntries_GiveTheReasonOfAnUndecidedEntry()
+    {
+        AppCatalogViewModel viewModel = Catalog();
+        viewModel.Applications.Add(App(Unknown, Absent, verified: true));
+        viewModel.Applications.Add(App(Unknown, Refused, verified: true));
+
+        await viewModel.VerifyAllSourcesCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            string.Format(Loc.Verify_NotCheckedSummary, Summary(valid: 0, invalid: 1), 1, ChocolateyReason),
+            viewModel.StatusMessage);
+    }
+
     [Theory]
-    [InlineData(null, Outcome.NotChecked)]
-    [InlineData(Known, Outcome.Valid)]
-    [InlineData(Unknown, Outcome.Invalid)]
-    public async Task TheSelectedEntry(string? winget, Outcome outcome)
+    [MemberData(nameof(Entries))]
+    public async Task TheSelectedEntry(string? winget, string chocolatey, Outcome outcome)
     {
         foreach (bool before in new[] { false, true })
         {
             AppCatalogViewModel viewModel = Catalog();
-            EditableApplicationModel app = App(winget, before);
+            EditableApplicationModel app = App(winget, chocolatey, before);
             viewModel.SelectedApplication = app;
 
             await viewModel.VerifySelectedCommand.ExecuteAsync(null);
 
-            Assert.Equal(outcome == Outcome.NotChecked ? before : outcome == Outcome.Valid, app.Verified);
-            Assert.Equal(Message(outcome), viewModel.StatusMessage);
+            Assert.Equal(
+                outcome is Outcome.NotChecked or Outcome.Kept ? before : outcome == Outcome.Valid, app.Verified);
+            Assert.Equal(Message(winget, chocolatey, outcome), viewModel.StatusMessage);
         }
     }
 
     [Theory]
-    [InlineData(null, Outcome.NotChecked)]
-    [InlineData(Known, Outcome.Valid)]
-    [InlineData(Unknown, Outcome.Invalid)]
-    public async Task TheEditor(string? winget, Outcome outcome)
+    [MemberData(nameof(Entries))]
+    public async Task TheEditor(string? winget, string chocolatey, Outcome outcome)
     {
         ApplicationEditorViewModel viewModel = new(
             new MockApplicationDatabaseService(), Verification(), new MockPackageSearchService())
         {
-            Application = App(winget, verified: false),
+            Application = App(winget, chocolatey, verified: false),
             WingetEnabled = winget != null,
             ChocolateyEnabled = true
         };
@@ -99,41 +141,182 @@ public sealed class VerificationNotCheckedTests
         await viewModel.VerifySourcesCommand.ExecuteAsync(null);
 
         Assert.Equal(outcome == Outcome.Valid, viewModel.VerificationSuccess);
-        Assert.Equal(Message(outcome), viewModel.VerificationResult);
+        Assert.Equal(Message(winget, chocolatey, outcome), viewModel.VerificationResult);
     }
 
-    private static string Message(Outcome outcome)
+    [Theory]
+    [InlineData(0, "Acme  Vendor.Acme  1.2.3", true, "1.2.3")]
+    // A long id is cut in the table.
+    [InlineData(0, "Acme  Vendor.Ac...", true, null)]
+    [InlineData(PackageManagerExitCodes.Winget.NoPackageFound, "No package found", false, null)]
+    public void WingetAnswers(int exitCode, string output, bool exists, string? version)
     {
-        if (outcome == Outcome.NotChecked) return string.Format(Loc.Verify_NotChecked, Reason);
+        PackageVerificationResult result = PackageVerificationService.ReadWingetAnswer("Vendor.Acme", exitCode, output);
 
-        string answer = outcome == Outcome.Valid
-            ? string.Format(Loc.Verify_SomeSourcesInvalid, 1, 2)
-            : Loc.Verify_NoValidSources;
-        return string.Format(Loc.Verify_NotCheckedSource, answer, Reason);
+        Assert.False(result.NotChecked);
+        Assert.Equal(exists, result.Exists);
+        Assert.Equal(version, result.Version);
     }
 
-    private static EditableApplicationModel App(string? winget, bool verified) => new()
+    [Fact]
+    public void AnotherExitCodeOfWinget_IsNoAnswer()
+    {
+        PackageVerificationResult result = PackageVerificationService.ReadWingetAnswer("Vendor.Acme", -1, string.Empty);
+
+        Assert.True(result.NotChecked);
+        Assert.Equal(SourceFailed("WinGet", string.Format(Loc.Verify_ExitCode, -1)), result.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(0, "git|2.56.1.2", true)]
+    [InlineData(0, "Unable to load the service index\r\ngit|2.56.1.2", true)]
+    [InlineData(1, "git|2.56.1.2", true)]
+    [InlineData(0, "", false)]
+    [InlineData(2, "\r\n", false)]
+    public void ChocolateyAnswers(int exitCode, string output, bool exists)
+    {
+        PackageVerificationResult result = PackageVerificationService.ReadChocolateyAnswer("git", exitCode, output);
+
+        Assert.False(result.NotChecked);
+        Assert.Equal(exists, result.Exists);
+    }
+
+    [Theory]
+    [InlineData(0, "Unable to load the service index\r\nsecond line", "Unable to load the service index")]
+    [InlineData(0, "gitextensions|1.0", "gitextensions|1.0")]
+    [InlineData(1, "", null)]
+    public void AnythingElseFromChocolatey_IsNoAnswer(int exitCode, string output, string? printed)
+    {
+        PackageVerificationResult result = PackageVerificationService.ReadChocolateyAnswer("git", exitCode, output);
+
+        Assert.True(result.NotChecked);
+        Assert.False(result.ToolAbsent);
+        Assert.Equal(
+            SourceFailed("Chocolatey", printed ?? string.Format(Loc.Verify_ExitCode, exitCode)), result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task AnUnavailableWinget_IsNotChecked()
+    {
+        PackageVerificationService service = new(null, FakeChocolatey.Absent(), () => false, TimeSpan.FromMinutes(1));
+
+        ApplicationSourcesVerificationResult result = await service.VerifyAllSourcesAsync(
+            new ApplicationSourcesForVerification("Vendor.Acme", "git", null, null));
+
+        Assert.Equal(Loc.Verify_WingetUnavailable, result.WingetResult!.ErrorMessage);
+        Assert.True(result.WingetResult.NotChecked);
+        Assert.False(result.WingetResult.ToolAbsent);
+        Assert.True(result.ChocolateyResult!.ToolAbsent);
+        Assert.True(result.IsUndecided);
+    }
+
+    [Fact]
+    public async Task ARefusedChocolatey_IsNotAnAbsentOne()
+    {
+        PackageVerificationService service = new(chocolatey: FakeChocolatey.Refused());
+
+        PackageVerificationResult result = await service.VerifyChocolateyPackageAsync("git");
+
+        Assert.True(result.NotChecked);
+        Assert.False(result.ToolAbsent);
+    }
+
+    [Fact]
+    public async Task AToolPastTheLimit_IsAnsweredWithoutWaitingForItsEnd()
+    {
+        PackageVerificationService service = Running(SlowProgram(), TimeSpan.FromSeconds(1));
+
+        PackageVerificationResult result = await service.VerifyChocolateyPackageAsync("git").WaitAsync(AnswerBound);
+
+        Assert.True(result.NotChecked);
+        Assert.Equal(SourceFailed("Chocolatey", Loc.SourceEditor_UrlTestTimeout), result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ACancelledCaller_EndsTheRun()
+    {
+        PackageVerificationService service = Running(SlowProgram(), TimeSpan.FromMinutes(1));
+        using CancellationTokenSource caller = new(TimeSpan.FromSeconds(1));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.VerifyChocolateyPackageAsync("git", caller.Token).WaitAsync(AnswerBound));
+    }
+
+    [Fact]
+    public async Task AToolThatCannotStart_SaysWhy()
+    {
+        PackageVerificationService service = Running(
+            Path.Join(_workspace.RootPath, "none", "choco.exe"), TimeSpan.FromMinutes(1));
+
+        PackageVerificationResult result = await service.VerifyChocolateyPackageAsync("git");
+
+        Assert.True(result.NotChecked);
+        Assert.StartsWith(SourceFailed("Chocolatey", string.Empty).TrimEnd(')'), result.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    private static PackageVerificationService Running(string program, TimeSpan limit)
+        => new(null, FakeChocolatey.At(program), () => false, limit);
+
+    private string SlowProgram()
+    {
+        string program = Path.Join(_workspace.RootPath, "slow.cmd");
+        File.WriteAllText(program, "@echo off\r\nping -n 120 127.0.0.1 >nul\r\n", Encoding.ASCII);
+        return program;
+    }
+
+    private static string SourceFailed(string tool, string reason) => string.Format(Loc.Verify_SourceFailed, tool, reason);
+
+    private static string Summary(int valid, int invalid) => string.Format(
+        Loc.ResourceManager.GetString("Verify_CompleteSummary", Loc.Culture)!, valid, invalid);
+
+    // Why the first source that was not checked was not, WinGet before Chocolatey.
+    private static string? Reason(string? winget, string chocolatey)
+        => winget == Unavailable ? WingetReason : chocolatey == Missing ? null : ChocolateyReason;
+
+    private static string Message(string? winget, string chocolatey, Outcome outcome)
+    {
+        string? reason = Reason(winget, chocolatey);
+        if (outcome == Outcome.NotChecked) return string.Format(Loc.Verify_NotChecked, reason);
+
+        string answer = outcome != Outcome.Valid ? Loc.Verify_NoValidSources
+            : string.Format(Loc.Verify_SomeSourcesInvalid, 1, 2);
+        return reason is null ? answer : string.Format(Loc.Verify_NotCheckedSource, answer, reason);
+    }
+
+    private static EditableApplicationModel App(string? winget, string chocolatey, bool verified) => new()
     {
         AppId = "Acme",
         Name = "Acme",
         Verified = verified,
-        Sources = new ApplicationSourcesModel { Winget = winget, Chocolatey = "acme" }
+        Sources = new ApplicationSourcesModel { Winget = winget, Chocolatey = chocolatey }
     };
 
-    // Chocolatey is never asked; WinGet knows one of the two ids.
+    // Neither tool is asked: the two ids of an entry say what each one answers.
     private static IPackageVerificationService Verification()
     {
         Mock<IPackageVerificationService> service = new();
         service.Setup(x => x.VerifyAllSourcesAsync(
                 It.IsAny<ApplicationSourcesForVerification>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ApplicationSourcesForVerification sources, CancellationToken _) => new(
-                string.IsNullOrEmpty(sources.Winget) ? null
-                    : sources.Winget == Known ? PackageVerificationResult.Found(sources.Winget, PackageSource.Winget)
-                    : PackageVerificationResult.NotFound(sources.Winget, PackageSource.Winget),
-                PackageVerificationResult.Unchecked("acme", PackageSource.Chocolatey, Reason),
-                null,
-                null));
+            .ReturnsAsync((ApplicationSourcesForVerification sources, CancellationToken _) =>
+                new(Winget(sources.Winget), Chocolatey(sources.Chocolatey!), null, null));
         return service.Object;
+    }
+
+    private static PackageVerificationResult? Winget(string? id) => id switch
+    {
+        null or "" => null,
+        Known => PackageVerificationResult.Found(id, PackageSource.Winget),
+        Unavailable => PackageVerificationResult.Unchecked(id, PackageSource.Winget, WingetReason),
+        _ => PackageVerificationResult.NotFound(id, PackageSource.Winget)
+    };
+
+    private static PackageVerificationResult Chocolatey(string id)
+    {
+        if (id == Missing) return PackageVerificationResult.NotFound(id, PackageSource.Chocolatey);
+
+        PackageVerificationResult result = PackageVerificationResult.Unchecked(
+            id, PackageSource.Chocolatey, ChocolateyReason);
+        return result with { ToolAbsent = id == Absent };
     }
 
     private static AppCatalogViewModel Catalog() => new(
