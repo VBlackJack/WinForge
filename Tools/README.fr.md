@@ -75,6 +75,8 @@ Le workflow "Release acceptance" teste le paquet construit par une exécution de
 1. Notez l'identifiant de l'exécution de la CI qui a construit le paquet (le nombre à la fin de son adresse, pas le numéro `#` affiché dans la liste), et le nom de son artefact (`WinForge_v<version>`).
 2. Dans GitHub Actions, lancez "Release acceptance" à la main avec ces deux valeurs.
 
+Il refuse une exécution qui n'est pas une exécution réussie de la CI lancée par un push sur `main` ou sur une étiquette de version, ainsi qu'une version déjà publiée.
+
 Il est défini dans `.github/workflows/release-acceptance.yml` et exécute `Test-ReleaseAcceptance.ps1`. `Test-GuestAcceptance.ps1` installe et retire des logiciels : il n'accepte qu'une VM VMware ou une machine hébergée par GitHub.
 
 ## Contrôles de l'interface

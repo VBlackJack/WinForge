@@ -127,6 +127,11 @@ rapport, avec quatre scénarios.
     -ReportPath C:\WinForgeReports\run-01\acceptance.json
 ```
 
+`-RootPath` désigne le dossier du WinForge à tester ; sans lui, le script teste le
+dossier situé au-dessus du sien. Une valeur vide est refusée. Le workflow "Release
+acceptance" lance le script sur une machine hébergée par GitHub, avec `-RootPath`
+désignant le paquet de version extrait.
+
 Exécuter exclusivement sur une machine jetable. Le script ne crée ni ne restaure
 l'instantané. Le média Windows fourni détermine la référence : un média modifié
 ne valide pas le comportement sur un média Microsoft propre.

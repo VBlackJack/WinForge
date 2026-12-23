@@ -4,19 +4,29 @@
 
 ## Prochaine release : recette sur une machine jetable
 
-Résultat : `RESULT_TO_FILL`
+Ce fichier fait partie de l'étiquette de version : il est écrit avant la recette et ne donne aucun
+résultat. La version n'est publiée que si la recette a réussi sur son ZIP exact. La page de la
+version donne l'exécution de la recette et le SHA256 de ce ZIP.
 
-Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, chacun sur une machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail compare l'archive à son fichier `.sha256`, l'extrait et marque chaque fichier comme téléchargé d'Internet.
+Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, chacun sur une machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
+
+Chaque travail n'accepte le paquet que si tout ceci est vrai :
+
+- L'exécution de la CI est une exécution réussie de `ci.yml` de ce dépôt, lancée par un push sur `main` ou sur une étiquette de version. Pour publier, prendre l'exécution de l'étiquette, qui construit son propre ZIP.
+- La version contenue dans le paquet est celle du nom de l'artefact, et cette version n'est pas encore publiée.
+- L'archive correspond à son fichier `.sha256`.
+
+Chaque travail note dans ses résultats l'exécution, le commit, la version et le SHA256 du ZIP.
 
 ### Moteur
 
 `Tools/Test-ReleaseAcceptance.ps1` lance le script de déploiement du paquet depuis Windows PowerShell 5.1, avec `-ExecutionPolicy Bypass` :
 
 - Mode test : il liste les trois applications, n'installe rien et ne change aucun réglage.
-- Trois installations réelles, une par source : Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (téléchargement direct avec son SHA256). Le programme, son entrée de désinstallation et sa source sont contrôlés sans WinForge, puis avec la détection du paquet. .NET Desktop 10, Visual C++ et Java doivent être présents.
+- Trois installations réelles, une par source : Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (téléchargement direct avec son SHA256). Le programme, son entrée de désinstallation et sa source sont contrôlés sans WinForge, puis avec la détection du paquet. Le téléchargement direct doit avoir été préparé dans `%ProgramFiles%\WinForge-staging`. .NET Desktop 10, Visual C++ et Java doivent être présents.
 - Seconde exécution : elle ne lance aucune installation, dit que les trois applications et Java sont déjà installés, et ne fait pas revenir un fichier supprimé exprès.
 - Réglages : les serveurs DNS, les services listés et l'affichage des extensions de fichiers ne changent pas, alors que le profil de test demande à les modifier sans `-ApplySystemConfig`.
-- Sont aussi contrôlés : le code de sortie 1 pour un profil absent, `-ValidateSources` en mode test, aucun dossier de téléchargement restant, et l'impossibilité pour Users de modifier `%ProgramFiles%\WinForge-staging`.
+- Sont aussi contrôlés : le code de sortie 1 pour un profil absent, `-ValidateSources` en mode test, où chaque source des trois applications doit être saine ; aucun dossier de téléchargement restant ; `%ProgramFiles%\WinForge-staging` existe et Users ne peut pas le modifier.
 
 Ensuite, `Tools/Test-GuestAcceptance.ps1` exécute quatre scénarios avec les modules du paquet : installation d'un 7-Zip plus ancien, sa mise à jour, un retour arrière partiel (une fonctionnalité Windows reste), et une tâche planifiée exécutée en SYSTEM depuis la copie protégée. Dans ce dernier scénario, un script de substitution remplace le script de déploiement et note le compte et le profil reçus.
 

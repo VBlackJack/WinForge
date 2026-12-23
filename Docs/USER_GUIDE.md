@@ -199,9 +199,9 @@ All these columns are shown by default, and your choice is kept. **Reset to defa
 
 In **Settings**, open the **Schedule** tab. Select a profile, a schedule type and a date and time, then click **Schedule**. A weekly schedule runs on the weekday of the chosen date. **At Startup** and **At Logon** ignore the date and time. A one-time schedule in the past is refused. PowerShell 7 must be installed for all users (`C:\Program Files\PowerShell\7\pwsh.exe`), otherwise the schedule is refused.
 
-Scheduling captures the selected user profile and all inherited profiles. User profiles take precedence over packaged defaults. Later profile edits do not change an existing schedule; recreate the schedule to use those edits.
+Scheduling captures the selected user profile and all inherited profiles. User profiles take precedence over packaged defaults. Later changes to profiles or to App Catalog do not change an existing schedule; recreate the schedule to use them.
 
-The task runs as SYSTEM, so it does not run the installation folder. Scheduling copies the engine and the profiles into `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`, which only administrators and SYSTEM can access, and checks every copied file against its source. A schedule therefore keeps the WinForge version it was created with: recreate it after an update. The installation folder can then be moved or removed. Removing a schedule deletes its folder, and is refused while the task is running. A one-time schedule that has already run stays until you remove it. During a scheduled run, the temporary folder is inside the deployment folder.
+The task runs as SYSTEM, so it does not run the installation folder. Scheduling copies the engine, the application catalog and the profiles into `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`, which only administrators and SYSTEM can access, and checks every copied file against its source. A schedule therefore keeps the WinForge version it was created with: recreate it after an update. The installation folder can then be moved or removed. Removing a schedule deletes its folder, and is refused while the task is running. A one-time schedule that has already run stays until you remove it. During a scheduled run, the temporary folder is inside the deployment folder.
 
 A scheduled deployment installs the applications of the profile and, like the command line, Chocolatey, the default runtimes and Java. It never applies Windows settings, the Start menu or the startup blacklist. A deployment started from the application does not apply them either: use the command line with `-ApplySystemConfig` or `-ApplyStartupBlacklist`. If the PC is off at the chosen time, Windows starts the deployment as soon as it can afterwards. A run is stopped after 4 hours.
 
@@ -250,12 +250,14 @@ For contributors, the source repository (not the release archive) also contains 
 
 ## Security Limits
 
-- In an elevated session, the installers that WinForge downloads itself (direct downloads, the Chocolatey package, the PowerShell 7 MSI) are prepared in a new folder of `%ProgramFiles%\WinForge-staging` that only administrators can change, and deleted afterwards. If WinForge cannot prepare this folder, it runs nothing.
+- In an elevated session, the installers that WinForge downloads itself (direct downloads, the Chocolatey package, the PowerShell 7 MSI) are prepared in a new folder of `%ProgramFiles%\WinForge-staging` that only administrators can change, and deleted afterwards. If WinForge cannot prepare this folder, it runs nothing. After each EXE or ZIP installer that WinForge downloads itself, its temporary folder stays, in case a program it started still uses it. Only administrators and the account that ran it can read it, and a later run that downloads an installer removes it once it is more than a day old.
 - WinForge runs as administrator and, to detect applications, starts tools found through PATH (winget, git, python, node, dotnet, java, code, codex, claude and others), including those stored in folders of your own account. A program without administrator rights that can already change one of these folders, or the WinForge folder, can therefore get its code run as administrator at the next scan. Extract WinForge into a folder that only administrators can change, for example under `C:\Program Files`, and do not run it on an account where you do not trust every program.
 - On a PC without Chocolatey, a folder of PATH that ordinary users can write to can make an application read as already installed, so it is skipped.
 
 ## Other Known Limits
 
+- App Catalog cannot install a chosen version: WinGet and Chocolatey install the latest one. A version typed in an earlier WinForge was never applied.
+- In the application editor, the installer type of a direct download and the minimum version of the detection are saved but not used. WinForge finds the installer type from the file name in the address. Clearing the silent arguments of a direct download keeps the previous ones.
 - The breadcrumb is not visible.
 - The navigation menu exposes no usable action to assistive technologies.
 - The visual tests of this release use screenshots of a Windows Server machine only, not of Windows 11 or Windows 10.

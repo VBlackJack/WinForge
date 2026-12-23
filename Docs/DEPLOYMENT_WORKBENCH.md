@@ -121,6 +121,10 @@ in the report, with four scenarios.
     -ReportPath C:\WinForgeReports\run-01\acceptance.json
 ```
 
+`-RootPath` names the folder of the WinForge under test; without it, the script tests the
+folder above its own. An empty value is refused. The "Release acceptance" workflow runs the
+script on a GitHub-hosted runner, with `-RootPath` set to the extracted release package.
+
 Run this only on a disposable machine. The script does not create or restore the
 VM checkpoint. The supplied Windows installation media determines the baseline;
 results from modified media do not establish behavior on clean Microsoft media.

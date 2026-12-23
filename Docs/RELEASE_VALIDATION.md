@@ -4,19 +4,29 @@
 
 ## Next release: acceptance on a disposable machine
 
-Result: `RESULT_TO_FILL`
+This file is part of the tag, so it is written before the acceptance runs and gives no result.
+The release is published only if the acceptance passed on its exact ZIP. The release page gives
+the run of the acceptance and the SHA256 of that ZIP.
 
-The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, each on a disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job checks the archive against its `.sha256` file, extracts it and marks every file as downloaded from the Internet.
+The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, each on a disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
+
+Each job accepts the package only if all of this is true:
+
+- The CI run is a successful `ci.yml` run of this repository, started by a push to `main` or to a version tag. To publish, take the run of the tag, which builds its own ZIP.
+- The version inside the package is the one of the artifact name, and that version is not published yet.
+- The archive matches its `.sha256` file.
+
+Each job records the run, the commit, the version and the SHA256 of the ZIP in its results.
 
 ### Engine
 
 `Tools/Test-ReleaseAcceptance.ps1` starts the deployment script of the package from Windows PowerShell 5.1, with `-ExecutionPolicy Bypass`:
 
 - Test mode: it lists the three applications, installs nothing and changes no setting.
-- Three real installations, one per source: Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (direct download with its SHA256). The program, its uninstall entry and its source are checked without WinForge, then with the detection of the package. .NET Desktop 10, Visual C++ and Java must be present.
+- Three real installations, one per source: Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (direct download with its SHA256). The program, its uninstall entry and its source are checked without WinForge, then with the detection of the package. The direct download must have been prepared in `%ProgramFiles%\WinForge-staging`. .NET Desktop 10, Visual C++ and Java must be present.
 - Second run: it starts no installation, says that the three applications and Java are already installed, and does not bring back a file removed on purpose.
 - Settings: DNS servers, the listed services and the display of file extensions stay as they were, although the test profile asks to change them without `-ApplySystemConfig`.
-- Also checked: exit code 1 for a missing profile, `-ValidateSources` in test mode, no download folder left, and Users cannot change `%ProgramFiles%\WinForge-staging`.
+- Also checked: exit code 1 for a missing profile, `-ValidateSources` in test mode, where every source of each of the three applications must be healthy; no download folder left; `%ProgramFiles%\WinForge-staging` exists and Users cannot change it.
 
 Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of the package: installation of an older 7-Zip, its update, a partial rollback (a Windows feature stays), and a scheduled task run as SYSTEM from the protected copy. In that last scenario, a stand-in script replaces the deployment script and records the account and the profile it received.
 

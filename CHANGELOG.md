@@ -10,12 +10,12 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 Close WinForge and extract the new release into a separate folder. Then:
 
-1. Schedules made with an earlier version: note their type, day and time in the earlier version (from another folder, the new one shows each of them as a one-time schedule).
+1. Schedules made with an earlier version: note the profile, type and time of each one (and the date of a one-time one) in the earlier version. A weekly schedule made in that version runs on Monday. From another folder, the new version shows each of them as a one-time schedule.
 2. Remove them.
 3. Create them again. A schedule keeps the WinForge version it was created with: do steps 1 to 3 after each later update too. Schedules need PowerShell 7.
-4. Only when all the old schedules are removed, an administrator can delete the old folder `%ProgramData%\WinForge\ScheduledProfiles`.
+4. Only when all the old schedules are removed and created again, an administrator can delete the old folder `%ProgramData%\WinForge\ScheduledProfiles`.
 
-- **Shipped profiles**: the application still uses the copies of the earlier version, made at its first start in `%LOCALAPPDATA%\WinForge\Profiles`. To get the new ones, close WinForge and delete from that folder the files that you did not change among `Base.json`, `Office.json`, `Gaming.json`, `Enterprise.json` and `Personnel.json`.
+- **Shipped profiles**: the application still uses the copies of the earlier version, made at its first start in `%LOCALAPPDATA%\WinForge\Profiles`. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Enterprise.json` and `Personnel.json` out of that folder. Your own changes stay in the files you moved.
 - **Your files**: copy the profiles that you had placed yourself in the `Profiles` folder of the earlier version to the `Profiles` folder of the new one, and carry your catalog changes over. App Catalog selects one application at a time: in the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
 - **Your scripts**: add `-ApplySystemConfig` (Windows settings and Start menu) or `-ApplyStartupBlacklist` (startup entries) if they must change Windows. Without them, a deployment only installs applications.
 - **Command-line exit codes**: the deployment returns 1 when an application or a requested Windows change failed, when the profile cannot be loaded, or without administrator rights. A needed restart does not give an error code.
@@ -35,32 +35,40 @@ Close WinForge and extract the new release into a separate folder. Then:
 - A Chocolatey whose files an administrator account owns is accepted, and a refused one is reported as such and not run while the prerequisites are installed.
 - Elevated runs of the application, the engine and the tools check Chocolatey each time before running it. They refuse a program that a standard user could change or replace, that is not on a fixed drive of the PC, or that is reached through a link. The program its shortcut starts is checked too, and a user value of its settings folder is ignored.
 - A refused Chocolatey is reported with the reason, never as not installed. Installations go on with the other sources, an update or an uninstall of a package it holds says why it did not run, and WinGet works as before. When WinGet has tried an uninstall and failed, that failure is reported unless Chocolatey holds the package. A source check that could not ask Chocolatey or WinGet, or got no answer from it, says "not checked" with the reason. An entry with no valid source then keeps its state instead of being marked as invalid. A Chocolatey that is not installed does not count when another source was checked.
-- In an elevated session, the installers that WinForge downloads itself (direct downloads, the Chocolatey package, the PowerShell 7 MSI) are prepared in a new folder of `%ProgramFiles%\WinForge-staging` that only administrators can change, and deleted afterwards.
+- In an elevated session, the installers that WinForge downloads itself (direct downloads, the Chocolatey package, the PowerShell 7 MSI) are prepared in a new folder of `%ProgramFiles%\WinForge-staging` that only administrators can change, and deleted afterwards. After each EXE or ZIP installer that WinForge downloads itself, its temporary folder stays, in case a program it started still uses it. Only administrators and the account that ran it can read it, and a later run that downloads an installer removes it once it is more than a day old.
 - The direct downloads of Git, Epic Games Launcher, balenaEtcher and Tabby are checked against a recorded SHA256.
 
 ### Fixed
 
-- Importing applications into the App Catalog, from the application or the command line, works again: it failed on every file that held a valid application. An entry that cannot be accepted is skipped with its reason and the others are imported, and nothing is written when the current catalog cannot be read.
+- Importing applications into the App Catalog, from the application or the command line, works again: it failed on every file that held a valid application. An entry that cannot be accepted is skipped with its reason and the others are imported, and nothing is written when the current catalog cannot be read. Tags or restrictions that are not text, and a priority that is not a whole number, are refused. An entry that holds only the older `SHA256` field keeps its hash check, and one unreadable entry of the catalog no longer hides the others on the **Applications** page.
 - In App Catalog, adding or duplicating an application no longer reports a failure after saving it, and the addition can be undone.
 - Undoing a deletion in App Catalog brings back the complete entry, not a reduced one.
 - Changing the download address of an application in App Catalog no longer puts the old checksum back.
-- An application with a single source, saved in App Catalog, can now be installed.
+- An application with a single source, saved in App Catalog, can now be installed and updated.
+- The direct download of an application detected by a command or a Store package now runs when WinGet and Chocolatey fail.
+- In App Catalog, an application that turns on a Windows feature but does not name that feature now fails with this reason.
+- A change made in App Catalog reaches the **Applications** page, detection and update checks without a restart, or as soon as the running operation ends. An application removed from the catalog in the meantime fails alone, and the rest of the batch is installed. An existing schedule keeps the catalog it was created with: create it again.
+- "All sources verified" is shown only when each checked source is valid.
+- A failed export now gives its reason, and error reasons returned by Windows keep their accented characters.
+- Microsoft Store ids that start with XP, such as those of PowerToys and OBS Studio, are accepted by the verification and can be typed or pasted in full in the application editor.
 - In the application, a release downloaded with a browser can install applications without unblocking the ZIP first, and a clear message appears when a Windows group policy still refuses the scripts. On the command line, the PowerShell execution policy still applies to the script.
 - Command-line and scheduled deployments run again: the deployment script stopped on its first message. If the new files replace the old ones in the same folder, a schedule created with an earlier version may therefore start installing applications.
 - WinGet packages with a `+` in their id, such as Notepad++ and the Visual C++ 2015+ redistributables, can be verified and checked for updates.
-- The first check that WinGet is there no longer freezes the window, and is stopped at the same time limit as a search.
-- A Microsoft Store page or a download address that is too slow is reported as "not checked" instead of cancelling the whole verification.
+- The first check that WinGet is there no longer freezes the window, and is stopped at the same time limit as a search. After such a timeout, the package search asks WinGet again instead of calling it unavailable until restart.
+- A Microsoft Store page or a download address that is too slow, or gives no answer, is reported as "not checked": it no longer cancels the whole verification or counts as an invalid source.
 - The "unsaved changes" notice of the application editor wraps instead of being cut.
 - The source health repair no longer turns off installer hash verification.
 - Installation results tell the truth: an installer stopped at its time limit is reported as such and no second installer starts on top of it, a forced reinstallation really reinstalls, and an update that no source offers is no longer counted as a failure.
 - A busy Windows Installer is waited for, then reported as busy, for updates as well as installations.
 - The restart notice stays in the summary until it is closed, and a cancelled batch keeps its summary.
 - A failed prerequisite no longer stops the following ones, and the ones that failed are named.
+- In Windows PowerShell 5.1 too, the summary of the prerequisites finds PowerShell 7 instead of calling it missing.
+- Installing the prerequisites or the tools is faster: WinForge no longer waits more than a minute after each installation.
 - An application that was already present is no longer removed when a deployment is rolled back.
 - A Windows setting that could not be applied is reported and the deployment ends with an error, instead of a success.
 - A setting that a profile inherits is merged key by key: a child profile no longer drops the other settings of its parent.
 - A schedule keeps its local hour when daylight saving time changes.
-- One unreadable scheduled task no longer hides the others.
+- One unreadable scheduled task no longer hides the others. A task that lost its trigger stays listed with an unknown status and can be removed, and a failure to read the scheduled tasks is reported instead of showing an empty list.
 - An application is shown as installed only when it is really there: a name that merely looks alike no longer counts. The application and the engine now give the same answer.
 - In the application, a detection that failed, timed out or was refused is no longer taken for an absent application.
 - A Java runtime no longer makes the Temurin development kit look installed.
@@ -88,6 +96,7 @@ Close WinForge and extract the new release into a separate folder. Then:
 
 ### Changed
 
+- The application editor no longer shows the "Enable/Disable this installation source" switches, the version of WinGet and Chocolatey, or the WinGet repository: they had no effect on installations. To stop using a source, clear its ID or its address. A version saved with an earlier WinForge stays in the entry and is shown as not applied.
 - Unattended runs install .NET Desktop 10 instead of .NET 6, 8 and 9. Support of .NET 8 and .NET 9 ended on 2026-11-10; if an application still needs .NET 8, add `DotNetDesktopRuntime8` to a profile. The .NET Framework developer pack is no longer installed.
 - The .NET SDK of the catalog is version 10 instead of 9. A PC that has only an older .NET SDK is now shown without it, and the Personnel profile installs version 10.
 - At its first start on a Windows displayed in French, WinForge uses French instead of English. An update keeps the saved language: change it in "Settings" if needed.
@@ -102,7 +111,7 @@ Close WinForge and extract the new release into a separate folder. Then:
 - The weekly checks run in their own workflow, so a quiet period no longer switches off the required pull request checks.
 - Missing or insufficient coverage and files that could not be analyzed now fail the build.
 - The catalog freshness report skips sources already declared unavailable and flags Store identifiers declared as winget packages.
-- A test of the release package runs on a disposable GitHub machine: the "Release acceptance" workflow, started by hand with the number of a CI run. `Tools/Test-GuestAcceptance.ps1` accepts a VMware guest or a GitHub-hosted machine.
+- A test of the release package runs on a disposable GitHub machine: the "Release acceptance" workflow, started by hand with the number of a CI run. It accepts only a successful CI run of a version not published yet, and requires healthy sources and protected download folders. `Tools/Test-GuestAcceptance.ps1` accepts a VMware guest or a GitHub-hosted machine.
 
 ## [2026090801] - 2026-09-08
 

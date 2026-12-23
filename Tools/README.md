@@ -75,6 +75,8 @@ The workflow "Release acceptance" tests the package built by a CI run, on dispos
 1. Note the run id of the CI run that built the package (the number at the end of its address, not the `#` number shown in the list), and the name of its package artifact (`WinForge_v<version>`).
 2. In GitHub Actions, start "Release acceptance" by hand with these two values.
 
+It refuses a run that is not a successful push run of the CI on `main` or a version tag, and a version that is already published.
+
 It is defined in `.github/workflows/release-acceptance.yml` and runs `Test-ReleaseAcceptance.ps1`. `Test-GuestAcceptance.ps1` installs and removes software: it accepts only a VMware guest or a GitHub-hosted machine.
 
 ## Desktop checks

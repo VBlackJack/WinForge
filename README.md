@@ -84,7 +84,7 @@ Settings and profiles are stored in `%LOCALAPPDATA%\WinForge`, so the new versio
 
 - **Profiles**: WinForge keeps using the copies of the supplied profiles made at its first start. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` and `Enterprise.json` out of `%LOCALAPPDATA%\WinForge\Profiles`. Make your own changes again afterwards with **Update profile**.
 - **App Catalog**: applications you added or changed stay in the old folder. App Catalog selects one application at a time: in the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
-- **Scheduled deployments**: in **Settings**, **Schedule** tab, delete the schedules made with an earlier version and create them again.
+- **Scheduled deployments**: in the old version, **Settings**, **Schedule** tab, note the profile, type and time of each schedule (and the date of a one-time one), because the new version shows each of them as a one-time schedule. Then delete them and create them again in the new version.
 
 Read the [changelog](CHANGELOG.md) for changes affecting your workflow.
 

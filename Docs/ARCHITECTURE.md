@@ -139,8 +139,13 @@ not come from a place that a standard user can change.
   `<Program Files>\WinForge-staging\WinForge-staging-<guid>` that only Administrators and SYSTEM
   can change, and nothing is run when it cannot be created. It is not below ProgramData, where
   every user can create folders. For a direct download, the installer also gets its `TEMP`
-  folder there. `Remove-ProtectedStagingDirectory` deletes the folder afterwards; a later run
-  removes a folder that an interrupted run left more than a day before.
+  folder there. `Remove-ProtectedStagingDirectory` deletes the folder afterwards.
+  In an elevated session, the `TEMP` folder of an EXE or ZIP installer is a second staging
+  folder, which is not deleted: a program left running may still use it. Only Administrators,
+  SYSTEM and the account that ran the installer can read it. A later run that prepares a
+  download removes the folders that are more than a day old, including those that an
+  interrupted run left. An existing `WinForge-staging` root is accepted when only the accounts
+  trusted on Program Files can change it.
   In a session that is not elevated, the folder is in the temporary folder of the user.
 - `Core/ChocolateyTrust.psm1` is the only way the engine and the tools run Chocolatey.
   `Get-RunnableChocolatey` looks for `choco.exe` through PATH. In an elevated session it judges,
@@ -152,7 +157,7 @@ not come from a place that a standard user can change.
 - `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs` and `ChocolateyProgramService.cs` apply
   the same rules in the GUI. Change both sides together.
 
-`Modules/ScheduledDeployment.psm1` copies the engine and the profiles into
+`Modules/ScheduledDeployment.psm1` copies the engine, the application catalog and the profiles into
 `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Only Administrators and SYSTEM may
 own or change that folder. A folder that does not meet this rule is refused, never repaired.
 
