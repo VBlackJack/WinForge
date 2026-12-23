@@ -39,8 +39,8 @@ Résultat attendu : aucune action importante coupée ou inaccessible, aucun chev
 | Applications | Application en échec : raison sur la ligne (complète dans l'infobulle), filtre `En échec`, nom et raison dans le résumé, `Relancer les échecs` ne relance qu'elle ; l'avis de redémarrage reste jusqu'à la fermeture du résumé ; sans réseau, l'échec de la recherche de mises à jour est lisible |
 | Applications | Export et import avec le menu `Fichier de sélection` ; `Aperçu du plan` affiche sa progression ; `Historique des exécutions` dit quand il n'y en a aucune |
 | Applications | Le menu des colonnes les masque et les affiche, toutes visibles par défaut, choix conservé après redémarrage |
-| Applications | `Mettre à jour le profil` visible après modification de la sélection, distinct de l'enregistrement |
-| Journaux | Filtres, effacement et suppression accessibles à `1366x768` et `150%` ; dates au format régional |
+| Applications | `Mettre à jour le profil` visible après modification de la sélection, distinct de l'enregistrement, y compris à la largeur minimale |
+| Journaux | Filtres, effacement et suppression visibles sans barre de défilement horizontale à la largeur minimale, à `1366x768` et `150%` ; dates au format régional |
 | Paramètres | Thème, animations et contraste appliqués immédiatement et conservés après redémarrage |
 | Paramètres | Heure invalide ou date passée d'une planification expliquée ; une ancienne planification non protégée demande à être supprimée puis recréée |
 | Suivi | Visionneuse de journaux et boutons entièrement accessibles à la taille minimale |
