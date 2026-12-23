@@ -29,6 +29,9 @@ public partial class AppsViewModel
     private bool _applyingCatalogChange;
     private bool _loadAttempted;
 
+    // Rows that left the catalogue, kept so that an undo gives them back as they were.
+    private readonly Dictionary<string, RemovedRow> _removedRows = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>A load, a scan or an operation is reading what a reload would replace.</summary>
     private bool IsCatalogInUse =>
         IsLoading || IsScanning || IsScanningUpdates || CurrentOperation != RunningOperation.None
@@ -66,7 +69,7 @@ public partial class AppsViewModel
             {
                 _catalogChanged = false;
                 _catalogRefresher!.Invalidate();
-                if (_allApplications.Count > 0)
+                if (_allApplications.Count > 0 || _removedRows.Count > 0)
                 {
                     await ReloadCatalogAsync();
                 }
@@ -104,8 +107,12 @@ public partial class AppsViewModel
         Dictionary<string, ApplicationModel> shown = _allApplications
             .ToDictionary(app => app.AppId, StringComparer.OrdinalIgnoreCase);
         _allApplications = loaded
-            .Select(app => shown.TryGetValue(app.AppId, out ApplicationModel? row) ? CopyDefinition(app, row) : app)
+            .Select(app => shown.Remove(app.AppId, out ApplicationModel? row) ? CopyDefinition(app, row) : AddRow(app))
             .ToList();
+        foreach (ApplicationModel left in shown.Values)
+        {
+            RemoveRow(left);
+        }
         TotalApplicationsCount = _allApplications.Count;
 
         string category = SelectedCategory;
@@ -129,6 +136,48 @@ public partial class AppsViewModel
         NotifyOperationCommands();
     }
 
+    /// <summary>The rows shown and those kept aside: a change of the whole selection covers both.</summary>
+    private IEnumerable<ApplicationModel> ShownAndRemovedRows =>
+        _allApplications.Concat(_removedRows.Values.Select(removed => removed.Row));
+
+    private void RemoveRow(ApplicationModel row)
+    {
+        bool wasApplied = _lastAppliedProfileSelectionSnapshot?.Remove(row.AppId) ?? false;
+        _removedRows[row.AppId] = new RemovedRow(row) { WasApplied = wasApplied };
+    }
+
+    /// <summary>
+    /// The row of an application that was not shown: the one it had, or a new one, for which
+    /// the applied profile decides.
+    /// </summary>
+    private ApplicationModel AddRow(ApplicationModel loaded)
+    {
+        ApplicationModel row = loaded;
+        bool wasApplied = false;
+        if (_removedRows.Remove(loaded.AppId, out RemovedRow? removed))
+        {
+            row = CopyDefinition(loaded, removed.Row);
+            wasApplied = removed.WasApplied;
+        }
+        else if (_lastAppliedProfile is not null &&
+            _resolvedProfileAppIdsCache.TryGetValue(_lastAppliedProfile, out HashSet<string>? profileAppIds))
+        {
+            wasApplied = profileAppIds.Contains(row.AppId);
+            row.IsSelected = wasApplied;
+            if (wasApplied && _profileAppTiers.TryGetValue(row.AppId, out string? tier))
+            {
+                row.ProfileTier = tier;
+            }
+        }
+
+        if (wasApplied)
+        {
+            _lastAppliedProfileSelectionSnapshot?.Add(row.AppId);
+        }
+
+        return row;
+    }
+
     /// <summary>Takes over what the catalogue says; what happened on the machine stays.</summary>
     private static ApplicationModel CopyDefinition(ApplicationModel from, ApplicationModel to)
     {
@@ -146,5 +195,11 @@ public partial class AppsViewModel
         to.OfficialUrl = from.OfficialUrl;
         to.InstallNotes = from.InstallNotes;
         return to;
+    }
+
+    private sealed record RemovedRow(ApplicationModel Row)
+    {
+        /// <summary>Whether the row belongs to the selection the applied profile left.</summary>
+        public bool WasApplied { get; set; }
     }
 }

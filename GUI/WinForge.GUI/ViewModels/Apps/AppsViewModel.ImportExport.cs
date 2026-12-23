@@ -207,7 +207,7 @@ public partial class AppsViewModel
 
         if (replace)
         {
-            foreach (ApplicationModel app in _allApplications)
+            foreach (ApplicationModel app in ShownAndRemovedRows)
             {
                 SetImportedState(app, target, false);
             }

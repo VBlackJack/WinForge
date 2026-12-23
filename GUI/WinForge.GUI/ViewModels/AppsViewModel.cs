@@ -514,6 +514,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             bool isFirstLoad = _allApplications.Count == 0;
             _allApplications = RemoveDuplicateIds(await _powerShellBridge.GetAllApplicationsAsync());
             TotalApplicationsCount = _allApplications.Count;
+            _removedRows.Clear();
 
             // Sync to ObservableCollection for CollectionView
             _applicationsSource.Clear();

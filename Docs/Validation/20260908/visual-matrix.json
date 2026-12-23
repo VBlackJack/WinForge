@@ -13,7 +13,6 @@
   "HarnessSha256": "3869A12C7E7D195C09630D09CDE1A3AABC2039C85F41F3E6C1B155BEEAE65F79",
   "Method": "Physical VMware display resolution and GetDpiForWindow measurements; seven pages restored and maximized; keyboard focus/Tab/Shift+Tab and visibility for Scan Installed, Install Selected, Preview and Execution History; actual process restart, theme round trip and contrast/reduced-motion toggle persistence. Page markers require nonempty bounds intersecting the window. Screenshots are retained for every case; representative images are inspected separately.",
   "IntermediateRuns": "The V10 150% group was invalidated by a measured mid-group VMware resolution change to 1552x1123; all eight cases are repeated in V11 with per-page and final display checks. V2-V9 are intermediate, not this final verdict. Dashboard markers can incorrectly report IsOffscreen=true despite visible coordinates and captures. Independent UIA observations document this discrepancy. V10 retains the flag as evidence, uses actual marker bounds and page-specific actions, and keeps critical-control geometry and keyboard gates.",
-  "LocalEvidenceRoot": "G:\\VM\\WinForge-Recette\\results",
   "Cases": [
     {
       "Id": "candidate-1366-768-100-Drakul-HC0-RM0-v10",

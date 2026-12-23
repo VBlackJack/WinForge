@@ -10,13 +10,16 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 Close WinForge and extract the new release into a separate folder. Then:
 
+- **Your files**: copy the profiles that you had placed yourself in the `Profiles` folder of the earlier version to the `Profiles` folder of the new one, and carry your catalog changes over. App Catalog selects one application at a time: in the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
+- **Shipped profiles**: the application still uses the copies of the earlier version, made at its first start in `%LOCALAPPDATA%\WinForge\Profiles`. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Enterprise.json` and `Personnel.json` out of that folder. Your own changes stay in the files you moved: make them again with **Update profile**. A profile given by its full path on the command line needs its parents beside it: copy the new shipped ones it inherits from into its folder.
+
+Then your schedules, which keep the profiles and the catalog of the moment they are created:
+
 1. Schedules made with an earlier version: note the profile, type and time of each one (and the date of a one-time one) in the earlier version. A weekly schedule made in that version runs on Monday. From another folder, the new version shows each of them as a one-time schedule.
 2. Remove them.
 3. Create them again. A schedule keeps the WinForge version it was created with: do steps 1 to 3 after each later update too. Schedules need PowerShell 7.
 4. Only when all the old schedules are removed and created again, an administrator can delete the old folder `%ProgramData%\WinForge\ScheduledProfiles`.
 
-- **Shipped profiles**: the application still uses the copies of the earlier version, made at its first start in `%LOCALAPPDATA%\WinForge\Profiles`. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Enterprise.json` and `Personnel.json` out of that folder. Your own changes stay in the files you moved.
-- **Your files**: copy the profiles that you had placed yourself in the `Profiles` folder of the earlier version to the `Profiles` folder of the new one, and carry your catalog changes over. App Catalog selects one application at a time: in the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
 - **Your scripts**: add `-ApplySystemConfig` (Windows settings and Start menu) or `-ApplyStartupBlacklist` (startup entries) if they must change Windows. Without them, a deployment only installs applications.
 - **Command-line exit codes**: the deployment returns 1 when an application or a requested Windows change failed, when the profile cannot be loaded, or without administrator rights. A needed restart does not give an error code.
 
