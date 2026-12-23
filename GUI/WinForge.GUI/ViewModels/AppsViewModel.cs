@@ -63,6 +63,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     private readonly IRepositoryPathService _pathService;
     private readonly IUpdateScanStateService? _updateScanStateService;
     private readonly IToastService? _toastService;
+    private readonly IDesktopOpener _desktopOpener;
     private readonly IClipboardService _clipboardService;
     private readonly ILoggingService _logger;
     private readonly ProgressEstimator _progressEstimator = new();
@@ -369,8 +370,10 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         IClipboardService? clipboardService = null,
         ILoggerFactory? loggerFactory = null,
         OperationGate? operationGate = null,
-        CatalogRefresher? catalogRefresher = null)
+        CatalogRefresher? catalogRefresher = null,
+        IDesktopOpener? desktopOpener = null)
     {
+        _desktopOpener = desktopOpener ?? new DesktopOpener(new ProcessLauncher());
         _powerShellBridge = powerShellBridge;
         _settingsService = settingsService;
         _deploymentStateService = deploymentStateService;

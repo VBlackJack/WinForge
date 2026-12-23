@@ -649,7 +649,6 @@
       "title": "Paramètres et options",
       "view_info": "Voir les informations du framework",
       "view_logs": "Voir le répertoire des journaux",
-      "check_updates": "Vérifier les mises à jour",
       "about": "À propos de WinForge",
       "option_prompt": "Option"
     },
@@ -666,19 +665,6 @@
       "recent": "Journaux récents :",
       "no_logs": "Aucun journal trouvé.",
       "no_directory": "Le répertoire des journaux n'existe pas encore."
-    },
-    "updates": {
-      "title": "Vérifier les mises à jour",
-      "current_version": "Version actuelle : {Version}",
-      "no_mechanism": "Aucun mécanisme de mise à jour configuré (nécessite un dépôt Git).",
-      "check_failed": "Impossible de vérifier les mises à jour : {Error}",
-      "published_at": "Publié : {Date}",
-      "release_notes": "Notes de version (aperçu) :",
-      "install_prompt": "Télécharger et installer cette mise à jour maintenant ? (Y/N)",
-      "install_cancelled": "Installation de la mise à jour annulée.",
-      "install_failed": "Échec de l'installation de la mise à jour.",
-      "restart_hint": "Redémarrez WinForge pour appliquer la mise à jour.",
-      "no_response": "Aucune réponse du service de mise à jour"
     },
     "about": {
       "title": "À propos de WinForge",
@@ -1654,37 +1640,7 @@
     }
   },
   "update": {
-    "checking": "Vérification des mises à jour...",
-    "available": "Mise à jour disponible : v{Version}",
-    "current": "Version actuelle : v{Version}",
-    "latest": "Dernière version : v{Version}",
-    "no_update": "Vous utilisez la dernière version",
-    "downloading": "Téléchargement de la mise à jour : {FileName}",
-    "download_complete": "Téléchargement terminé",
-    "backup_creating": "Création de la sauvegarde : {Name}",
-    "backup_created": "Sauvegarde créée : {Path}",
-    "backup_failed": "Échec de la sauvegarde : {Error}",
-    "installing": "Installation de la mise à jour...",
-    "install_success": "Mise à jour installée avec succès",
-    "install_failed": "Échec de la mise à jour : {Error}",
-    "restoring": "Restauration depuis la sauvegarde : {Path}",
-    "restore_complete": "Restauration terminée",
-    "available_backups": "Sauvegardes disponibles : {Count}",
-    "release_notes": "Notes de version :",
-    "prerelease_warning": "Ceci est une version préliminaire",
-    "batch_cache_failed": "Échec de la construction du cache de mise à jour : {Error}",
-    "fetch_failed": "Échec de la récupération des informations de version : {Error}",
-    "no_assets": "Aucun asset téléchargeable trouvé dans la release",
-    "no_suitable_asset": "Aucun asset approprié trouvé pour le téléchargement",
-    "downloading_asset": "Téléchargement de la mise à jour : {FileName}",
-    "download_completed_path": "Téléchargement terminé : {Path}",
-    "download_failed": "Échec du téléchargement : {Error}",
-    "restore_failed": "Échec de la restauration : {Error}",
-    "backup_abort": "Échec de la sauvegarde, abandon de la mise à jour",
-    "restore_attempt": "Tentative de restauration depuis la sauvegarde...",
-    "restore_also_failed": "La restauration a également échoué. Intervention manuelle requise.",
-    "installing_from": "Installation de la mise à jour depuis : {Path}",
-    "fetch_release_failed": "Échec de la récupération des informations de la dernière version"
+    "batch_cache_failed": "Échec de la construction du cache de mise à jour : {Error}"
   },
   "telemetry": {
     "initialized": "Collecteur de télémétrie initialisé",

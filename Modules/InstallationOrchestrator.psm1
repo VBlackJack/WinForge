@@ -151,6 +151,8 @@ $script:DirectDownloadTimeoutSeconds = 600
 $script:ParallelInstallMaxRetries = 3
 $script:ParallelLogRetentionDays = 7
 $script:ParallelLogSubPath = 'Logs\Parallel'
+# Longest a parallel worker waits for the others to open before it goes on alone.
+$script:ParallelWorkerOpenTimeoutMs = 30000
 
 if (Test-Path -Path $script:TimeoutSettingsPath) {
     Import-Module -Name $script:TimeoutSettingsPath -Force -ErrorAction SilentlyContinue
@@ -1093,14 +1095,36 @@ function Install-ApplicationsParallel {
     $orchestratorPath = Join-Path $script:RepositoryRoot 'Modules/InstallationOrchestrator.psm1'
     $forceInstall = $Force.IsPresent
     $forceUpgrade = $ForceUpdate.IsPresent
-    $orderedApps | ForEach-Object -ThrottleLimit $MaxParallel -Parallel {
-        $application = $_
-        try {
-            Import-Module -Name $using:orchestratorPath -ErrorAction Stop
-            Install-Application -Application $application -Force:$using:forceInstall -ForceUpdate:$using:forceUpgrade
-        } catch {
-            @{ ApplicationName=$application.Name; Success=$false; AlreadyInstalled=$false; Method=$null; Message=$_.Exception.Message }
+    $callerModulePath = $env:PSModulePath
+    $openTimeoutMs = $script:ParallelWorkerOpenTimeoutMs
+    $openedWorkers = [System.Threading.CountdownEvent]::new([Math]::Min($orderedApps.Count, $MaxParallel))
+    try {
+        $orderedApps | ForEach-Object -ThrottleLimit $MaxParallel -Parallel {
+            $application = $_
+            try {
+                # Opening a worker rewrites the module path of the process: all open before any sets it back.
+                $opened = $using:openedWorkers
+                if (-not $opened.IsSet) {
+                    try {
+                        $null = $opened.Signal()
+                    } catch [System.InvalidOperationException] {
+                        Write-Verbose "Every worker was already counted: $($_.Exception.Message)"
+                    }
+                }
+                # Set back before waiting too: a worker that opens late must not leave the user's path meanwhile
+                $env:PSModulePath = $using:callerModulePath
+                $null = $opened.Wait($using:openTimeoutMs)
+                $env:PSModulePath = $using:callerModulePath
+
+                Import-Module -Name $using:orchestratorPath -ErrorAction Stop
+                Install-Application -Application $application -Force:$using:forceInstall -ForceUpdate:$using:forceUpgrade
+            } catch {
+                @{ ApplicationName=$application.Name; Success=$false; AlreadyInstalled=$false; Method=$null; Message=$_.Exception.Message }
+            }
         }
+    } finally {
+        $env:PSModulePath = $callerModulePath
+        $openedWorkers.Dispose()
     }
 }
 

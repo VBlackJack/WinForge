@@ -235,6 +235,22 @@ function Set-SystemConfiguration { param(`$Config) Add-Record 'settings'; if (`$
         $run.Output | Should -Match 'PLAN-LINE'
     }
 
+    It 'Gives the reason when the profile cannot be loaded' {
+        $stub = Join-Path $script:Fixture 'Modules\ProfileManager.psm1'
+        $previous = Get-Content -LiteralPath $stub -Raw
+        try {
+            Set-Content -LiteralPath $stub -Encoding UTF8 -Value 'function Get-DeploymentProfile { throw ''STUB-REASON'' }
+function ConvertTo-Hashtable { param($InputObject) $InputObject }'
+            $run = Invoke-Fixture
+        } finally {
+            Set-Content -LiteralPath $stub -Value $previous -Encoding UTF8 -NoNewline
+        }
+
+        $run.Code | Should -Be 1 -Because $run.Output
+        $run.Output | Should -Match 'STUB-REASON'
+        $run.Output | Should -Not -Match 'Profile not found|Profil non trouv'
+    }
+
     It 'Exits with 1 and names the failed settings' {
         $run = Invoke-Fixture -Switches '-ApplySystemConfig' -FailSettings
 

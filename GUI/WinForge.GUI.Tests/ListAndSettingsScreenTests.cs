@@ -19,7 +19,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Media;
 using System.Windows.Threading;
 using System.Xml.Linq;
 using Moq;
@@ -43,6 +45,12 @@ namespace WinForge.GUI.Tests;
 public sealed class ListAndSettingsScreenTests
 {
     private static readonly string[] OptionalColumns = ["CurrentVersion", "Sources", "LogOutput"];
+
+    // Window width minus the 229 px of the navigation pane: windows of 900 and 1680.
+    private const int NarrowViewWidth = 671;
+    private const int WideViewWidth = 1451;
+    private const double NameColumnMinWidth = 180;
+    private const double Tolerance = 0.5;
 
     [Fact]
     public void Columns_OldFalseValuesStayShown_AndANewChoiceIsKept()
@@ -345,6 +353,169 @@ public sealed class ListAndSettingsScreenTests
 
         Assert.Equal(expected, viewModel.InstallPrerequisitesCommand.CanExecute(null));
         Assert.Equal(1, changes);
+    }
+
+    [Theory]
+    [InlineData("en", NarrowViewWidth)]
+    [InlineData("fr", NarrowViewWidth)]
+    [InlineData("en", WideViewWidth)]
+    [InlineData("fr", WideViewWidth)]
+    public void NameBadges_StayInsideTheirCell(string language, int width)
+    {
+        RunWithApplicationList(language, width, (view, culture) =>
+        {
+            string badge = Resources.Resources.ResourceManager.GetString("Apps_Prerequisite", culture)!;
+            TextBlock[] badges = VisualDescendants(view).OfType<TextBlock>()
+                .Where(text => text.Text == badge && IsShown(text) && Ancestor<DataGridCell>(text) is not null)
+                .ToArray();
+
+            Assert.Equal(2, badges.Length);
+            foreach (TextBlock text in badges)
+            {
+                DataGridCell cell = Ancestor<DataGridCell>(text)!;
+                string name = ((ApplicationModel)cell.DataContext).Name;
+                TextBlock title = VisualDescendants(cell).OfType<TextBlock>().Single(block => block.Text == name);
+                foreach (FrameworkElement element in new[] { (FrameworkElement)VisualTreeHelper.GetParent(text), title })
+                {
+                    Rect bounds = element.TransformToAncestor(cell).TransformBounds(new Rect(element.RenderSize));
+                    Assert.True(
+                        bounds.Left >= -Tolerance && bounds.Right <= cell.ActualWidth + Tolerance,
+                        $"{name}: {bounds.Left} to {bounds.Right} in a cell of {cell.ActualWidth}");
+                }
+            }
+
+            if (width == NarrowViewWidth)
+            {
+                DataGrid grid = (DataGrid)view.FindName("ApplicationsDataGrid");
+                Assert.Equal(
+                    NameColumnMinWidth,
+                    grid.Columns.Single(column => column.SortMemberPath == "Name").ActualWidth,
+                    Tolerance);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("en", NarrowViewWidth)]
+    [InlineData("fr", NarrowViewWidth)]
+    [InlineData("en", WideViewWidth)]
+    [InlineData("fr", WideViewWidth)]
+    public void ColumnHeaders_HaveRoomForTheirText(string language, int width)
+    {
+        RunWithApplicationList(language, width, (view, culture) =>
+        {
+            List<string> checkedTexts = [];
+            foreach (DataGridColumnHeader header in VisualDescendants(view).OfType<DataGridColumnHeader>())
+            {
+                if (header.Column?.Header is not TextBlock { Text.Length: > 0 } text)
+                {
+                    continue;
+                }
+
+                TextBlock free = new()
+                {
+                    Text = text.Text,
+                    FontFamily = text.FontFamily,
+                    FontSize = text.FontSize,
+                    FontWeight = text.FontWeight,
+                    FontStyle = text.FontStyle
+                };
+                free.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double room = header.ActualWidth - header.Padding.Left - header.Padding.Right;
+                Assert.True(free.DesiredSize.Width <= room + Tolerance,
+                    $"{text.Text}: {free.DesiredSize.Width} in {room}");
+                checkedTexts.Add(text.Text);
+            }
+
+            Assert.Contains(Resources.Resources.ResourceManager.GetString("Col_Logs", culture)!, checkedTexts);
+        });
+    }
+
+    private static void RunWithApplicationList(string language, int width, Action<AppsView, CultureInfo> test)
+    {
+        RunWithResources(() =>
+        {
+            CultureInfo previous = CultureInfo.CurrentUICulture;
+            CultureInfo culture = CultureInfo.GetCultureInfo(language);
+            CultureInfo? previousResources = Resources.Resources.Culture;
+            CultureInfo.CurrentUICulture = culture;
+            // XAML text follows Resources.Culture, which earlier tests leave set. This collection runs alone.
+            Resources.Resources.Culture = culture;
+            try
+            {
+                using TestWorkspace workspace = new();
+                MockPowerShellBridge bridge = new();
+                foreach (string name in new[] { ".NET Desktop Runtime 10", "Visual C++ Redistributable 2015-2022 (x86)" })
+                {
+                    bridge.AddApplication(new ApplicationModel
+                    {
+                        AppId = name,
+                        Name = name,
+                        Category = "Runtimes",
+                        Description = "Runtime",
+                        IsPrerequisite = true
+                    });
+                }
+
+                AppsViewModel viewModel = CreateApps(new MockAppSettingsService(), Paths(workspace.RootPath), bridge: bridge);
+                viewModel.InitializeAsync().GetAwaiter().GetResult();
+                AppsView view = new() { DataContext = viewModel };
+                // WPF spreads the column widths in a delayed operation: lay out twice.
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    view.Measure(new Size(width, 2000));
+                    view.Arrange(new Rect(0, 0, width, 2000));
+                    view.UpdateLayout();
+                    Pump();
+                }
+
+                test(view, culture);
+            }
+            finally
+            {
+                CultureInfo.CurrentUICulture = previous;
+                Resources.Resources.Culture = previousResources;
+            }
+        });
+    }
+
+    // IsVisible stays false without a window: read the Visibility of the element and of its parents.
+    private static bool IsShown(DependencyObject? element)
+    {
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is UIElement { Visibility: not Visibility.Visible })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static T? Ancestor<T>(DependencyObject element)
+        where T : DependencyObject
+    {
+        DependencyObject? current = VisualTreeHelper.GetParent(element);
+        while (current is not null and not T)
+        {
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return (T?)current;
+    }
+
+    private static IEnumerable<DependencyObject> VisualDescendants(DependencyObject parent)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            yield return child;
+            foreach (DependencyObject nested in VisualDescendants(child))
+            {
+                yield return nested;
+            }
+        }
     }
 
     // Bindings set up while the view loads stay pending until the dispatcher runs.

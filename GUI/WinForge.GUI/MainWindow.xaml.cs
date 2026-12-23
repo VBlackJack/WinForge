@@ -705,14 +705,15 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
         }
     }
 
-    private async Task InitializeDashboardAsync()
+    /// <summary>Loads the dashboard the first time, then reads again what other pages can change.</summary>
+    internal async Task InitializeDashboardAsync()
     {
         DashboardViewModel? dashboardViewModel = _viewModel?.DashboardViewModel;
         if (dashboardViewModel == null) return;
 
         if (_dashboardInitialized)
         {
-            await dashboardViewModel.RefreshHistoryAsync();
+            await dashboardViewModel.RefreshAsync();
             return;
         }
 

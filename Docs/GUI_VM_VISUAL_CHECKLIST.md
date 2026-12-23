@@ -96,7 +96,7 @@ Expected:
 9. Export and import a selection with the `Selection file` menu.
 10. Open `Preview plan` and confirm that it shows progress. Open `Execution history` with no history and confirm that it says so.
 11. Hide and show columns with the columns menu, restart, and confirm the choice is kept. All columns are visible by default.
-12. Select a profile, change app checkboxes, and confirm `Update profile` remains visible and aligned in the profile card.
+12. Select a profile, change app checkboxes, and confirm `Update profile` remains visible and aligned in the profile card. Repeat at the minimum window width.
 
 Expected:
 - Filter area remains usable at small width.
@@ -106,7 +106,7 @@ Expected:
 
 ### Logs
 1. Check filter row at narrow width.
-2. Confirm horizontal scroll appears when needed.
+2. Confirm that every filter stays visible without a horizontal scroll bar.
 3. Verify filter-clear/delete icons remain clickable and visible.
 4. Confirm that dates follow the regional format of Windows.
 

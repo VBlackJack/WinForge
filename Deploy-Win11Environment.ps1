@@ -126,6 +126,11 @@ param(
     [switch]$ApplySystemConfig
 )
 
+$formerModulePath = $env:PSModulePath
+try { if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $wfFiles = ''; try { $wfFiles = [string][Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64').OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion').GetValue('ProgramFilesDir', '', 'DoNotExpandEnvironmentNames') } catch { $wfFiles = '' }; if ($wfFiles -notmatch '^[A-Za-z]:\\[^%]*$') { $wfFiles = '' }; $wfOwn = [IO.Path]::Combine($PSHOME, 'Modules'); $env:PSModulePath = [string]::Join(';', [string[]]@(if ($PSVersionTable.PSVersion.Major -ge 6) { if ($wfFiles) { [IO.Path]::Combine($wfFiles, 'PowerShell\Modules') }; $wfOwn; if ($wfFiles) { [IO.Path]::Combine($wfFiles, 'WindowsPowerShell\Modules') }; [IO.Path]::Combine([Environment]::SystemDirectory, 'WindowsPowerShell\v1.0\Modules') } else { if ($wfFiles) { [IO.Path]::Combine($wfFiles, 'WindowsPowerShell\Modules') }; $wfOwn })) } } catch { $env:PSModulePath = "$PSHOME\Modules" }
+# Stop-Deployment gives it back. No try around the script: one would let an error in a module end it.
+# After an error that nothing catches, it is not given back.
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -215,6 +220,7 @@ function Stop-Deployment {
     )
 
     $global:LASTEXITCODE = $ExitCode
+    $env:PSModulePath = $formerModulePath
     if ($script:InvokedViaCallOperator) {
         return $ExitCode
     }
@@ -826,7 +832,7 @@ try {
     Write-Log -Message (Get-LocalizedString -Key 'profile.applications.total' -Parameters @{ Count = $applications.Count }) -Level 'Info'
 
 } catch {
-    Write-Log -Message (Get-LocalizedString -Key 'profile.not_found' -Parameters @{ Name = $ProfileName }) -Level 'Error'
+    Write-Log -Message (Get-LocalizedString -Key 'profile.load_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
     return (Stop-Deployment -ExitCode 1)
 }
 

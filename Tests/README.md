@@ -91,7 +91,7 @@ pwsh -NoProfile -File Tools\Invoke-WinsightSmoke.ps1 -WinsightRoot <path-to-wins
 
 - **Security**: CodeQL and vulnerable NuGet packages.
 - **Lint**: PowerShell syntax, PSScriptAnalyzer, accents of the French interface texts.
-- **Pester**: the whole suite under PowerShell 7, at least 48 percent of lines covered, then five test files again under Windows PowerShell 5.1.
+- **Pester**: the whole suite under PowerShell 7, at least 48 percent of lines covered, then some test files again under Windows PowerShell 5.1.
 - **GUI**: Release build and unit tests, at least 38 percent of lines covered.
 - **Validation**: versions, framework (`-Detailed -Offline`) and catalog.
 - **Package**: built on a push to `main` or on a version tag, once the jobs above have passed.

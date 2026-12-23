@@ -4,7 +4,7 @@
   "title": "WinForge Deployment Profile",
   "description": "Schema for WinForge deployment profile configuration files",
   "type": "object",
-  "required": ["Name", "Version", "Applications"],
+  "required": ["Name", "Applications"],
   "additionalProperties": false,
   "properties": {
     "Name": {
@@ -12,7 +12,7 @@
       "description": "Unique name of the deployment profile",
       "minLength": 1,
       "maxLength": 128,
-      "pattern": "^[\\p{L}\\p{N}_ -]+$"
+      "pattern": "^[^\\\\/:*?\"<>|\\x00-\\x1f]+$"
     },
     "Description": {
       "type": "string",
@@ -21,8 +21,8 @@
     },
     "Version": {
       "type": "string",
-      "description": "Semantic version of the profile",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+      "description": "Version of the profile: numbers separated by dots, with an optional suffix such as -beta.1",
+      "pattern": "^\\d+(\\.\\d+)*([-+][0-9A-Za-z.+-]+)?$"
     },
     "Inherits": {
       "type": "array",

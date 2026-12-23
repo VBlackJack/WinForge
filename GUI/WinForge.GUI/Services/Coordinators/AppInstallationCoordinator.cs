@@ -67,30 +67,12 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
         List<ApplicationModel> apps = applications.ToList();
         AppOperationRunner runner = CreateRunner();
 
-        Dictionary<string, JsonElement> definitions = new(StringComparer.OrdinalIgnoreCase);
-        if (_pathService is not null)
-        {
-            string catalogText = await File.ReadAllTextAsync(
-                _pathService.GetPath("Apps", "Database", "applications.json"), cancellationToken).ConfigureAwait(false);
-            using JsonDocument catalog = JsonDocument.Parse(catalogText);
-            foreach (ApplicationModel app in apps)
-            {
-                if (app.FrozenDefinitionJson is string frozen)
-                {
-                    using JsonDocument definition = JsonDocument.Parse(frozen);
-                    definitions.Add(app.AppId, definition.RootElement.Clone());
-                }
-                else if (catalog.RootElement.GetProperty("Applications").TryGetProperty(app.AppId, out JsonElement entry))
-                {
-                    definitions.Add(app.AppId, entry.Clone());
-                }
-            }
-        }
+        InstallPlan plan = await PlanDefinitionsAsync(apps, cancellationToken).ConfigureAwait(false);
 
         Guid batchId = await _resumeService.BeginBatchAsync(
             BatchOperationKind.Install,
             apps.Select(app => app.AppId).ToArray(),
-            new BatchOptions(options.ForceUpdate) { Definitions = definitions },
+            new BatchOptions(options.ForceUpdate) { Definitions = plan.Recorded },
             cancellationToken).ConfigureAwait(false);
 
         BatchNotes notes = new();
@@ -99,7 +81,7 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
         {
             IReadOnlyList<AppInstallationItemResult> itemResults = await runner.RunAsync(
                 apps,
-                (app, token) => InstallFrozenApplicationAsync(app, options, definitions, notes, token),
+                (app, token) => InstallFrozenApplicationAsync(app, options, plan, notes, token),
                 app => app,
                 progress,
                 cancellationToken,
@@ -144,25 +126,85 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
+    /// <summary>
+    /// Only what the catalogue says today is installed: a definition stored by an earlier
+    /// installation runs when it is still equal to the entry of the catalogue.
+    /// </summary>
+    private async Task<InstallPlan> PlanDefinitionsAsync(
+        IReadOnlyList<ApplicationModel> apps, CancellationToken cancellationToken)
+    {
+        using JsonDocument? catalog = _pathService is null
+            ? null
+            : JsonDocument.Parse(await File.ReadAllTextAsync(
+                _pathService.GetPath("Apps", "Database", "applications.json"), cancellationToken).ConfigureAwait(false));
+        InstallPlan plan = new();
+
+        foreach (ApplicationModel app in apps)
+        {
+            JsonElement? current = catalog is not null
+                && catalog.RootElement.GetProperty("Applications").TryGetProperty(app.AppId, out JsonElement entry)
+                    ? entry.Clone()
+                    : null;
+            string? frozen = app.FrozenDefinitionJson;
+            JsonElement? stored = frozen is null ? null : ParseDefinition(frozen);
+
+            // The stored definition stays in the new checkpoint, so that a retry is judged the same way.
+            if ((stored ?? current) is JsonElement recorded)
+            {
+                plan.Recorded.Add(app.AppId, recorded);
+            }
+
+            if (catalog is not null && current is null)
+            {
+                plan.Refused.Add(app.AppId, Resources.Resources.InstallResult_NotInCatalog);
+            }
+            else if (frozen is not null
+                && (current is null || stored is null || !JsonElement.DeepEquals(stored.Value, current.Value)))
+            {
+                plan.Refused.Add(app.AppId, Resources.Resources.InstallResult_DefinitionChanged);
+            }
+            else if (current is JsonElement runnable)
+            {
+                plan.Runnable.Add(app.AppId, runnable);
+            }
+        }
+
+        return plan;
+    }
+
+    private static JsonElement? ParseDefinition(string text)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(text);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private async Task<AppInstallationItemResult> InstallFrozenApplicationAsync(
         ApplicationModel app, AppInstallationOptions options,
-        IReadOnlyDictionary<string, JsonElement> definitions, BatchNotes notes, CancellationToken cancellationToken)
+        InstallPlan plan, BatchNotes notes, CancellationToken cancellationToken)
     {
-        string? previous = app.FrozenDefinitionJson;
-        if (definitions.TryGetValue(app.AppId, out JsonElement definition))
+        if (plan.Refused.TryGetValue(app.AppId, out string? reason))
         {
-            app.FrozenDefinitionJson = definition.GetRawText();
-        }
-        else if (_pathService is not null)
-        {
-            // Removed from the catalogue since the list was shown: this one fails, the others run.
+            // This one fails, the others run.
             app.Status = ApplicationStatus.Failed;
             app.StatusMessage = Resources.Resources.Status_Failed;
-            app.ErrorMessage = Resources.Resources.InstallResult_NotInCatalog;
+            app.ErrorMessage = reason;
             return AppInstallationItemResult.Failed() with
             {
-                Observation = new BatchObservation(null, string.Empty, app.ErrorMessage)
+                Observation = new BatchObservation(null, string.Empty, reason)
             };
+        }
+
+        string? previous = app.FrozenDefinitionJson;
+        if (plan.Runnable.TryGetValue(app.AppId, out JsonElement definition))
+        {
+            app.FrozenDefinitionJson = definition.GetRawText();
         }
         try { return await InstallApplicationAsync(app, options, notes, cancellationToken).ConfigureAwait(false); }
         finally { app.FrozenDefinitionJson = previous; }
@@ -294,6 +336,16 @@ public sealed class AppInstallationCoordinator : IAppInstallationCoordinator
             apps.Count(app => app.Status == ApplicationStatus.Failed),
             apps.Count(app => app.Status == ApplicationStatus.Skipped),
             WasCancelled);
+    }
+
+    /// <summary>What a batch runs, records in its checkpoint and refuses, by application.</summary>
+    private sealed class InstallPlan
+    {
+        public Dictionary<string, JsonElement> Runnable { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, JsonElement> Recorded { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, string> Refused { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     private enum AppInstallationItemStatus

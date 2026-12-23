@@ -124,6 +124,13 @@ $script:InstalledExitCodes = @(
 # === CONFIGURATION PATHS ===
 $script:DownloadSourcesPath = Join-Path $script:RepositoryRoot 'Config\download-sources.json'
 
+# Where Windows keeps the PATH of the machine
+$script:MachineEnvironmentKeyPath = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+$script:MachinePathName = 'Path'
+# No variable has this name: removing it changes nothing, and .NET then tells running programs
+# that the environment changed
+$script:EnvironmentNoticeVariable = 'WinForgeEnvironmentNotice'
+
 # Default location of PowerShell 7 below Program Files
 $script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
 # The installer of WinGet that goes to Program Files: from 7.7 the default is an MSIX package,
@@ -252,15 +259,15 @@ function Update-EnvironmentPath {
         # Update $env:PATH
         $env:PATH = $combinedPath
 
-        # Refresh other common environment variables
+        # Refresh other common environment variables. Not PSModulePath: the value of the machine
+        # lacks the folders of this host, and an elevated run has set its own at its start
         $envVars = @(
             'ChocolateyInstall',
             'JAVA_HOME',
             'DOTNET_ROOT',
             'ProgramFiles',
             'ProgramFiles(x86)',
-            'CommonProgramFiles',
-            'PSModulePath'
+            'CommonProgramFiles'
         )
 
         foreach ($varName in $envVars) {
@@ -440,6 +447,74 @@ function New-ChocolateyDirectory {
     New-ProtectedDirectory -Path $Path -ReadAndExecuteSid $script:UsersSid
 }
 
+function Open-MachineEnvironmentKey {
+    <# .SYNOPSIS Opens for writing the registry key of the machine environment variables. #>
+    [CmdletBinding()]
+    [OutputType([Microsoft.Win32.RegistryKey])]
+    param()
+
+    return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($script:MachineEnvironmentKeyPath, $true)
+}
+
+function Send-EnvironmentChangeNotice {
+    <# .SYNOPSIS Tells running programs that the machine environment changed. #>
+    [CmdletBinding()]
+    param()
+
+    # A $null given by PowerShell arrives empty, which newer .NET would store as a variable
+    [Environment]::SetEnvironmentVariable($script:EnvironmentNoticeVariable, [NullString]::Value, 'Machine')
+}
+
+function Add-ChocolateyPathEntry {
+    <#
+    .SYNOPSIS
+        Appends a folder to the PATH of an environment key when no Chocolatey is found through it.
+    .DESCRIPTION
+        The same lookup as the one that finds the program to run decides. A folder that is
+        already a clean entry is not appended again, even without a program in it. The value is
+        written back as it was stored: %VARIABLE% entries stay unexpanded and its kind is kept.
+    .OUTPUTS
+        [bool] Whether the value was written.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][Microsoft.Win32.RegistryKey]$Key,
+        [Parameter(Mandatory)][string]$Folder
+    )
+
+    $name = $script:MachinePathName
+    $expanded = [string]$Key.GetValue($name, '')
+    if (Get-ChocolateyCommandPath -SearchPath $expanded) { return $false }
+    # Without a program in it, each run would otherwise make the PATH longer
+    foreach ($entry in ($expanded -split ';')) {
+        if ($entry -ceq $entry.Trim() -and $entry.TrimEnd('\') -eq $Folder.TrimEnd('\')) { return $false }
+    }
+
+    $stored = [string]$Key.GetValue($name, '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $kind = if ($Key.GetValueNames() -contains $name) {
+        $Key.GetValueKind($name)
+    } else {
+        [Microsoft.Win32.RegistryValueKind]::ExpandString
+    }
+    $value = if ($stored) { "$($stored.TrimEnd(';'));$Folder" } else { $Folder }
+    $Key.SetValue($name, $value, $kind)
+    return $true
+}
+
+function Add-ChocolateyToMachinePath {
+    <# .SYNOPSIS Makes sure the machine PATH leads to Chocolatey. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Folder)
+
+    $key = Open-MachineEnvironmentKey
+    try {
+        if (Add-ChocolateyPathEntry -Key $key -Folder $Folder) { Send-EnvironmentChangeNotice }
+    } finally {
+        $key.Dispose()
+    }
+}
+
 function Install-Chocolatey {
     <#
     .SYNOPSIS
@@ -537,11 +612,8 @@ function Install-Chocolatey {
             Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.running_setup') -Level 'Info'
             & $installScript
 
-            # Add Chocolatey to PATH if not already there
-            $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-            if ($machinePath -notlike "*$chocoBinPath*") {
-                [Environment]::SetEnvironmentVariable('Path', "$machinePath;$chocoBinPath", 'Machine')
-            }
+            # Add Chocolatey to PATH unless the machine PATH already leads to it
+            Add-ChocolateyToMachinePath -Folder $chocoBinPath
 
             # Update current session PATH
             $env:Path = "$env:Path;$chocoBinPath"
@@ -1010,15 +1082,15 @@ function Get-PowerShell7ExecutablePath {
         Returns the path of the installed PowerShell 7 executable, or $null.
     .DESCRIPTION
         Independent of the host running this session, so that a Windows PowerShell
-        session also sees an installed PowerShell 7.
+        session also sees an installed PowerShell 7. It tells that one is installed and
+        which version: what is found through PATH is never started.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param()
 
-    $defaultPath = Get-PowerShell7ProgramFilesPath
-    if (Test-Path -Path $defaultPath -PathType Leaf) {
-        return $defaultPath
+    if (Test-PowerShell7InProgramFiles) {
+        return Get-PowerShell7ProgramFilesPath
     }
 
     $command = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction SilentlyContinue |
@@ -1098,6 +1170,10 @@ function Test-Prerequisites {
         Get-PowerShell7FileVersion -Path $powerShell7Path
     }
 
+    # An elevated deployment restarts in this one: never what PATH gives
+    $restartPath = $null
+    if (Test-PowerShell7InProgramFiles) { $restartPath = Get-PowerShell7ProgramFilesPath }
+
     $results = [ordered]@{
         Chocolatey = @{
             Installed = [bool]($choco.Program -or $choco.Refusal)
@@ -1107,7 +1183,7 @@ function Test-Prerequisites {
         PowerShell7 = @{
             Installed = $hostIsPowerShell7 -or [bool]$powerShell7Path
             Version = $powerShell7Version
-            ExecutablePath = $powerShell7Path
+            ExecutablePath = $restartPath
         }
         Winget = @{
             Installed = [bool]($winget.Program -or $winget.Refusal)

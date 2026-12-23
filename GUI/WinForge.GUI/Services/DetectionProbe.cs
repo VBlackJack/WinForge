@@ -913,11 +913,10 @@ public sealed class DetectionProbe : IDetectionProbe
         try
         {
             string command = $"(Get-WindowsOptionalFeature -Online -FeatureName '{config.FeatureName}').State";
-            byte[] commandBytes = Encoding.Unicode.GetBytes(command);
-            string encodedCommand = Convert.ToBase64String(commandBytes);
+            string encodedCommand = PowerShellHost.Encode(command);
 
             ProcessStartInfo processStartInfo = CreateStartInfo(
-                "powershell.exe",
+                PowerShellHost.WindowsPowerShellPath,
                 $"-NoProfile -EncodedCommand {encodedCommand}");
 
             DetectionProcessResult run = await _processRunner.RunAsync(processStartInfo, CommandTimeoutMs, cancellationToken);
@@ -1302,9 +1301,8 @@ public sealed class AppxPackageProvider : IAppxPackageProvider
     {
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
-            Arguments = "-NoProfile -NonInteractive -EncodedCommand " +
-                Convert.ToBase64String(Encoding.Unicode.GetBytes(ListScript)),
+            FileName = PowerShellHost.WindowsPowerShellPath,
+            Arguments = "-NoProfile -NonInteractive -EncodedCommand " + PowerShellHost.Encode(ListScript),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,

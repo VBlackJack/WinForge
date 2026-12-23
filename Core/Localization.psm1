@@ -195,9 +195,11 @@ function Get-LocalizedString {
     }
 
     # Substitute parameters
-    if ($Parameters.Count -gt 0) {
+    # Not $Parameters.Count: a parameter named Count hides the property
+    if ($null -ne $Parameters) {
         foreach ($param in $Parameters.GetEnumerator()) {
-            $value = $value -replace "\{$($param.Key)\}", $param.Value
+            # In a replacement, $$ stands for one literal $
+            $value = $value -replace "\{$($param.Key)\}", "$($param.Value)".Replace('$', '$$')
         }
     }
 
@@ -248,9 +250,11 @@ function Get-LogString {
         $value = if ($DefaultValue) { $DefaultValue } else { "[$Key]" }
     }
 
-    if ($Parameters.Count -gt 0) {
+    # Not $Parameters.Count: a parameter named Count hides the property
+    if ($null -ne $Parameters) {
         foreach ($param in $Parameters.GetEnumerator()) {
-            $value = $value -replace "\{$($param.Key)\}", $param.Value
+            # In a replacement, $$ stands for one literal $
+            $value = $value -replace "\{$($param.Key)\}", "$($param.Value)".Replace('$', '$$')
         }
     }
 

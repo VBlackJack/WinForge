@@ -156,3 +156,42 @@ Describe 'WinForgeGUI Integration Tests' {
         }
     }
 }
+
+Describe 'Console profile wizard' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Core\Localization.psm1') -Force
+        Initialize-Localization -Locale 'en'
+        Import-Module $script:GUIPath -Force -ErrorAction Stop
+        Import-Module (Join-Path $script:ModuleRoot 'JsonSchemaValidation.psm1') -Force
+
+        $script:WizardRoot = Join-Path $TestDrive 'wizard'
+        New-Item -ItemType Directory -Path (Join-Path $script:WizardRoot 'Profiles') -Force | Out-Null
+        $script:RealRoot = & (Get-Module WinForgeGUI) { $script:RepositoryRoot }
+        & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $script:WizardRoot
+    }
+
+    AfterAll {
+        & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $script:RealRoot
+    }
+
+    It 'Writes a valid profile for <Count> application(s) entered as "<Ids>"' -ForEach @(
+        @{ Ids = 'VSCode'; Count = 1 }
+        @{ Ids = 'VSCode, Git'; Count = 2 }
+        @{ Ids = ''; Count = 0 }
+    ) {
+        $script:Answers = [System.Collections.Generic.Queue[string]]::new()
+        foreach ($answer in 'Mine', 'd', 'N', '2', $Ids, 'Y', '') { $script:Answers.Enqueue($answer) }
+        Mock Show-Header -ModuleName WinForgeGUI { }
+        Mock Read-Host -ModuleName WinForgeGUI { $script:Answers.Dequeue() }
+        $file = Join-Path $script:WizardRoot 'Profiles\Mine.json'
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        $result = Test-DeploymentProfile -ProfilePath $file
+        $result.IsValid | Should -BeTrue -Because ($result.Errors -join '; ')
+        $written = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        $written.Applications -is [array] | Should -BeTrue
+        @($written.Applications).Count | Should -Be $Count
+    }
+}

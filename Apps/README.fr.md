@@ -53,7 +53,7 @@ Un profil peut référencer des identifiants :
 }
 ```
 
-Utilisez un objet avec `AppId` pour modifier la priorité ou le caractère obligatoire d'une application. Le chargeur accepte aussi les anciennes définitions intégrées au profil. Conservez les applications héritées dans leur parent ; une mise à jour du profil enfant enregistre sa sélection directe. Les mises à jour dans l'interface préservent `SystemConfig` et les propriétés personnalisées non modifiées.
+Utilisez un objet avec `AppId` pour modifier la priorité ou le caractère obligatoire d'une application. Le chargeur accepte aussi les anciennes définitions intégrées au profil. Conservez les applications héritées dans leur parent ; une mise à jour du profil enfant enregistre sa sélection directe. Les mises à jour dans l'interface préservent `SystemConfig` et les propriétés personnalisées non modifiées. Le moteur refuse les propriétés inconnues à la racine d'un profil. Les valeurs personnalisées vont dans `SystemConfig` ou dans une entrée d'application.
 
 ## Maintenance
 
