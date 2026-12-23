@@ -492,6 +492,127 @@ Describe 'What an elevated session does with a command' {
         }
     }
 
+    Context 'who owns a program' {
+        It 'an administrator account is not enough for another command than choco (owned: <Owned>)' -ForEach @(
+            @{ Owned = 'program' }
+            @{ Owned = 'folder' }
+        ) {
+            # The account that runs the tests cannot give a file to another one: its list is said
+            $script:Administrator = 'S-1-5-21-1-2-3-500'
+            $folder = script:New-CommandFolder 'tools'
+            $go = script:New-Program $folder 'go.exe'
+            $choco = script:New-Program $folder 'choco.exe'
+            $script:OwnedPaths = if ($Owned -eq 'program') { @($go, $choco) } else { @($folder) }
+            Mock Get-AdministratorSid { $script:Administrator } -ModuleName DirectoryTrust
+            Mock Get-Acl -ModuleName ChocolateyTrust -ParameterFilter { $script:OwnedPaths -contains $LiteralPath } {
+                $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new("O:$($script:Administrator)D:(A;;FA;;;SY)(A;;FA;;;BA)")
+                $bytes = [byte[]]::new($descriptor.BinaryLength)
+                $descriptor.GetBinaryForm($bytes, 0)
+                $acl = [pscustomobject]@{ Bytes = $bytes }
+                $acl | Add-Member -MemberType ScriptMethod -Name GetSecurityDescriptorBinaryForm -Value { , $this.Bytes } -PassThru
+            }
+            Mock Set-ChocolateyProcessInstall {} -ModuleName ChocolateyTrust
+            $env:PATH = $folder
+
+            $answer = script:Resolve-Command 'go'
+            $chocolatey = script:Resolve-Command 'choco'
+
+            $answer.State | Should -Be 'Present'
+            $chocolatey.State | Should -Be 'Trusted'
+            $chocolatey.Program | Should -Be $choco
+        }
+    }
+
+    Context 'the reason of a program that is not run' {
+        It 'only states that others can change it' {
+            $folder = script:New-CommandFolder 'open' -Changeable
+            $program = script:New-Program $folder 'go.exe'
+            $env:PATH = $folder
+
+            $refusal = (script:Resolve-Command 'go').Refusal
+
+            $refusal | Should -BeLike "$program is not run in an elevated session: $folder can be changed by *, who could replace the program."
+            $refusal | Should -Not -Match 'must|out of PATH'
+        }
+
+        It 'only states that a folder is a link' {
+            $target = script:New-CommandFolder 'target'
+            $null = script:New-Program $target 'go.exe'
+            $link = Join-Path $script:Root 'link'
+            $null = New-Item -ItemType Junction -Path $link -Value $target
+            $env:PATH = $link
+
+            $refusal = (script:Resolve-Command 'go').Refusal
+
+            $refusal | Should -Be "$(Join-Path $link 'go.exe') is not run in an elevated session: $link is a link or junction, so what it leads to can change."
+        }
+
+        It 'only states that the drive is not a fixed one' {
+            Mock Get-ChocolateyDriveType { [System.IO.DriveType]::Removable } -ModuleName ChocolateyTrust
+            $folder = script:New-CommandFolder 'tools'
+            $program = script:New-Program $folder 'go.exe'
+            $env:PATH = $folder
+
+            $refusal = (script:Resolve-Command 'go').Refusal
+
+            $refusal | Should -Be "$program is not run in an elevated session: $program is not on a fixed drive of this PC."
+        }
+
+        It 'a path that PowerShell can read as another is not run (<Folder>)' -ForEach @(
+            @{ Folder = 'a[' }
+            @{ Folder = 'a]' }
+            @{ Folder = 'a`b' }
+        ) {
+            $path = Join-Path $script:Root $Folder
+            $null = [System.IO.Directory]::CreateDirectory($path)
+            $program = Join-Path $path 'go.exe'
+            [System.IO.File]::WriteAllText($program, 'stand-in')
+            $env:PATH = $path
+
+            $answer = script:Resolve-Command 'go'
+
+            $answer.State | Should -Be 'Present'
+            $answer.Refusal | Should -Be "$program is not run in an elevated session: its path holds a square bracket or a backtick, which PowerShell can read as another path."
+        }
+    }
+
+    Context 'the Python of the Store' {
+        BeforeEach {
+            $script:Python = (Get-Content -LiteralPath (Join-Path $script:RepositoryRoot 'Apps\Database\applications.json') -Raw -Encoding UTF8 |
+                    ConvertFrom-Json).Applications.Python3
+            Mock Get-AppxPackage { [pscustomobject]@{ Name = 'PythonSoftwareFoundation.Python.3.13'; Version = '3.13.1.0' } } -ModuleName ApplicationDetection -ParameterFilter { $Name -eq 'PythonSoftwareFoundation.Python.3.13' }
+            Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName ApplicationDetection
+            Mock Test-ChocolateyPackageInstalled { $false } -ModuleName ApplicationDetection
+            Mock Write-Status {} -ModuleName ApplicationDetection
+        }
+
+        It 'counts as installed when its alias proves nothing' {
+            $folder = script:New-CommandFolder 'apps'
+            $null = New-Item -ItemType File -Path (Join-Path $folder 'python.exe')
+            $env:PATH = $folder
+            $cache = script:New-Cache
+            $cache.AppxPackages = @{ 'PythonSoftwareFoundation.Python.3.13' = [pscustomobject]@{ Version = '3.13.1.0' } }
+
+            Test-ApplicationInstalled -Application $script:Python | Should -BeTrue
+            (Test-ApplicationInstalledFast -Application $script:Python -Cache $cache).IsInstalled | Should -BeTrue
+        }
+
+        It 'is not asked for when the rule decides (answer: <Answer>)' -ForEach @(
+            @{ Answer = 'Python 3.12.1'; Installed = $true }
+            @{ Answer = 'nothing'; Installed = $false }
+        ) {
+            $script:Answer = $Answer
+            Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = $script:Answer; ExitCode = 0 } }
+            $folder = script:New-CommandFolder 'tools'
+            $null = script:New-Program $folder 'python.exe'
+            $env:PATH = $folder
+
+            Test-ApplicationInstalled -Application $script:Python | Should -Be $Installed
+
+            Should -Invoke Get-AppxPackage -ModuleName ApplicationDetection -Times 0 -Exactly
+        }
+    }
+
     Context 'an application left without a proof' {
         BeforeEach {
             Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
@@ -632,7 +753,21 @@ Describe 'What an elevated session does with a command' {
             $installed | Should -BeTrue
             Should -Invoke Write-Status -ModuleName Prerequisites -Times 1 -Exactly
             Should -Invoke Write-Status -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter {
-                $Level -eq 'Warning' -and $Message -eq "Java was not installed: a java is already there, and this session does not run it. $path is not run in an elevated session: a script starts programs that are not checked. If you need Java, install it from the Prerequisites page of the application."
+                $Level -eq 'Warning' -and $Message -eq "Java was not installed: a java was found through PATH, and this session does not run it. $path is not run in an elevated session: a script starts programs that are not checked. If you need Java, install it from the Prerequisites page of the application."
+            }
+        }
+
+        It 'says the same of an empty java.exe, and installs nothing' {
+            $folder = script:New-CommandFolder 'tools'
+            $path = Join-Path $folder 'java.exe'
+            $null = New-Item -ItemType File -Path $path
+            $env:PATH = $folder
+
+            $installed = Install-JavaRuntime
+
+            $installed | Should -BeTrue
+            Should -Invoke Write-Status -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -eq "Java was not installed: a java was found through PATH, and this session does not run it. $path is not run in an elevated session: it is an alias or an empty file. If you need Java, install it from the Prerequisites page of the application."
             }
         }
 

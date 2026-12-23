@@ -64,6 +64,8 @@ $script:FullPathPattern = '^([A-Za-z]:[\\/]|[\\/]{2})'
 # After the drive: Windows drops the space or dots ending "X " when nothing follows, so the folder
 # judged would not be the one the program is in. A colon there is a stream or a device path
 $script:AmbiguousPathPattern = '[ .]\\|:'
+# PowerShell takes these for a pattern, and may start the program of another path
+$script:PatternCharacterPattern = '[\[\]`]'
 # Command names of a detection rule that stand for Chocolatey
 $script:ChocolateyCommandNames = @('choco', 'choco.exe')
 $script:ChocolateyInstallVariable = 'ChocolateyInstall'
@@ -112,6 +114,9 @@ function Assert-ChocolateyItemTrusted {
         replace the install folder, and the message does not ask to delete it.
     .PARAMETER Run
         The item is judged before a program is run, not before an installation: other message.
+    .PARAMETER StrictOwner
+        For a command other than choco: an administrator account is not accepted as owner, and
+        a refusal only states the fact.
     #>
     [CmdletBinding()]
     param(
@@ -119,12 +124,15 @@ function Assert-ChocolateyItemTrusted {
         [Parameter(Mandatory)][string]$Folder,
         [Parameter(Mandatory)][string[]]$TrustedSid,
         [switch]$Above,
-        [switch]$Run
+        [switch]$Run,
+        [switch]$StrictOwner
     )
 
     $parameters = @{ Folder = $Folder; Path = $Item.FullName }
     if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-        $msg = if ($Run) {
+        $msg = if ($StrictOwner) {
+            Get-LogString -Key 'packagedProgram.link' -DefaultValue '{Path} is a link or junction, so what it leads to can change.' -Parameters $parameters
+        } elseif ($Run) {
             Get-LogString -Key 'prerequisites.chocolatey.run_link' -DefaultValue '{Path} is a link or junction, so what it leads to can change. An administrator must remove it, or take {Folder} out of PATH.' -Parameters $parameters
         } elseif ($Above) {
             Get-LogString -Key 'prerequisites.chocolatey.untrusted_parent_link' -DefaultValue 'Chocolatey is not installed into {Folder}: {Path}, above it, is a link or junction. Do not delete it. An administrator must choose a folder that is not behind a link, with the machine variable ChocolateyInstall.' -Parameters $parameters
@@ -138,8 +146,9 @@ function Assert-ChocolateyItemTrusted {
     $check = @{
         Descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
         TrustedSid = $TrustedSid
-        # Some elevated sessions leave their own account as owner of what they create
-        AllowAdministratorOwner = $true
+        # Some elevated sessions leave their own account as owner of what they create. An owner
+        # can rewrite the access list, so other commands do not get this
+        AllowAdministratorOwner = -not $StrictOwner
     }
     if ($Above) {
         # A parent may let others add files, not replace what is below it
@@ -151,7 +160,9 @@ function Assert-ChocolateyItemTrusted {
     if ($violations.Count -eq 0) { return }
 
     $parameters.Accounts = @($violations | ForEach-Object { Get-AccountDisplayName -Sid $_ }) -join ', '
-    $msg = if ($Run -and $Above) {
+    $msg = if ($StrictOwner) {
+        Get-LogString -Key 'packagedProgram.untrusted' -DefaultValue '{Path} can be changed by {Accounts}, who could replace the program.' -Parameters $parameters
+    } elseif ($Run -and $Above) {
         Get-LogString -Key 'prerequisites.chocolatey.run_untrusted_parent' -DefaultValue '{Path}, above {Folder}, can be changed by {Accounts}, who could replace this folder. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {Folder} out of PATH.' -Parameters $parameters
     } elseif ($Run) {
         Get-LogString -Key 'prerequisites.chocolatey.run_untrusted' -DefaultValue '{Path} can be changed by {Accounts}, who could replace the program. An administrator must remove these rights and, if one of these accounts is the owner, make Administrators the owner, or take {Folder} out of PATH.' -Parameters $parameters
@@ -316,18 +327,25 @@ function Assert-ChocolateyProgramTrusted {
         Refuses a choco program that others than the trusted accounts could change or replace.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Program)
+    param(
+        [Parameter(Mandatory)][string]$Program,
+        [switch]$StrictOwner
+    )
 
     # A share or a stick can show any access list, and a relative path does not lead to the
     # same file for the one who judges and the one who starts
     if ($Program -notmatch $script:DriveRootedPattern -or
         (Get-ChocolateyDriveType -Root $Program.Substring(0, $script:DriveRootLength)) -ne [System.IO.DriveType]::Fixed) {
-        $msg = Get-LogString -Key 'prerequisites.chocolatey.run_not_local' -DefaultValue '{Path} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.' -Parameters @{ Path = $Program }
+        $msg = if ($StrictOwner) {
+            Get-LogString -Key 'packagedProgram.not_local' -DefaultValue '{Path} is not on a fixed drive of this PC.' -Parameters @{ Path = $Program }
+        } else {
+            Get-LogString -Key 'prerequisites.chocolatey.run_not_local' -DefaultValue '{Path} is not a program on a fixed drive of this PC. An administrator must take its folder out of PATH.' -Parameters @{ Path = $Program }
+        }
         throw [System.UnauthorizedAccessException]::new($msg)
     }
 
     $folder = Split-Path $Program -Parent
-    Assert-ChocolateyDirectoryTrusted -Path $folder -SkipContent -Run
+    Assert-ChocolateyDirectoryTrusted -Path $folder -SkipContent -Run -StrictOwner:$StrictOwner
     $items = @($Program)
     # bin\choco.exe is a shim that starts ..\choco.exe: that folder and that program run too
     $parent = Split-Path $folder -Parent
@@ -336,7 +354,7 @@ function Assert-ChocolateyProgramTrusted {
         if (Test-Path -LiteralPath $target -PathType Leaf) { $items += $parent, $target }
     }
     foreach ($path in $items) {
-        Assert-ChocolateyItemTrusted -Item (Get-Item -LiteralPath $path -Force -ErrorAction Stop) -Folder $folder -TrustedSid $script:ChocolateyTrustedSids -Run
+        Assert-ChocolateyItemTrusted -Item (Get-Item -LiteralPath $path -Force -ErrorAction Stop) -Folder $folder -TrustedSid $script:ChocolateyTrustedSids -Run -StrictOwner:$StrictOwner
     }
 }
 
@@ -609,9 +627,11 @@ function Resolve-ElevatedCommand {
             }
 
             $reason = $null
-            if ([System.IO.Path]::GetExtension($program) -eq $script:ProgramExtension) {
+            if ([System.IO.Path]::GetExtension($program) -eq $script:ProgramExtension -and $program -match $script:PatternCharacterPattern) {
+                $reason = Get-LogString -Key 'detect.security.command_not_run_characters' -DefaultValue 'its path holds a square bracket or a backtick, which PowerShell can read as another path.'
+            } elseif ([System.IO.Path]::GetExtension($program) -eq $script:ProgramExtension) {
                 try {
-                    Assert-ChocolateyProgramTrusted -Program $program
+                    Assert-ChocolateyProgramTrusted -Program $program -StrictOwner
                 } catch {
                     # What cannot be judged is not run
                     $reason = $_.Exception.Message
@@ -670,6 +690,8 @@ function Assert-ChocolateyDirectoryTrusted {
         Also refuse a missing folder: required for the last check before the folder is used.
     .PARAMETER Run
         Word a refusal for a program about to be run.
+    .PARAMETER StrictOwner
+        As for Assert-ChocolateyItemTrusted, on the folder and its parents, not on its content.
     #>
     [CmdletBinding()]
     param(
@@ -680,7 +702,8 @@ function Assert-ChocolateyDirectoryTrusted {
         [switch]$MustExist,
         # Judge the folder and its parents only
         [switch]$SkipContent,
-        [switch]$Run
+        [switch]$Run,
+        [switch]$StrictOwner
     )
 
     $exists = Test-Path -LiteralPath $Path
@@ -696,7 +719,7 @@ function Assert-ChocolateyDirectoryTrusted {
     $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
     $above = -not $exists
     while ($null -ne $item) {
-        Assert-ChocolateyItemTrusted -Item $item -Folder $Path -TrustedSid $TrustedSid -Above:$above -Run:$Run
+        Assert-ChocolateyItemTrusted -Item $item -Folder $Path -TrustedSid $TrustedSid -Above:$above -Run:$Run -StrictOwner:$StrictOwner
         $above = $true
         $item = if ($item -is [System.IO.FileInfo]) { $item.Directory } else { $item.Parent }
     }

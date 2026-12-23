@@ -1417,7 +1417,20 @@ function Test-ApplicationInstalled {
             Write-Verbose "Winget list unavailable for $appName : $($_.Exception.Message)"
         }
     }
-    if (Find-ApplicationIdentifier -Application $Application -WingetList $wingetList) { return $true }
+    # A program that was not run proves nothing: the Store edition is then asked for by name
+    $appxPackages = @{}
+    if ($unproved) {
+        foreach ($packageName in @(Get-DetectionStorePackageNames -Application $Application)) {
+            try {
+                foreach ($package in @(Get-AppxPackage -Name $packageName -ErrorAction Stop)) {
+                    if ($package) { $appxPackages[$package.Name] = $package }
+                }
+            } catch {
+                Write-Verbose "AppX lookup failed for $packageName : $($_.Exception.Message)"
+            }
+        }
+    }
+    if (Find-ApplicationIdentifier -Application $Application -WingetList $wingetList -AppxPackages $appxPackages) { return $true }
 
     # Winget-based fallback detection if primary method failed
     $wingetId = Get-SourceId -Application $Application -Source 'Winget'
