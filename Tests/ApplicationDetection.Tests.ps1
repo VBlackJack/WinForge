@@ -641,7 +641,6 @@ Describe 'ApplicationDetection - package manager queries' {
     BeforeAll {
         Mock Get-RegistryInstalledApp -ModuleName ApplicationDetection { $null }
         Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
-        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName WingetCache
         Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco'; Refusal = $null } } -ModuleName ApplicationDetection
     }
 
@@ -673,7 +672,7 @@ Describe 'ApplicationDetection - package manager queries' {
     }
 
     It 'matches the Chocolatey package name literally' {
-        Mock Test-CommandExists -ModuleName ApplicationDetection { $Name -eq 'choco' }
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
         Mock Get-ChocolateyListArguments -ModuleName ApplicationDetection { @('list') }
         Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection { [PSCustomObject]@{ Output = "winforgeXfixture 1.0`n1 packages installed."; ExitCode = 0 } }
         Test-ApplicationByName -Name 'winforge.fixture' | Should -BeFalse
@@ -955,6 +954,7 @@ Describe 'ApplicationDetection - installed applications stay visible' {
         @{ Exit = 0; Expected = $true }
         @{ Exit = 20; Expected = $false }
     ) {
+        Mock Get-RunnableWinGet { [pscustomobject]@{ Program = 'winget'; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } } -ModuleName ApplicationDetection
         Mock Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection {
             $text = if ($Exit -eq 0) { 'Tool  Vendor.Very.LongIdentifier  4.2' } else { 'No package' }
             [PSCustomObject]@{ Output = $text; ExitCode = $Exit }

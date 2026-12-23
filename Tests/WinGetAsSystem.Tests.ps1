@@ -486,7 +486,7 @@ Describe 'No script starts or looks up winget by name' {
             }
         }
 
-        $script:Scripts = @(Get-ChildItem (Join-Path $script:RepositoryRoot 'Core'), (Join-Path $script:RepositoryRoot 'Modules') -Recurse -Include '*.ps1', '*.psm1' |
+        $script:Scripts = @(Get-ChildItem (Join-Path $script:RepositoryRoot 'Core'), (Join-Path $script:RepositoryRoot 'Modules'), (Join-Path $script:RepositoryRoot 'Tools') -Recurse -Include '*.ps1', '*.psm1' |
                 ForEach-Object FullName) + (Join-Path $script:RepositoryRoot 'Deploy-Win11Environment.ps1')
 
         # Lines no schedule reaches, or that only a session other than SYSTEM reaches
@@ -501,6 +501,16 @@ Describe 'No script starts or looks up winget by name' {
             'InstallationOrchestrator.psm1' = 2
             # The lookup for a session that is not SYSTEM
             'PackagedProgramTrust.psm1'     = 1
+            # Tools a person or a build runs, never a schedule
+            'Search-ApplicationSources.ps1' = 2
+            'Test-CatalogFreshness.ps1'     = 3
+            'Test-GuestAcceptance.ps1'      = 1
+            'Test-ReleaseAcceptance.ps1'    = 1
+            # Its probe asks whether SYSTEM finds winget, and its version
+            'Test-ScheduledAcceptance.ps1'  = 1
+            'Test-WinGetConfiguration.ps1'  = 1
+            'Validate-AppDatabase.ps1'      = 2
+            'Validate-Framework.ps1'        = 2
         }
     }
 
