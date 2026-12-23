@@ -100,6 +100,11 @@
       "winget_failed_attempts": "Échec de l'installation Winget après {Attempts} tentatives (code de sortie : {ExitCode})",
       "winget_error_retry": "Erreur Winget : {Error}, nouvelle tentative dans {Delay} secondes...",
       "winget_error_final": "Erreur d'installation Winget après {Attempts} tentatives : {Error}",
+      "winget_absent_for_system": "WinGet n'est pas sur ce PC pour le compte SYSTEM. Le programme d'installation d'application arrive après la première ouverture de session Windows, ou depuis le Microsoft Store.",
+      "winget_latest_unknown": "WinGet n'a pas donné la dernière version de {PackageId} (code de sortie : {ExitCode})",
+      "winget_no_machine_installer": "WinGet n'a pas de programme d'installation de {PackageId} pour tous les utilisateurs de ce PC",
+      "winget_archive_as_system": "WinGet n'a pas pu extraire l'archive de {PackageId} ; il ne sait pas extraire les paquets ZIP pour le compte SYSTEM. Installez-le depuis l'application ou la ligne de commande",
+      "store_needs_account": "Le Microsoft Store installe {ProductId} pour un seul compte ; un déploiement lancé par le compte SYSTEM ne peut pas l'utiliser",
       "chocolatey": "Installation via Chocolatey : {PackageId}",
       "choco_unavailable": "Chocolatey non disponible",
       "choco_success": "Installé avec succès via Chocolatey{Version}{Attempt}",
@@ -337,7 +342,9 @@
       "host_is_older": "(cette session utilise Windows PowerShell {Version})",
       "direct_download": "Tentative de téléchargement direct...",
       "install_failed": "Échec de l'installation de PowerShell 7 : {Error}",
-      "install_failed_unknown": "Échec de l'installation de PowerShell 7 : Erreur inconnue"
+      "install_failed_unknown": "Échec de l'installation de PowerShell 7 : Erreur inconnue",
+      "not_in_program_files": "{Source} n'a pas placé PowerShell 7 dans {Path} : la source suivante est essayée",
+      "install_failed_machine": "PowerShell 7 n'est pas dans {Path} après avoir essayé toutes les sources. Les planifications en ont besoin à cet endroit. Installez le paquet MSI de PowerShell 7."
     },
     "dotnet": {
       "installing": "Installation de {Name}...",
@@ -2055,6 +2062,19 @@
       "needsRecreation": "Le déploiement planifié {Id} s'exécute depuis un dossier non protégé. Supprimez-le puis créez-le à nouveau.",
       "cleanupFailed": "Impossible de supprimer les fichiers du déploiement {Id} : {Error}"
     }
+  },
+  "packagedProgram": {
+    "too_old": "{Path} est trop ancien : la version {Minimum} ou ultérieure est requise. Mettez-le à jour depuis le Microsoft Store.",
+    "not_local": "{Path} n'est pas sur un disque fixe de ce PC.",
+    "link": "{Path} est un lien ou une jonction : ce vers quoi il mène peut changer.",
+    "untrusted": "{Path} peut être modifié par {Accounts}, qui pourraient remplacer le programme.",
+    "not_signed": "{Path} n'a pas de signature valide de Microsoft Corporation ({Status}).",
+    "runtime_missing": "le runtime Visual C++ n'est pas complet dans {Folder} : {Files}. Installez Visual C++ 2015-2022 (x64).",
+    "temporary_missing": "aucun dossier temporaire n'est défini pour cette session.",
+    "temporary_untrusted": "il exécuterait ce qu'il télécharge dans {Path}, que {Accounts} peuvent modifier. Une planification WinForge utilise un dossier protégé.",
+    "does_not_start": "{Path} ne démarre pas (code {ExitCode}).",
+    "winget_refused": "WinGet a été trouvé mais n'est pas exécuté : {Error}",
+    "no_answer": "WinGet n'a pas répondu en {Seconds} secondes et n'est plus utilisé pendant cette exécution."
   },
   "security": {
     "staging": {
