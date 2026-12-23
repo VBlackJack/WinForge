@@ -36,6 +36,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - A command-line deployment and **Install tools** install PowerShell 7 for all users again: WinGet installed a package for one account only, which schedules cannot use. The direct download moves to 7.6.11. The PowerShell 7 entry of App Catalog still installs what WinGet chooses: use **Install tools** instead.
 - The list of schedules says when the PowerShell of a schedule is no longer on the PC. Such a schedule never started, without a word.
+- In a console or a schedule, a deployment that continues in PowerShell 7 ends with it. It also waited for every program that an installer left running. When PowerShell 7 is there but does not start, the log gives the reason and the deployment goes on in Windows PowerShell.
 - Accents in a profile are read right by the application, Windows PowerShell and PowerShell 7, whether the file is in UTF-8 or in the old Windows encoding. A parent profile with an accent in its name was ignored, or refused in a schedule. Saving a profile of the old encoding from the application damaged its accents.
 - The message of a successful installation gives the version of the application, which was often left out.
 - A Microsoft Store application in a schedule fails at once with the reason, instead of opening a Store page that nobody sees.

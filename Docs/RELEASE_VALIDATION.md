@@ -43,7 +43,7 @@ Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of th
 
 ### Engine without PowerShell 7
 
-The second run of the engine job removes 7-Zip, PowerShell 7 and Chocolatey from the machine, then runs the same scheduled deployment with `-WindowsPowerShell`. The task must start in Windows PowerShell, install PowerShell 7 and continue in it. The same schedule then runs a second time: it must continue in PowerShell 7 without installing it again.
+The second run of the engine job removes 7-Zip, PowerShell 7 and Chocolatey from the machine, then runs the same scheduled deployment with `-WindowsPowerShell`. The task must start in Windows PowerShell, install Chocolatey and PowerShell 7, and continue in PowerShell 7. The same schedule then runs a second time: it must continue in PowerShell 7 without installing it again.
 
 ### Application
 

@@ -43,7 +43,7 @@ Ensuite, `Tools/Test-GuestAcceptance.ps1` exécute quatre scénarios avec les mo
 
 ### Moteur sans PowerShell 7
 
-La seconde exécution du travail du moteur retire 7-Zip, PowerShell 7 et Chocolatey de la machine, puis exécute le même déploiement planifié avec `-WindowsPowerShell`. La tâche doit démarrer dans Windows PowerShell, installer PowerShell 7 et continuer dedans. La même planification s'exécute ensuite une seconde fois : elle doit continuer dans PowerShell 7 sans l'installer de nouveau.
+La seconde exécution du travail du moteur retire 7-Zip, PowerShell 7 et Chocolatey de la machine, puis exécute le même déploiement planifié avec `-WindowsPowerShell`. La tâche doit démarrer dans Windows PowerShell, installer Chocolatey et PowerShell 7, puis continuer dans PowerShell 7. La même planification s'exécute ensuite une seconde fois : elle doit continuer dans PowerShell 7 sans l'installer de nouveau.
 
 ### Application
 
