@@ -1104,6 +1104,11 @@ public class Resources
     public static string Apps_UpdateCheckFailed => ResourceManager.GetString("Apps_UpdateCheckFailed", resourceCulture) ?? string.Empty;
     public static string Apps_Error_OperationRunning => ResourceManager.GetString("Apps_Error_OperationRunning", resourceCulture);
     public static string Launch_DesktopShellRefused => ResourceManager.GetString("Launch_DesktopShellRefused", resourceCulture);
+    public static string InstallResult_DefinitionChanged => ResourceManager.GetString("InstallResult_DefinitionChanged", resourceCulture);
+    public static string Open_NoDesktopShell => ResourceManager.GetString("Open_NoDesktopShell", resourceCulture);
+    public static string Open_AddressRefused => ResourceManager.GetString("Open_AddressRefused", resourceCulture);
+    public static string Open_PathRefused => ResourceManager.GetString("Open_PathRefused", resourceCulture);
+    public static string Settings_OpenGitHubFailed => ResourceManager.GetString("Settings_OpenGitHubFailed", resourceCulture);
     public static string Apps_NothingToUpdateInSelection => ResourceManager.GetString("Apps_NothingToUpdateInSelection", resourceCulture);
     public static string Closing_Message => ResourceManager.GetString("Closing_Message", resourceCulture);
     public static string Closing_Operation_Install => ResourceManager.GetString("Closing_Operation_Install", resourceCulture);

@@ -96,6 +96,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IApplicationEditorDialogService, ApplicationEditorDialogService>();
         services.AddSingleton<IApplicationLifetimeService, ApplicationLifetimeService>();
         services.AddSingleton<IProcessLauncher, ProcessLauncher>();
+        services.AddSingleton<IDesktopOpener, DesktopOpener>();
         services.AddSingleton<IClipboardService, ClipboardService>();
         services.AddSingleton<IPauseGate, PauseGate>();
         services.AddSingleton<IUpdateScanStateService, UpdateScanStateService>();

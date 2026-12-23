@@ -3574,6 +3574,21 @@ Cette action est irréversible.</value>
   <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
     <value>Hebdomadaire</value>
   </data>
+  <data name="InstallResult_DefinitionChanged" xml:space="preserve">
+    <value>La définition de cette application a changé depuis cette installation. Sélectionnez-la de nouveau sur la page Applications pour l'installer.</value>
+  </data>
+  <data name="Open_NoDesktopShell" xml:space="preserve">
+    <value>Aucun bureau Windows ne permet de l'ouvrir sans les droits d'administrateur. Ouvrez-le vous-même : {0}</value>
+  </data>
+  <data name="Open_AddressRefused" xml:space="preserve">
+    <value>Seule une adresse web qui commence par http ou https est ouverte : {0}</value>
+  </data>
+  <data name="Open_PathRefused" xml:space="preserve">
+    <value>Ce n'est pas un fichier ou un dossier existant qui puisse être ouvert : {0}</value>
+  </data>
+  <data name="Settings_OpenGitHubFailed" xml:space="preserve">
+    <value>Impossible d'ouvrir la page du projet : {0}</value>
+  </data>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
     <value>Absent de Program Files. Les applications s'installent quand même, avec Windows PowerShell. Les déploiements planifiés et parallèles en ont besoin : utilisez Installer les outils.</value>
   </data>

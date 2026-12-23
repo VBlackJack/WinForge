@@ -46,6 +46,9 @@ internal static class DesktopShell
         shell is not null && sessionUser is not null && current is not null
             && shell.Equals(sessionUser) && shell.Equals(current);
 
+    internal static bool IsAnotherAccountShell(SecurityIdentifier? shell, SecurityIdentifier? current) =>
+        shell is not null && current is not null && !shell.Equals(current);
+
     /// <summary>
     /// The identifier of the session's user: the one Windows recorded at logon, else the
     /// one the account name maps to. Null when neither can be read.
@@ -81,7 +84,18 @@ internal static class DesktopShell
         return key?.GetValue("LoggedOnUserSID") as string;
     }
 
-    public static bool BelongsToDesktopUser()
+    public static bool BelongsToDesktopUser() => AskAboutShell((shell, current) => IsDesktopUserShell(
+        shell,
+        ResolveSessionUser(ReadRecordedSessionSid(), QuerySession(WtsDomainName), QuerySession(WtsUserName)),
+        current));
+
+    /// <summary>
+    /// Whether the account of the shell was read and is not the one of this process.
+    /// </summary>
+    public static bool BelongsToAnotherAccount() => AskAboutShell(IsAnotherAccountShell);
+
+    // False when the account of the shell cannot be read
+    private static bool AskAboutShell(Func<SecurityIdentifier?, SecurityIdentifier?, bool> question)
     {
         try
         {
@@ -96,10 +110,7 @@ internal static class DesktopShell
             using (WindowsIdentity shell = new(token.DangerousGetHandle()))
             using (WindowsIdentity current = WindowsIdentity.GetCurrent())
             {
-                return IsDesktopUserShell(
-                    shell.User,
-                    ResolveSessionUser(ReadRecordedSessionSid(), QuerySession(WtsDomainName), QuerySession(WtsUserName)),
-                    current.User);
+                return question(shell.User, current.User);
             }
         }
         catch (Exception ex) when (ex is Win32Exception or ArgumentException

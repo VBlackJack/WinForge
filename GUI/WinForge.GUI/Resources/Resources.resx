@@ -4606,6 +4606,21 @@ This action cannot be undone.</value>
   <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
     <value>Weekly</value>
   </data>
+  <data name="InstallResult_DefinitionChanged" xml:space="preserve">
+    <value>The definition of this application changed since that installation. Select it again on the Applications page to install it.</value>
+  </data>
+  <data name="Open_NoDesktopShell" xml:space="preserve">
+    <value>There is no Windows desktop to open it without administrator rights. Open it yourself: {0}</value>
+  </data>
+  <data name="Open_AddressRefused" xml:space="preserve">
+    <value>Only a web address that starts with http or https is opened: {0}</value>
+  </data>
+  <data name="Open_PathRefused" xml:space="preserve">
+    <value>This is not an existing file or folder that can be opened: {0}</value>
+  </data>
+  <data name="Settings_OpenGitHubFailed" xml:space="preserve">
+    <value>Could not open the project page: {0}</value>
+  </data>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
     <value>Not in Program Files. Applications still install, with Windows PowerShell. Scheduled and parallel deployments need it: use Install tools.</value>
   </data>
