@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 
@@ -44,6 +45,15 @@ public partial class SettingsView : UserControl
         // A long message starts at its first line, wherever the previous one was left
         (text.Parent as ScrollViewer)?.ScrollToTop();
         AppsView.QueueLiveRegion(text, bringIntoView: false);
+    }
+
+    // A failed load happens before its tab is opened: the text changed while it could not be seen
+    private void LiveText_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true && sender is FrameworkElement element)
+        {
+            AppsView.QueueLiveRegion(element, bringIntoView: false);
+        }
     }
 
     // The lists inside the tabs raise the same event: only the tab strip counts

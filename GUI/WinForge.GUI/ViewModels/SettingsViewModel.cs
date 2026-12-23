@@ -276,7 +276,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ClearErrorHistory()
     {
+        StatusMessage = null;
         _errorHistoryService?.ClearErrors();
+        ShowSuccess(Resources.Resources.Settings_ErrorsCleared);
         _toastService?.ShowSuccess(Resources.Resources.Settings_ErrorsCleared);
     }
 
@@ -890,6 +892,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void OpenLogFolder()
     {
+        StatusMessage = null;
+
         try
         {
             string logFolderPath = _pathService.LogsDirectory;
@@ -914,6 +918,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void OpenGitHub()
     {
+        StatusMessage = null;
+
         try
         {
             _desktopOpener.OpenLink(ProjectLinks.Repository);

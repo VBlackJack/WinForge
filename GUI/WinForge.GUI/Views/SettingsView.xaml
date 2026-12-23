@@ -634,6 +634,7 @@
                                 <TextBlock x:Name="ScheduleLoadErrorText"
                                            Text="{Binding ScheduleLoadError, NotifyOnTargetUpdated=True}"
                                            TargetUpdated="LiveText_TargetUpdated"
+                                           IsVisibleChanged="LiveText_IsVisibleChanged"
                                            AutomationProperties.LiveSetting="Polite"
                                            FontSize="{StaticResource FontSizeCaption}"
                                            Foreground="{DynamicResource ErrorTextBrush}"

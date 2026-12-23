@@ -24,9 +24,11 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Xml.Linq;
+using CommunityToolkit.Mvvm.Input;
 using Moq;
 using WinForge.GUI.Models;
 using WinForge.GUI.Services;
+using WinForge.GUI.Services.PowerShell;
 using WinForge.GUI.Tests.TestInfrastructure;
 using WinForge.GUI.ViewModels;
 using WinForge.GUI.Views;
@@ -76,9 +78,20 @@ public sealed class SettingsStatusMessageTests
             viewModel.NewScheduledTimeText = "25:00";
         }
 
+        ChooseAnotherTheme(viewModel);
+        Assert.True(viewModel.IsStatusSuccess);
+
         await viewModel.CreateScheduledDeploymentCommand.ExecuteAsync(null);
 
-        Assert.False(string.IsNullOrEmpty(viewModel.StatusMessage));
+        string? expected = refusal switch
+        {
+            "no profile" => Resources.Resources.ScheduledDeployment_SelectProfile,
+            "invalid time" => viewModel.ScheduledTimeError,
+            "service throws" => $"{Resources.Resources.ScheduledDeployment_CreateError}: why",
+            _ => Resources.Resources.ScheduledDeployment_CreateError
+        };
+        Assert.False(string.IsNullOrEmpty(expected));
+        Assert.Equal(expected, viewModel.StatusMessage);
         Assert.False(viewModel.IsStatusSuccess);
     }
 
@@ -215,6 +228,53 @@ public sealed class SettingsStatusMessageTests
         ChooseAnotherTheme(viewModel);
         ChooseAnotherTheme(viewModel);
         Assert.Equal(2, raised);
+    }
+
+    [Theory]
+    [InlineData("log folder")]
+    [InlineData("GitHub")]
+    public void AnOpening_EmptiesTheMessageAtEveryAttempt(string target)
+    {
+        using TestWorkspace workspace = new();
+        Mock<IRepositoryPathService> paths = new();
+        paths.SetupGet(service => service.LogsDirectory).Returns(Path.Join(workspace.RootPath, "logs"));
+        Mock<IDesktopOpener> opener = new();
+        opener.Setup(service => service.OpenPath(It.IsAny<string>())).Throws(new InvalidOperationException("why"));
+        opener.Setup(service => service.OpenLink(It.IsAny<string>())).Throws(new InvalidOperationException("why"));
+        SettingsViewModel viewModel = Page(paths: paths.Object, opener: opener.Object);
+        IRelayCommand command = target == "GitHub" ? viewModel.OpenGitHubCommand : viewModel.OpenLogFolderCommand;
+        Func<int> raised = CountMessages(viewModel);
+
+        command.Execute(null);
+        command.Execute(null);
+
+        Assert.Equal(2, raised());
+        Assert.Contains("why", viewModel.StatusMessage);
+        Assert.False(viewModel.IsStatusSuccess);
+
+        opener.Reset();
+        command.Execute(null);
+
+        Assert.Null(viewModel.StatusMessage);
+    }
+
+    [Fact]
+    public void ClearingTheErrors_IsShownOnThePage()
+    {
+        Mock<IToastService> toast = new();
+        Mock<IErrorHistoryService> errors = new();
+        SettingsViewModel viewModel = Page(toast: toast.Object, errors: errors.Object);
+        viewModel.StatusMessage = "Earlier failure";
+        Func<int> raised = CountMessages(viewModel);
+
+        viewModel.ClearErrorHistoryCommand.Execute(null);
+        viewModel.ClearErrorHistoryCommand.Execute(null);
+
+        Assert.Equal(2, raised());
+        Assert.Equal(Resources.Resources.Settings_ErrorsCleared, viewModel.StatusMessage);
+        Assert.True(viewModel.IsStatusSuccess);
+        errors.Verify(service => service.ClearErrors(), Times.Exactly(2));
+        toast.Verify(service => service.ShowSuccess(Resources.Resources.Settings_ErrorsCleared), Times.Exactly(2));
     }
 
     [Fact]
@@ -462,22 +522,55 @@ public sealed class SettingsStatusMessageTests
             Assert.True(BindingOperations.GetBinding(text, TextBlock.TextProperty)!.NotifyOnTargetUpdated);
         });
 
+        Assert.Equal("LiveText_TargetUpdated", Markup(name).Attribute("TargetUpdated")?.Value);
+    }
+
+    [Fact]
+    public void TheScheduleLoadError_IsAnnouncedWhenItsTabIsOpened()
+    {
+        Assert.Equal(
+            "LiveText_IsVisibleChanged",
+            Markup("ScheduleLoadErrorText").Attribute("IsVisibleChanged")?.Value);
+    }
+
+    private static XElement Markup(string name)
+    {
         XName nameAttribute = XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml");
         XElement markup = XElement.Load(RepositoryPathHelper.FindFile(["GUI", "WinForge.GUI", "Views", "SettingsView.xaml"]));
-        XElement element = Assert.Single(
+        return Assert.Single(
             markup.Descendants(), candidate => candidate.Attribute(nameAttribute)?.Value == name);
-        Assert.Equal("LiveText_TargetUpdated", element.Attribute("TargetUpdated")?.Value);
+    }
+
+    private static Func<int> CountMessages(SettingsViewModel viewModel)
+    {
+        int raised = 0;
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsViewModel.StatusMessage) && viewModel.StatusMessage is not null)
+            {
+                raised++;
+            }
+        };
+        return () => raised;
     }
 
     private static SettingsViewModel Page(
         MockAppSettingsService? settings = null,
         IScheduledDeploymentService? scheduler = null,
         TestDialogService? dialogs = null,
-        TestFileDialogService? files = null) => new(
+        TestFileDialogService? files = null,
+        IToastService? toast = null,
+        IErrorHistoryService? errors = null,
+        IRepositoryPathService? paths = null,
+        IDesktopOpener? opener = null) => new(
             settings ?? new MockAppSettingsService(),
             new MockDeploymentHistoryService(),
             new MockPowerShellBridge(),
             themeService: new MockThemeService(),
+            toastService: toast,
+            errorHistoryService: errors,
+            pathService: paths,
+            desktopOpener: opener,
             dialogService: dialogs ?? new TestDialogService(),
             fileDialogService: files ?? new TestFileDialogService(),
             scheduledDeploymentService: scheduler ?? Scheduler().Object);
