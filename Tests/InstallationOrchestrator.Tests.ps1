@@ -665,7 +665,6 @@ Describe 'Module Export Completeness' {
 
 Describe 'Orchestrator with a refused choco' {
     BeforeAll {
-        Get-Module InstallationOrchestrator, InstallationMethods -All | Remove-Module -Force
         Import-Module (Join-Path $PSScriptRoot '..\Modules\InstallationOrchestrator.psm1') -Force
         $script:RefusedApp = [PSCustomObject]@{
             Name = 'Fixture'; AppId = 'Fixture'; EnvironmentRestrictions = @(); Detection = $null

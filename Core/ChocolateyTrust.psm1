@@ -28,10 +28,14 @@ Set-StrictMode -Version Latest
 # === MODULE INITIALIZATION ===
 $script:RepositoryRoot = Split-Path (Split-Path -Parent $PSCommandPath) -Parent
 
-# Unconditional and without -Force: a command seen from elsewhere may disappear later
+# Only what is missing: a copy nested here would leave the session with the module that removes us
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
-Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Localization.psm1')
-Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Core.psm1')
+if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
+    Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Localization.psm1')
+}
+if (-not (Get-Command -Name Write-Status -ErrorAction SilentlyContinue)) {
+    Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\Core.psm1')
+}
 
 # === CONSTANTS ===
 # Only these may own, or change, the folder whose content runs as administrator:
