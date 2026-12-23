@@ -61,6 +61,10 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
     }
 
+    /// <summary>Where PowerShell 7 is looked for.</summary>
+    internal string ProgramFilesDirectory { get; init; } =
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
     /// <inheritdoc/>
     public async Task<PrerequisitesStatus> CheckPrerequisitesAsync()
     {
@@ -70,19 +74,14 @@ public class PrerequisitesServiceImpl : IPrerequisitesService
         // Asked after the refresh, so that a Chocolatey just installed is found on the new PATH.
         ChocolateyProgram chocolatey = await Task.Run(_chocolatey.Find);
 
+        // The file the application would start, read without starting it
+        string? powerShell7 = PowerShellHost.FindPowerShell7(ProgramFilesDirectory);
+        string powerShell7Version = powerShell7 is null
+            ? "Not installed"
+            : PowerShellHost.ReadPowerShell7Version(powerShell7);
+
         string script = @"
 $result = @{}
-
-# Check PowerShell 7
-try {
-    $ver = pwsh --version 2>$null
-    $result.PowerShell7Installed = $null -ne $ver
-    $result.PowerShellVersion = if ($ver) { $ver.Trim() } else { 'Not installed' }
-} catch {
-    Write-Warning ""PowerShell 7 check failed: $($_.Exception.Message)""
-    $result.PowerShell7Installed = $false
-    $result.PowerShellVersion = 'Not installed'
-}
 
 # Check Winget
 try {
@@ -195,8 +194,8 @@ $result | ConvertTo-Json -Compress
 
                     return new PrerequisitesStatus
                     {
-                        PowerShell7Installed = JsonHelper.GetJsonBool(root, "PowerShell7Installed"),
-                        PowerShellVersion = JsonHelper.GetJsonString(root, "PowerShellVersion") ?? string.Empty,
+                        PowerShell7Installed = powerShell7 is not null,
+                        PowerShellVersion = powerShell7Version,
                         WingetInstalled = JsonHelper.GetJsonBool(root, "WingetInstalled"),
                         WingetVersion = JsonHelper.GetJsonString(root, "WingetVersion") ?? string.Empty,
                         // A refused program is there: it is installed, and not usable.

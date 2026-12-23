@@ -4606,4 +4606,7 @@ This action cannot be undone.</value>
   <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
     <value>Weekly</value>
   </data>
+  <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
+    <value>Not in Program Files. Applications still install, with Windows PowerShell. Scheduled and parallel deployments need it: use Install tools.</value>
+  </data>
 </root>

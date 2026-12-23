@@ -3574,4 +3574,7 @@ Cette action est irréversible.</value>
   <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
     <value>Hebdomadaire</value>
   </data>
+  <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
+    <value>Absent de Program Files. Les applications s'installent quand même, avec Windows PowerShell. Les déploiements planifiés et parallèles en ont besoin : utilisez Installer les outils.</value>
+  </data>
 </root>

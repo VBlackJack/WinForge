@@ -1132,4 +1132,5 @@ public class Resources
     public static string ScheduledDeployment_OneTime => ResourceManager.GetString("ScheduledDeployment_OneTime", resourceCulture);
     public static string ScheduledDeployment_Type_Daily => ResourceManager.GetString("ScheduledDeployment_Type_Daily", resourceCulture);
     public static string ScheduledDeployment_Type_Weekly => ResourceManager.GetString("ScheduledDeployment_Type_Weekly", resourceCulture);
+    public static string Prerequisites_PowerShell7Missing => ResourceManager.GetString("Prerequisites_PowerShell7Missing", resourceCulture);
 }
