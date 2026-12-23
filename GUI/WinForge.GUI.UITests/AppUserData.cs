@@ -33,7 +33,7 @@ internal static class AppUserData
         "WinForge");
 
     // The former product name: the application renames this folder to Root when Root is missing
-    private static string LegacyRoot { get; } = Path.Combine(
+    private static string LegacyRoot { get; } = Path.Join(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Win11Forge");
 
@@ -157,12 +157,12 @@ internal static class AppUserData
             Directory.CreateDirectory(destination);
             foreach (string file in Directory.GetFiles(source))
             {
-                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+                File.Copy(file, Path.Join(destination, Path.GetFileName(file)), overwrite: true);
             }
 
             foreach (string directory in Directory.GetDirectories(source))
             {
-                Copy(directory, Path.Combine(destination, Path.GetFileName(directory)));
+                Copy(directory, Path.Join(destination, Path.GetFileName(directory)));
             }
         }
     }

@@ -76,7 +76,7 @@ public sealed class WinForgeUpgradeAcceptanceTests
         AssertNoApplicationRuns();
 
         using IDisposable userData = AppUserData.SetAside(
-            Path.Combine(WinForgeAppSession.ResolveArtifactDirectory(), "upgrade-userdata"));
+            Path.Join(WinForgeAppSession.ResolveArtifactDirectory(), "upgrade-userdata"));
 
         string[] saved = WriteDataWithThePreviousVersion(previousExe!);
         AssertSavedSettings();
@@ -350,7 +350,7 @@ public sealed class WinForgeUpgradeAcceptanceTests
         Invoke(app, app.WaitForElementByAutomationId("SaveProfileSave", PageTimeout));
     }
 
-    private static string ProfilePath(string name) => Path.Combine(AppUserData.ProfilesDirectory, name + ".json");
+    private static string ProfilePath(string name) => Path.Join(AppUserData.ProfilesDirectory, name + ".json");
 
     private static string[] WaitForProfile(string name)
     {
@@ -379,7 +379,7 @@ public sealed class WinForgeUpgradeAcceptanceTests
     // The catalogue of the package under test, next to its GUI folder
     private static IEnumerable<string> ReadCatalogueIds()
     {
-        string path = Path.Combine(
+        string path = Path.Join(
             Path.GetDirectoryName(PackageMode.ExecutablePath)!, "..", "Apps", "Database", "applications.json");
         using JsonDocument database = JsonDocument.Parse(File.ReadAllText(path));
         return database.RootElement.GetProperty("Applications").EnumerateObject()
