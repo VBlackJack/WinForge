@@ -1742,10 +1742,10 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
     <value>À la connexion</value>
   </data>
   <data name="ScheduledDeployment_Daily" xml:space="preserve">
-    <value>Quotidien a</value>
+    <value>Quotidien à</value>
   </data>
   <data name="ScheduledDeployment_Weekly" xml:space="preserve">
-    <value>Hebdomadaire a</value>
+    <value>Hebdomadaire à</value>
   </data>
   <data name="ScheduledDeployment_Status_Pending" xml:space="preserve">
     <value>En attente</value>
@@ -3262,7 +3262,7 @@ Cette action est irréversible.</value>
     <value>Résultats de recherche Microsoft Store</value>
     <comment>Accessibility name for the Microsoft Store search results</comment>
   </data>
-<data name="Preflight_Title" xml:space="preserve"><value>Préparer le déploiement</value></data>
+<data name="Preflight_Title" xml:space="preserve"><value>Aperçu du plan</value></data>
 <data name="Preflight_SelectFirst" xml:space="preserve"><value>Sélectionnez des applications à installer ou mettre à jour et attendez la fin des opérations en cours.</value></data>
 <data name="Preflight_Explanation" xml:space="preserve"><value>Préparation en lecture seule. Les sources sont essayées dans cet ordre ; un repli peut changer la source finale. Les versions des paquets ne sont pas figées. Cet aperçu ne modifie aucun logiciel.</value></data>
 <data name="Preflight_PreparationFailed" xml:space="preserve"><value>Préparation impossible. Actualisez le catalogue puis réessayez.</value></data>
@@ -3528,5 +3528,20 @@ Cette action est irréversible.</value>
   </data>
   <data name="Chocolatey_Refused_NotLocal" xml:space="preserve">
     <value>{0} n'est pas un programme situé sur un disque fixe de ce PC. Un administrateur doit enlever son dossier du PATH.</value>
+  </data>
+  <data name="Preflight_NoHistory" xml:space="preserve">
+    <value>Aucun compte rendu d'exécution à afficher. Ceux des exécutions terminées sont conservés {0} jours.</value>
+  </data>
+  <data name="Preflight_Running" xml:space="preserve">
+    <value>Préparation de l'aperçu...</value>
+  </data>
+  <data name="ScheduledDeployment_OneTime" xml:space="preserve">
+    <value>Une seule fois</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Daily" xml:space="preserve">
+    <value>Quotidien</value>
+  </data>
+  <data name="ScheduledDeployment_Type_Weekly" xml:space="preserve">
+    <value>Hebdomadaire</value>
   </data>
 </root>

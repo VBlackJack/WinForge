@@ -20,6 +20,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Documents;
+using System.Windows.Data;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -160,6 +161,7 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
             _closeGuard = App.GetService<ICloseGuard>();
 
             SubscribeToViewModel();
+            AttachShortcutCommands();
 
             // Set DataContext for XAML bindings
             DataContext = this;
@@ -256,6 +258,26 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
 
         _viewModel.PropertyChanged += MainWindowViewModel_PropertyChanged;
         SetWindowTitle(_viewModel.WindowTitle);
+    }
+
+    /// <summary>
+    /// The XAML is loaded before the commands exist, and its key bindings stayed without a
+    /// command until WPF-UI set them again around a first dialog. Each one is set again here,
+    /// from the window itself, so that nothing depends on when the tree is searched.
+    /// </summary>
+    private void AttachShortcutCommands()
+    {
+        foreach (KeyBinding keyBinding in InputBindings.OfType<KeyBinding>())
+        {
+            Binding? declared = BindingOperations.GetBinding(keyBinding, InputBinding.CommandProperty);
+            if (declared?.Path != null)
+            {
+                BindingOperations.SetBinding(
+                    keyBinding,
+                    InputBinding.CommandProperty,
+                    new Binding(declared.Path.Path) { Source = this });
+            }
+        }
     }
 
     private void MainWindowViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -541,16 +563,15 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
 
         if (sender is NavigationViewItem item)
         {
+            // Through NavigateTo, so that the page is remembered like with a shortcut
             if (TryGetNavigationIndex(item, out int index))
             {
-                SelectNavigationItem(index);
+                NavigateTo(index);
             }
             else
             {
                 // Tag might be int if XAML parsed it differently
-                int idx = RootNavigation.MenuItems.IndexOf(item);
-                if (idx >= 0)
-                    SelectNavigationItem(idx);
+                NavigateTo(RootNavigation.MenuItems.IndexOf(item));
             }
         }
     }

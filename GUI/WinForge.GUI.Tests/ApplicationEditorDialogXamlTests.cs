@@ -61,7 +61,7 @@ public sealed class ApplicationEditorDialogXamlTests
         });
     }
 
-    private static ResourceDictionary LoadApplicationResources()
+    internal static ResourceDictionary LoadApplicationResources()
     {
         XElement application = LoadMarkup("App.xaml");
         XElement dictionary = application

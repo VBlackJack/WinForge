@@ -39,15 +39,16 @@
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                         <!-- State: Checking -->
                         <StackPanel Visibility="{Binding IsChecking, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <DockPanel Margin="0,0,0,8">
                                 <ui:ProgressRing IsIndeterminate="True"
                                                  Width="32" Height="32"
                                                  Margin="0,0,16,0"/>
                                 <TextBlock Text="{Binding HeroTitle}"
+                                           TextWrapping="Wrap"
                                            Style="{StaticResource PageTitleTextStyle}"
                                            VerticalAlignment="Center"
                                            AutomationProperties.AutomationId="PageDashboard"/>
-                            </StackPanel>
+                            </DockPanel>
                             <TextBlock Text="{Binding HeroSubtitle}"
                                        Style="{StaticResource PageSubtitleTextStyle}"
                                        Margin="0"/>
@@ -55,17 +56,18 @@
 
                         <!-- State: NeedPrereqs -->
                         <StackPanel Visibility="{Binding NeedsPrerequisites, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <DockPanel Margin="0,0,0,8">
                                 <ui:SymbolIcon Symbol="ErrorCircle24"
                                                Width="32" Height="32"
                                                Foreground="{DynamicResource AccentOrangeTextBrush}"
                                                Margin="0,0,16,0"
                                                VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding HeroTitle}"
+                                           TextWrapping="Wrap"
                                            Style="{StaticResource PageTitleTextStyle}"
                                            VerticalAlignment="Center"
                                            AutomationProperties.AutomationId="PageDashboard"/>
-                            </StackPanel>
+                            </DockPanel>
                             <TextBlock Text="{Binding HeroSubtitle}"
                                        Style="{StaticResource PageSubtitleTextStyle}"
                                        Margin="{StaticResource BlockGap}"/>
@@ -85,7 +87,7 @@
 
                         <!-- State: Ready -->
                         <StackPanel Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <DockPanel Margin="0,0,0,8">
                                 <ui:SymbolIcon Symbol="CheckmarkCircle24"
                                                Width="32" Height="32"
                                                Foreground="{DynamicResource AccentGreenTextBrush}"
@@ -99,18 +101,19 @@
                                                VerticalAlignment="Center"
                                                Visibility="{Binding HasUpdatesAvailable, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <TextBlock Text="{Binding HeroTitle}"
+                                           TextWrapping="Wrap"
                                            Style="{StaticResource PageTitleTextStyle}"
                                            VerticalAlignment="Center"
                                            AutomationProperties.AutomationId="PageDashboard"/>
-                            </StackPanel>
+                            </DockPanel>
                             <TextBlock Text="{Binding HeroSubtitle}"
                                        Style="{StaticResource PageSubtitleTextStyle}"
                                        Margin="{StaticResource BlockGap}"/>
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel Margin="0,0,0,-8">
                                  <ui:Button Command="{Binding StartDeploymentCommand}"
                                            Style="{StaticResource HeroPrimaryButton}"
                                            ToolTip="{loc:Loc Dashboard_StartDeployment_Hint}"
-                                           Margin="{StaticResource InlineGapMedium}"
+                                           Margin="0,0,12,8"
                                            AutomationProperties.Name="{loc:Loc A11y_Dashboard_StartDeployment}">
                                      <StackPanel Orientation="Horizontal">
                                          <ui:SymbolIcon Symbol="Rocket24"
@@ -123,6 +126,7 @@
                                  <ui:Button Command="{Binding ViewUpdatesCommand}"
                                            Style="{StaticResource SecondaryButton}"
                                            MinHeight="{StaticResource ButtonMinHeightHero}"
+                                           Margin="0,0,0,8"
                                            ToolTip="{loc:Loc Dashboard_ViewUpdates_Hint}"
                                            Visibility="{Binding HasUpdatesAvailable, Converter={StaticResource BooleanToVisibilityConverter}}"
                                            AutomationProperties.Name="{loc:Loc A11y_Dashboard_ViewUpdates}">
@@ -134,7 +138,7 @@
                                         <TextBlock Text="{loc:Loc Dashboard_Btn_ViewUpdates}" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </ui:Button>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </StackPanel>
 

@@ -455,6 +455,46 @@ public class DetectionProbeRuleTests
         };
     }
 
+    [Fact]
+    public async Task ProbeAsync_CommaFileVersion_IsReportedWithDots()
+    {
+        using TestWorkspace workspace = new TestWorkspace();
+        string source = typeof(DetectionProbe).Assembly.Location;
+        string dotted = FileVersionInfo.GetVersionInfo(source).FileVersion!;
+        string copy = Path.Join(workspace.RootPath, "apps", "tool.dll");
+        CopyFile(source, copy);
+        WriteCommaFileVersion(copy);
+        Assert.Equal(dotted.Replace('.', ','), FileVersionInfo.GetVersionInfo(copy).FileVersion);
+
+        DetectionProbeResult result = await ProbeFileAsync(copy);
+
+        Assert.Equal(dotted, result.Version);
+    }
+
+    // Rewrites the dots of the FileVersion text of the version resource as commas, in place.
+    private static void WriteCommaFileVersion(string path)
+    {
+        byte[] content = File.ReadAllBytes(path);
+        byte[] key = System.Text.Encoding.Unicode.GetBytes("FileVersion\0");
+        int at = content.AsSpan().IndexOf(key);
+        Assert.True(at >= 0, "No FileVersion entry in the version resource");
+        at += key.Length;
+        while (content[at] == 0)
+        {
+            at += 2;
+        }
+
+        for (; content[at] != 0; at += 2)
+        {
+            if (content[at] == '.')
+            {
+                content[at] = (byte)',';
+            }
+        }
+
+        File.WriteAllBytes(path, content);
+    }
+
     private static Task<DetectionProbeResult> ProbeFileAsync(string path)
     {
         DetectionConfiguration configuration = new DetectionConfiguration

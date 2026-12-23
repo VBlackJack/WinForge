@@ -193,15 +193,9 @@ public partial class RegistryDetectionService
     /// </summary>
     private static string GetVersionString(RegistryKey key)
     {
-        // Try DisplayVersion first (more reliable)
-        string? version = key.GetValue("DisplayVersion") as string;
-        if (!string.IsNullOrWhiteSpace(version))
-            return version.Trim();
-
-        // Fall back to Version
-        version = key.GetValue("Version") as string;
-        if (!string.IsNullOrWhiteSpace(version))
-            return version.Trim();
+        string? version = ChooseVersion(key.GetValue("DisplayVersion") as string, key.GetValue("Version") as string);
+        if (version != null)
+            return version;
 
         // Try to construct from major/minor
         object? major = key.GetValue("VersionMajor");
@@ -213,6 +207,24 @@ public partial class RegistryDetectionService
 
         return string.Empty;
     }
+
+    /// <summary>
+    /// Picks the version text of an uninstall entry. DisplayVersion is the more reliable one.
+    /// </summary>
+    internal static string? ChooseVersion(string? displayVersion, string? version)
+    {
+        string? chosen = string.IsNullOrWhiteSpace(displayVersion) ? version : displayVersion;
+        return string.IsNullOrWhiteSpace(chosen) ? null : NormalizeVersion(chosen.Trim());
+    }
+
+    /// <summary>
+    /// Rewrites "2, 2, 0, 0" as "2.2.0.0": version comparison splits on dots and dashes only.
+    /// Any other text is left alone.
+    /// </summary>
+    internal static string NormalizeVersion(string version) =>
+        version.Contains(',') && version.All(c => char.IsAsciiDigit(c) || c is ',' or ' ')
+            ? string.Join('.', version.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries))
+            : version;
 
     /// <summary>
     /// Generates multiple lookup keys for a package to enable flexible matching.
