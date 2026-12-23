@@ -23,6 +23,7 @@ using WinForge.GUI.ViewModels;
 
 namespace WinForge.GUI.Tests;
 
+[Collection("WpfApplication")]
 public class MainWindowLogsNavigationTests
 {
     [Fact]

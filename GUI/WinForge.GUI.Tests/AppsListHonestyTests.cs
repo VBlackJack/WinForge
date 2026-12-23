@@ -37,6 +37,7 @@ namespace WinForge.GUI.Tests;
 /// <summary>
 /// The application list shows what is known and never loses the user's work.
 /// </summary>
+[Collection("Messenger")]
 public sealed class AppsListHonestyTests
 {
     private const string Git = "Git.Git";

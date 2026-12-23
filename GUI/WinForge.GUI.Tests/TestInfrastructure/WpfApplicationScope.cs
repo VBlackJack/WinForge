@@ -150,8 +150,16 @@ internal sealed class WpfApplicationScope : IDisposable
 
     private void RestoreResourcesAndShutdown()
     {
-        _application.Resources = _originalResources;
-        _application.Shutdown();
+        try
+        {
+            _application.Resources = _originalResources;
+            _application.Shutdown();
+        }
+        finally
+        {
+            // Nothing runs this dispatcher any more: a thread that waits for it would never return.
+            _application.Dispatcher.InvokeShutdown();
+        }
     }
 
     private static ResourceDictionary CreateTestResources()

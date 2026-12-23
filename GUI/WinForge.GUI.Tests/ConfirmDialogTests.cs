@@ -27,6 +27,7 @@ namespace WinForge.GUI.Tests;
 /// <summary>
 /// Tests for confirmation dialog action labels.
 /// </summary>
+[Collection("Messenger")]
 public class ConfirmDialogTests
 {
     [Fact]
