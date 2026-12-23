@@ -25,7 +25,7 @@ jobs:
   engine:
     name: Engine acceptance
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       # The deployment installs PowerShell 7 with winget. An upgrade made then would replace
       # the pwsh that runs the harness, so it is made before the first pwsh step.
@@ -111,6 +111,18 @@ jobs:
           # The script of this checkout knows the runner; the modules under test are the package's
           .\Tools\Test-GuestAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
             -ReportPath results\guest\guest-acceptance.json -Confirm:$false
+
+      # The guest scenarios leave 7-Zip uninstalled. A real schedule, run to its end as SYSTEM
+      - name: Deploy on schedule as SYSTEM
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' && steps.clean.outcome == 'success' }}
+        # The script waits 20 minutes for the task and then writes its results
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          # Files marked as downloaded would be refused or prompted for otherwise
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          .\Tools\Test-ScheduledAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
+            -ReportDirectory results\scheduled -IdentityPath results\engine\package-identity.json -Confirm:$false
 
       - name: Upload the engine results
         if: always()

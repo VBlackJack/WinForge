@@ -1,0 +1,585 @@
+# Copyright 2026 Julien Bombled
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+<#
+.SYNOPSIS
+    Runs a real scheduled deployment as SYSTEM with a release package, on a disposable machine only.
+.DESCRIPTION
+    Schedules a profile of three applications with the package's New-ScheduledDeployment, starts
+    the task with Start-ScheduledDeployment and waits for its end. Nothing of the engine is
+    replaced. Records what the log of the SYSTEM run says, what the machine shows without the
+    engine and whether SYSTEM finds WinGet, checks that both agree, then removes the schedule.
+    Whether the application that only WinGet provides gets installed is measured, not expected.
+.PARAMETER ExpectedComputerName
+    Name of the disposable machine: a VMware guest or a GitHub-hosted runner.
+.PARAMETER RootPath
+    Root of the extracted release package.
+.PARAMETER ReportDirectory
+    Receives the JSON report, the summary, the task information and the logs of the SYSTEM run.
+.PARAMETER IdentityPath
+    The package-identity.json written by Expand-DownloadedRelease.ps1, repeated in the report.
+#>
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory)][string]$ExpectedComputerName,
+    # Empty is refused: a variable that was not set must not select this checkout
+    [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$RootPath,
+    [Parameter(Mandatory)][string]$ReportDirectory,
+    [string]$IdentityPath,
+    [ValidateRange(60, 3600)][int]$RunTimeoutSeconds = 1200
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+# Exit codes of native commands are read, not terminating errors
+$PSNativeCommandUseErrorActionPreference = $false
+
+$ScheduleProfileName = 'ScheduledAcceptance'
+$ScheduleDaysAhead = 30
+$PollSeconds = 5
+$ProbeTimeoutSeconds = 120
+$SystemSid = 'S-1-5-18'
+# Results of a task that is running, has not run yet, or waits in the queue
+$PendingTaskResults = @(267009, 267011, 267045)
+# Settings the profile requests, so that "nothing changed" has something to prove
+$RequestedDnsServers = @('9.9.9.9', '1.1.1.1')
+$UninstallSubKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+$UninstallKeys = @(
+    "HKLM:\$UninstallSubKey"
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    "HKCU:\$UninstallSubKey"
+    # An installer run by SYSTEM may register for SYSTEM only
+    "Registry::HKEY_USERS\$SystemSid\$UninstallSubKey"
+)
+$ExplorerAdvancedSubKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+# 7-Zip is preinstalled on runner images with these packages; removing the program leaves them
+$StaleChocolateyPackages = @('7zip', '7zip.install', '7zip.portable')
+
+function Test-ScheduledAcceptanceHost {
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$ComputerName,
+        [Parameter(Mandatory)][string]$ExpectedComputerName,
+        [AllowNull()][AllowEmptyString()][string]$Model,
+        [AllowNull()][AllowEmptyString()][string]$GitHubActions,
+        [AllowNull()][AllowEmptyString()][string]$RunnerEnvironment
+    )
+    if ($ComputerName -ine $ExpectedComputerName) { return $false }
+    return $Model -match 'VMware' -or ($GitHubActions -ceq 'true' -and $RunnerEnvironment -ceq 'github-hosted')
+}
+
+function Get-ScheduledAcceptanceApplication {
+    # FilePath is below Program Files; UninstallName is empty for an application that registers none
+    @(
+        [pscustomobject]@{ AppId = '7Zip'; Name = '7-Zip'; Role = 'Chocolatey'; FilePath = '7-Zip\7z.exe'; UninstallName = '7-Zip*' }
+        [pscustomobject]@{ AppId = 'LocalSend'; Name = 'LocalSend'; Role = 'WinGetOnly'; FilePath = 'LocalSend\localsend_app.exe'; UninstallName = 'LocalSend*' }
+        [pscustomobject]@{ AppId = 'FluentCleaner'; Name = 'FluentCleaner'; Role = 'DirectDownload'; FilePath = 'FluentCleaner-win-x64\FCleaner.exe'; UninstallName = '' }
+    )
+}
+
+function New-ScheduledAcceptanceProfile {
+    # No override: the sources are those of the catalog
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][object[]]$Application,
+        [Parameter(Mandatory)][string[]]$DnsServers
+    )
+    [ordered]@{
+        Name = $Name
+        Description = 'Scheduled acceptance: a run as SYSTEM'
+        Version = '1.0.0'
+        Inherits = @()
+        Applications = @($Application | ForEach-Object { $_.AppId })
+        SystemConfig = [ordered]@{
+            Network = @{ DnsServers = $DnsServers }
+            Privacy = @{ DisableTelemetry = $true }
+            Performance = @{ OptimizeServices = $true }
+            Explorer = @{ ShowFileExtensions = $true }
+        }
+    }
+}
+
+function Test-ScheduledRunEnded {
+    [OutputType([bool])]
+    param(
+        [AllowEmptyString()][string]$State,
+        [long]$LastTaskResult,
+        [AllowNull()]$LastRunTime,
+        [Parameter(Mandatory)][datetime]$StartedAt,
+        [Parameter(Mandatory)][long[]]$PendingResult
+    )
+    if ($State -in 'Running', 'Queued') { return $false }
+    if ($PendingResult -contains $LastTaskResult) { return $false }
+    # The scheduler keeps whole seconds
+    return $null -ne $LastRunTime -and [datetime]$LastRunTime -ge $StartedAt.AddSeconds(-5)
+}
+
+function Get-ApplicationLogOutcome {
+    # What the deployment log says of one application. Text holds the templates of the package
+    [OutputType([pscustomobject])]
+    param(
+        [AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Text
+    )
+    $escaped = [regex]::Escape($Name)
+    $patterns = [ordered]@{
+        Failed = '\[FAIL\] ' + [regex]::Escape($Text.failed).Replace('\{AppName}', $escaped).Replace('\{Message}', '.*')
+        Installed = '\[OK\] ' + [regex]::Escape($Text.completed).Replace('\{AppName}', $escaped) + '\s*$'
+        AlreadyInstalled = '\[OK\] ' + [regex]::Escape($Text.already_installed).Replace('\{AppName}', $escaped) + '\s*$'
+        Skipped = "\[SKIP\] .*\b$escaped\b"
+        UpdateUnavailable = "\[WARN\] ${escaped}: "
+    }
+    $outcome = 'NotReported'
+    foreach ($key in $patterns.Keys) {
+        if (@($Line -match $patterns[$key]).Count) { $outcome = $key; break }
+    }
+    [pscustomobject]@{ Outcome = $outcome; Lines = @($Line | Where-Object { $_ -match "(?<![\w-])$escaped(?![\w-])" }) }
+}
+
+function Assert-InstalledAsReported {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][bool]$Present,
+        [Parameter(Mandatory)][string]$Outcome
+    )
+    if (-not $Present) { throw "$Name is absent from the machine; the log says: $Outcome." }
+    if ($Outcome -ne 'Installed') { throw "$Name is on the machine, but the log does not report its installation: $Outcome." }
+    "$Name is on the machine and reported as installed"
+}
+
+function Assert-ToldTruthfully {
+    # Both outcomes are accepted, as long as machine, log and task result agree
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][bool]$Present,
+        [Parameter(Mandatory)][string]$Outcome,
+        [AllowNull()]$TaskResult
+    )
+    if ($Present) { return Assert-InstalledAsReported -Name $Name -Present $Present -Outcome $Outcome }
+    if ($Outcome -ne 'Failed') { throw "$Name is absent, but the log does not name it as failed: $Outcome." }
+    if ($TaskResult -ne 1) { throw "$Name is absent and named as failed, but the task result is '$TaskResult', not 1." }
+    "$Name is absent, named as failed, task result 1"
+}
+
+function Assert-TaskResultMatchesMachine {
+    param(
+        [Parameter(Mandatory)][object[]]$Application,
+        [AllowNull()]$TaskResult
+    )
+    $bad = @($Application | Where-Object { -not $_.Present -or $_.LogOutcome -eq 'Failed' } | ForEach-Object Name)
+    $expected = if ($bad.Count) { 1 } else { 0 }
+    if ($null -eq $TaskResult -or $TaskResult -ne $expected) {
+        throw "Task result '$TaskResult', expected $expected. Absent or failed: $(if ($bad.Count) { $bad -join ', ' } else { 'none' })."
+    }
+    "task result $TaskResult"
+}
+
+function Get-WinGetOnlyStatement {
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][bool]$Present,
+        [Parameter(Mandatory)][string]$Outcome,
+        [AllowNull()]$TaskResult
+    )
+    $machine = if ($Present) { 'installed' } else { 'absent' }
+    "Seen for $Name, which only WinGet provides: $machine on the machine, log: $Outcome, task result: $TaskResult."
+}
+
+function Get-LogProblemLine {
+    param([AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line)
+    # The summary writes "Failed: 0" at error level: a count of zero is not an error
+    [pscustomobject]@{
+        Warnings = @($Line | Where-Object { $_ -match '\[Warning\]' })
+        Errors = @($Line | Where-Object { $_ -match '\[Error\]' -and $_ -notmatch '\[Error\]\s{2,}[^:\[\]]+:\s0\s*$' })
+    }
+}
+
+function Test-ChocolateyRecord {
+    # The package file, as the engine reads it: a folder without it is a leftover of an uninstall
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Package)
+    Test-Path -LiteralPath (Join-Path $Root "lib\$Package\$Package.nupkg") -PathType Leaf
+}
+
+function Group-ArchiveWarning {
+    # The engine warns once per program file of a ZIP: the summary counts these lines
+    param(
+        [AllowEmptyCollection()][AllowEmptyString()][string[]]$Line,
+        [AllowNull()][AllowEmptyString()][string]$Pattern
+    )
+    $kept = @($Line | Where-Object { -not $Pattern -or $_ -notmatch $Pattern })
+    $kept
+    $count = @($Line).Count - $kept.Count
+    if ($count) { "$count lines flag a dangerous file type in a downloaded archive (all of them are in the JSON report and the log)" }
+}
+
+function New-ScheduledAcceptanceReport {
+    # With a directory, report and summary are written after each step: a stopped script keeps them
+    param([string]$Directory, $Identity)
+    [pscustomobject]@{
+        Computer = $env:COMPUTERNAME
+        Identity = $Identity
+        At = [datetime]::UtcNow.ToString('o')
+        Directory = $Directory
+        Completed = $false
+        Checks = [System.Collections.Generic.List[object]]::new()
+        Measurements = [ordered]@{}
+        Applications = [System.Collections.Generic.List[object]]::new()
+        Notes = [System.Collections.Generic.List[string]]::new()
+        Warnings = [System.Collections.Generic.List[string]]::new()
+        Errors = [System.Collections.Generic.List[string]]::new()
+        ArchiveWarningPattern = ''
+    }
+}
+
+function ConvertTo-ScheduledSummary {
+    param([Parameter(Mandatory)]$Report)
+    $failed = @($Report.Checks | Where-Object { -not $_.Passed }).Count
+    '## Release acceptance: scheduled deployment as SYSTEM'
+    ''
+    "$($Report.Checks.Count) checks, $failed failed."
+    if (-not $Report.Completed) { '**The script has not reached its end: the results are partial.**' }
+    ''
+    if ($Report.Identity) {
+        "Run $($Report.Identity.RunId), commit $($Report.Identity.Commit), package version $($Report.Identity.PackageVersion), ZIP SHA256 $($Report.Identity.ZipSha256)."
+        ''
+    }
+    '| Result | Check | Detail |'
+    '|---|---|---|'
+    foreach ($check in $Report.Checks) {
+        $detail = ($check.Detail -replace '\|', '/') -replace '\r?\n', ' '
+        "| $(if ($check.Passed) { 'pass' } else { '**FAIL**' }) | $($check.Name) | $detail |"
+    }
+    if ($Report.Measurements.Count) {
+        ''
+        '### Measurements'
+        ''
+        foreach ($key in $Report.Measurements.Keys) { "- ${key}: $($Report.Measurements[$key])" }
+    }
+    if ($Report.Applications.Count) {
+        ''
+        '### Applications'
+        ''
+        '| Application | On the machine | Evidence | Log |'
+        '|---|---|---|---|'
+        foreach ($item in $Report.Applications) {
+            "| $($item.Name) | $(if ($item.Present) { 'present' } else { 'absent' }) | $($item.Evidence -replace '\|', '/') | $($item.LogOutcome) |"
+        }
+        foreach ($item in $Report.Applications) {
+            foreach ($line in (Group-ArchiveWarning -Line $item.LogLines -Pattern $Report.ArchiveWarningPattern)) { "- $line" }
+        }
+    }
+    foreach ($section in @(@{ Title = 'Notes (not checks)'; Lines = $Report.Notes }, @{ Title = 'Warnings of the run'; Lines = @(Group-ArchiveWarning -Line $Report.Warnings -Pattern $Report.ArchiveWarningPattern) }, @{ Title = 'Errors of the run'; Lines = $Report.Errors })) {
+        if ($section.Lines.Count) {
+            ''
+            "### $($section.Title)"
+            ''
+            foreach ($line in $section.Lines) { "- $($line -replace '\r?\n', ' ')" }
+        }
+    }
+}
+
+function Save-ScheduledAcceptanceReport {
+    param([Parameter(Mandatory)]$Report)
+    if (-not $Report.Directory) { return }
+    $Report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Report.Directory 'scheduled-acceptance.json') -Encoding utf8
+    ConvertTo-ScheduledSummary -Report $Report | Set-Content -LiteralPath (Join-Path $Report.Directory 'summary.md') -Encoding utf8
+}
+
+function Invoke-ScheduledCheck {
+    # The test returns a detail text and throws when the check fails
+    param(
+        [Parameter(Mandatory)]$Report,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][scriptblock]$Test
+    )
+    try {
+        $detail = (@(& $Test) -join ' ')
+        $passed = $true
+    } catch {
+        $detail = $_.Exception.Message
+        $passed = $false
+    }
+    $Report.Checks.Add([pscustomobject]@{ Name = $Name; Passed = $passed; Detail = $detail })
+    Write-Host ('[{0}] {1} {2}' -f $(if ($passed) { 'PASS' } else { 'FAIL' }), $Name, $detail)
+    Save-ScheduledAcceptanceReport -Report $Report
+}
+
+function Test-ScheduledAcceptancePassed {
+    [OutputType([bool])]
+    param([Parameter(Mandatory)]$Report)
+    return $Report.Completed -and $Report.Checks.Count -gt 0 -and @($Report.Checks | Where-Object { -not $_.Passed }).Count -eq 0
+}
+
+$system = Get-CimInstance Win32_ComputerSystem
+if (-not (Test-ScheduledAcceptanceHost -ComputerName $env:COMPUTERNAME -ExpectedComputerName $ExpectedComputerName -Model $system.Model `
+            -GitHubActions $env:GITHUB_ACTIONS -RunnerEnvironment $env:RUNNER_ENVIRONMENT)) {
+    throw 'Acceptance requires the explicitly named disposable VMware guest or GitHub-hosted runner.'
+}
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run acceptance elevated inside the guest.' }
+if (-not $PSCmdlet.ShouldProcess($ExpectedComputerName, 'Schedule and run as SYSTEM a deployment of 7-Zip, LocalSend, FluentCleaner and the WinForge prerequisites')) { return }
+
+$root = (Resolve-Path -LiteralPath $RootPath).Path
+$reportRoot = (New-Item -ItemType Directory -Force -Path $ReportDirectory).FullName
+$identity = if ($IdentityPath) { Get-Content -LiteralPath $IdentityPath -Raw | ConvertFrom-Json }
+$report = New-ScheduledAcceptanceReport -Directory $reportRoot -Identity $identity
+$applications = @(Get-ScheduledAcceptanceApplication)
+$programFiles = $env:ProgramW6432
+$powerShellPath = Join-Path $programFiles 'PowerShell\7\pwsh.exe'
+# LocalApplicationData of SYSTEM, where the deployment of the task writes its log
+$systemProfile = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$SystemSid").ProfileImagePath)
+$systemLogDirectory = Join-Path $systemProfile 'AppData\Local\WinForge\Logs'
+$logCopy = Join-Path $reportRoot 'system-logs'
+
+function Get-UninstallEntry {
+    param([Parameter(Mandatory)][string]$Name)
+    Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like $Name } |
+        ForEach-Object { "$($_.DisplayName) $(if ($_.PSObject.Properties['DisplayVersion']) { $_.DisplayVersion })".Trim() }
+}
+
+# What the machine says, without the engine
+function Get-MachineTrace {
+    param([Parameter(Mandatory)]$Application)
+    $path = Join-Path $programFiles $Application.FilePath
+    $file = Test-Path -LiteralPath $path
+    $entries = @(if ($Application.UninstallName) { Get-UninstallEntry -Name $Application.UninstallName })
+    $evidence = @(if ($file) { $path }) + @($entries | ForEach-Object { "uninstall entry $_" })
+    # LocalSend may be installed elsewhere than expected: its uninstall entry says it is there
+    $present = if ($Application.Role -eq 'WinGetOnly') { $file -or $entries.Count -gt 0 } else { $file }
+    [pscustomobject]@{ Present = [bool]$present; Evidence = ($evidence -join '; ') }
+}
+
+function Get-SettingSnapshot {
+    $services = (Get-Content -LiteralPath (Join-Path $root 'Config\SystemSettings.json') -Raw | ConvertFrom-Json).Services
+    $names = @($services.ToDisable) + @($services.ToManual) + @('DiagTrack') | Sort-Object -Unique
+    $lines = @(Get-DnsClientServerAddress -AddressFamily IPv4 | Sort-Object InterfaceAlias |
+            ForEach-Object { "dns $($_.InterfaceAlias)=$($_.ServerAddresses -join ',')" })
+    $lines += @(Get-CimInstance Win32_Service | Where-Object { $names -contains $_.Name } | Sort-Object Name |
+            ForEach-Object { "service $($_.Name)=$($_.StartMode)" })
+    # The deployment runs as SYSTEM: its settings, then those of the account of this script
+    foreach ($hive in "Registry::HKEY_USERS\$SystemSid", 'HKCU:') {
+        $advanced = Get-ItemProperty -Path "$hive\$ExplorerAdvancedSubKey" -ErrorAction SilentlyContinue
+        $lines += "explorer $hive HideFileExt=$(if ($advanced -and $advanced.PSObject.Properties['HideFileExt']) { $advanced.HideFileExt })"
+    }
+    return $lines
+}
+
+function Copy-SystemLog {
+    if (-not (Test-Path -LiteralPath $systemLogDirectory)) { return }
+    $null = New-Item -ItemType Directory -Force -Path $logCopy
+    # A log that is being written may refuse a copy: the next pass takes it
+    Copy-Item -Path (Join-Path $systemLogDirectory '*') -Destination $logCopy -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Get-DeploymentLogName {
+    @(Get-ChildItem -LiteralPath $systemLogDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue | ForEach-Object Name)
+}
+
+function Get-SystemWinGet {
+    # A second task, beside the deployment, that only asks SYSTEM what it finds
+    $receipt = Join-Path $reportRoot 'system-winget.json'
+    $code = @'
+$found = Get-Command winget -ErrorAction SilentlyContinue
+$version = if ($found) { try { "$(& $found.Source --version 2>&1)" } catch { $_.Exception.Message } }
+$packaged = @(Get-ChildItem -Path "$env:ProgramW6432\WindowsApps\Microsoft.DesktopAppInstaller_*\winget.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName)
+[ordered]@{ Identity = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; Command = if ($found) { $found.Source } else { $null }; Version = $version; PackagedPrograms = $packaged } |
+    ConvertTo-Json | Set-Content -LiteralPath '__RECEIPT__' -Encoding utf8
+'@
+    $code = $code.Replace('__RECEIPT__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($receipt))
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+    $name = "WinForgeAcceptance_probe_$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
+    $account = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $null = Register-ScheduledTask -TaskName $name -Action $action -Principal $account
+    try {
+        Start-ScheduledTask -TaskName $name
+        $deadline = (Get-Date).AddSeconds($ProbeTimeoutSeconds)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+            if ((Test-Path -LiteralPath $receipt) -and "$((Get-ScheduledTask -TaskName $name).State)" -ne 'Running') {
+                return Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+            }
+        }
+        throw "The probe task gave no answer in $ProbeTimeoutSeconds seconds."
+    } finally {
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false
+    }
+}
+
+$task = $null
+$taskFolder = $null
+try {
+    Import-Module (Join-Path $root 'Modules\ScheduledDeployment.psm1') -ErrorAction Stop
+    $locale = Get-Content -LiteralPath (Join-Path $root 'Config\Locales\en.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $text = @{ completed = $locale.install.completed; failed = $locale.install.failed; already_installed = $locale.install.already_installed }
+    $warning = ($locale.security.archive.dangerous_filetype_warning -split '\{Entry\}')[0]
+    $report.ArchiveWarningPattern = '\[Warning\].*' + [regex]::Escape($warning)
+
+    # The removal of the preinstalled 7-Zip leaves Chocolatey saying it has it: it would not install
+    $chocolateyRoot = if ($env:ChocolateyInstall) { $env:ChocolateyInstall } else { Join-Path $env:ProgramData 'chocolatey' }
+    if (-not (Get-MachineTrace $applications[0]).Present) {
+        foreach ($package in $StaleChocolateyPackages) {
+            if (-not (Test-ChocolateyRecord -Root $chocolateyRoot -Package $package)) { continue }
+            & (Join-Path $chocolateyRoot 'bin\choco.exe') uninstall $package --yes --skip-autouninstaller --skip-powershell --limit-output | Out-Host
+            $report.Notes.Add("Removed the stale Chocolatey record '$package' (exit code $LASTEXITCODE): the program was already gone.")
+        }
+    }
+    foreach ($application in $applications) {
+        Invoke-ScheduledCheck $report "$($application.Name) is absent before the run" {
+            $trace = Get-MachineTrace $application
+            if ($trace.Present) { throw "Already present: $($trace.Evidence)" }
+            if ($application.Role -eq 'Chocolatey') {
+                $held = @($StaleChocolateyPackages | Where-Object { Test-ChocolateyRecord -Root $chocolateyRoot -Package $_ })
+                if ($held.Count) { throw "Chocolatey already holds: $($held -join ', ')" }
+                foreach ($package in $StaleChocolateyPackages) {
+                    if (Test-Path -LiteralPath (Join-Path $chocolateyRoot "lib\$package")) { $report.Notes.Add("Chocolatey keeps a folder without its package for '$package': not a record.") }
+                }
+            }
+        }
+    }
+    $settings = @(Get-SettingSnapshot)
+
+    # The two folders the application gives, the profile saved in the one of the user
+    $userProfiles = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WinForge\Profiles'
+    $defaultProfiles = Join-Path $root 'Profiles\Defaults'
+    if (-not (Test-Path -LiteralPath $defaultProfiles -PathType Container)) { $defaultProfiles = Join-Path $root 'Profiles' }
+    $null = New-Item -ItemType Directory -Force -Path $userProfiles
+    $profilePath = Join-Path $userProfiles "$ScheduleProfileName.json"
+    New-ScheduledAcceptanceProfile -Name $ScheduleProfileName -Application $applications -DnsServers $RequestedDnsServers |
+        ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $profilePath -Encoding utf8
+    Copy-Item -LiteralPath $profilePath -Destination $reportRoot -Force
+
+    $task = New-ScheduledDeployment -ProfileName $ScheduleProfileName -ProfileDirectories @($userProfiles, $defaultProfiles) `
+        -ScheduledTime (Get-Date).AddDays($ScheduleDaysAhead) -TriggerType 'OneTime' -Confirm:$false
+    $taskFolder = & (Get-Module ScheduledDeployment) { $script:TaskFolder }
+    $snapshot = Split-Path $task.EnginePath -Parent
+    $registered = Get-ScheduledTask -TaskName $task.TaskName -TaskPath $taskFolder
+    $report.Measurements['Schedule'] = "$($task.Id), engine version $($task.EngineVersion)"
+    $report.Measurements['Protected folder'] = $snapshot
+    $report.Measurements['Account of the task'] = $registered.Principal.UserId
+
+    $known = @(Get-DeploymentLogName)
+    $startedAt = Get-Date
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Start-ScheduledDeployment -Id $task.Id
+    $ended = $false
+    $readings = 0
+    while (-not $ended -and $watch.Elapsed.TotalSeconds -lt $RunTimeoutSeconds) {
+        Start-Sleep -Seconds $PollSeconds
+        Copy-SystemLog
+        $current = Get-ScheduledTask -TaskName $task.TaskName -TaskPath $taskFolder
+        $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $taskFolder
+        # Two readings in a row: a task that is being started may look idle once
+        $readings = if (Test-ScheduledRunEnded -State "$($current.State)" -LastTaskResult $info.LastTaskResult -LastRunTime $info.LastRunTime `
+                -StartedAt $startedAt -PendingResult $PendingTaskResults) { $readings + 1 } else { 0 }
+        $ended = $readings -ge 2
+    }
+    $watch.Stop()
+    $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $taskFolder
+    $info | Select-Object LastRunTime, LastTaskResult, NextRunTime | ConvertTo-Json |
+        Set-Content -LiteralPath (Join-Path $reportRoot 'scheduled-task-info.json') -Encoding utf8
+    $result = if ($ended) { [long]$info.LastTaskResult } else { $null }
+    $report.Measurements['Ended by itself'] = $ended
+    $report.Measurements['LastTaskResult'] = $info.LastTaskResult
+    $report.Measurements['Duration'] = $watch.Elapsed.ToString('hh\:mm\:ss')
+    Copy-SystemLog
+
+    $logs = @(Get-ChildItem -LiteralPath $systemLogDirectory -Filter 'deployment_*.log' -ErrorAction SilentlyContinue |
+            Where-Object { $known -notcontains $_.Name } | Sort-Object Name)
+    $lines = @($logs | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding UTF8 })
+    $report.Measurements['Log of the run'] = if ($logs.Count) { ($logs | ForEach-Object FullName) -join '; ' } else { "none in $systemLogDirectory" }
+    $report.Measurements['Account in the log header'] = "$($lines -match '^User: ' | Select-Object -First 1)"
+    $problems = Get-LogProblemLine -Line $lines
+    foreach ($line in $problems.Warnings) { $report.Warnings.Add($line) }
+    foreach ($line in $problems.Errors) { $report.Errors.Add($line) }
+    foreach ($application in $applications) {
+        $trace = Get-MachineTrace $application
+        $said = Get-ApplicationLogOutcome -Line $lines -Name $application.Name -Text $text
+        $report.Applications.Add([pscustomobject]@{ AppId = $application.AppId; Name = $application.Name; Role = $application.Role
+                Present = $trace.Present; Evidence = $trace.Evidence; LogOutcome = $said.Outcome; LogLines = $said.Lines })
+    }
+    Save-ScheduledAcceptanceReport -Report $report
+
+    Invoke-ScheduledCheck $report 'The run ended by itself' {
+        if (-not $ended) { throw "Still not over after $RunTimeoutSeconds seconds." }
+        "after $($report.Measurements['Duration'])"
+    }
+    Invoke-ScheduledCheck $report 'The task ran as SYSTEM from the protected copy' {
+        if ($registered.Principal.UserId -notin 'SYSTEM', $SystemSid) { throw "Account of the task: $($registered.Principal.UserId)" }
+        $action = @($registered.Actions)[0]
+        if ($action.WorkingDirectory -ne $task.EnginePath -or $action.Arguments.IndexOf("$snapshot\", [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw "The action is not in the protected folder: $($action.Arguments)"
+        }
+        if (-not $logs.Count) { throw "No new deployment log in the profile of SYSTEM: $systemLogDirectory" }
+        $expected = "Profile: $(Join-Path $snapshot "$ScheduleProfileName.json")"
+        if (-not ($lines -match ([regex]::Escape($expected) + '\s*$'))) { throw "No line '$expected' in the log." }
+        "log written in $systemLogDirectory"
+    }
+    foreach ($item in @($report.Applications | Where-Object Role -NE 'WinGetOnly')) {
+        Invoke-ScheduledCheck $report "$($item.Name) is installed and reported so" {
+            Assert-InstalledAsReported -Name $item.Name -Present $item.Present -Outcome $item.LogOutcome
+        }
+    }
+    $wingetOnly = @($report.Applications | Where-Object Role -EQ 'WinGetOnly')[0]
+    $report.Measurements['WinGet-only application'] = Get-WinGetOnlyStatement -Name $wingetOnly.Name -Present $wingetOnly.Present -Outcome $wingetOnly.LogOutcome -TaskResult $result
+    Invoke-ScheduledCheck $report "$($wingetOnly.Name) is told truthfully" {
+        Assert-ToldTruthfully -Name $wingetOnly.Name -Present $wingetOnly.Present -Outcome $wingetOnly.LogOutcome -TaskResult $result
+    }
+    Invoke-ScheduledCheck $report 'The task result matches the machine' {
+        Assert-TaskResultMatchesMachine -Application $report.Applications.ToArray() -TaskResult $result
+    }
+    Invoke-ScheduledCheck $report 'The run changes no Windows setting' {
+        $difference = @(Compare-Object -ReferenceObject $settings -DifferenceObject @(Get-SettingSnapshot))
+        if ($difference.Count) { throw "Settings changed: $(($difference | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ')" }
+    }
+    # A measure, asked after the run so that it cannot disturb it
+    try {
+        $probe = Get-SystemWinGet
+        $report.Measurements['SYSTEM finds winget'] = if ($probe.Command) { "yes: $($probe.Command) $($probe.Version)" } else { 'no' }
+        $report.Measurements['winget.exe in WindowsApps'] = "$($probe.PackagedPrograms -join '; ')"
+    } catch {
+        $report.Measurements['SYSTEM finds winget'] = "not measured: $($_.Exception.Message)"
+    }
+    $report.Completed = $true
+} catch {
+    $report.Checks.Add([pscustomobject]@{ Name = 'The acceptance ran to its end'; Passed = $false; Detail = $_.Exception.Message })
+    Write-Host "[FAIL] The acceptance ran to its end: $($_.Exception.Message)"
+    $report.Completed = $true
+} finally {
+    Copy-SystemLog
+    if ($task) {
+        Invoke-ScheduledCheck $report 'The schedule and its protected folder are removed' {
+            if ("$((Get-ScheduledTask -TaskName $task.TaskName -TaskPath $taskFolder).State)" -eq 'Running') {
+                # The product refuses to remove a running schedule
+                Stop-ScheduledTask -TaskName $task.TaskName -TaskPath $taskFolder
+                Start-Sleep -Seconds $PollSeconds
+                $report.Notes.Add('The task was still running and was stopped before its removal.')
+            }
+            Remove-ScheduledDeployment -Id $task.Id -Force
+            if (Get-ScheduledTask -TaskName $task.TaskName -TaskPath $taskFolder -ErrorAction SilentlyContinue) { throw 'The task is still registered.' }
+            $folder = Split-Path $task.EnginePath -Parent
+            if (Test-Path -LiteralPath $folder) { throw "The protected folder is still there: $folder" }
+            "removed $folder"
+        }
+    }
+    Save-ScheduledAcceptanceReport -Report $report
+    if ($env:GITHUB_STEP_SUMMARY) {
+        ConvertTo-ScheduledSummary -Report $report | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+    }
+}
+if (-not (Test-ScheduledAcceptancePassed -Report $report)) { exit 1 }
+# Explicit, so that a caller never reads the exit code of an earlier native command
+exit 0
