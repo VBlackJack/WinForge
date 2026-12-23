@@ -540,6 +540,18 @@ Describe 'Scheduled acceptance without PowerShell 7' {
             Should -Be 2
     }
 
+    It 'checks that Chocolatey came with the run, which only Windows PowerShell can have installed' {
+        $checks = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-ScheduledCheck' }, $true))
+        $check = @($checks | Where-Object { $_.Extent.Text -match "'Chocolatey is there after the run'" })
+        $check.Count | Should -Be 1
+        $check[0].Extent.Text | Should -Match ([regex]::Escape("Assert-FilePresence -Path (Join-Path `$chocolateyRoot 'bin\choco.exe') -Expected `$true"))
+        $run = $script:Ast.Find({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-ScheduledRun' }, $true)
+        $check[0].Extent.StartOffset | Should -BeGreaterThan $run.Extent.StartOffset
+        $block = $check[0].Parent
+        while ($block -and $block -isnot [System.Management.Automation.Language.IfStatementAst]) { $block = $block.Parent }
+        $block.Clauses[0].Item1.Extent.Text | Should -Be '$WindowsPowerShell'
+    }
+
     It 'reads every file as UTF-8, the encoding that both shells read right' {
         $reads = @($script:Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Get-Content' }, $true))
         $reads.Count | Should -BeGreaterThan 0

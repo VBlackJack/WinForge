@@ -778,6 +778,10 @@ try {
         Invoke-ScheduledCheck $report 'PowerShell 7 is in Program Files after the run' {
             Assert-FilePresence -Path $powerShell7Path -Expected $true
         }
+        # The child skips the prerequisites: only the part in Windows PowerShell installs it
+        Invoke-ScheduledCheck $report 'Chocolatey is there after the run' {
+            Assert-FilePresence -Path (Join-Path $chocolateyRoot 'bin\choco.exe') -Expected $true
+        }
     }
     $wingetOnly = @($report.Applications | Where-Object Role -EQ 'WinGetOnly')[0]
     $report.Measurements['WinGet-only application'] = Get-WinGetOnlyStatement -Name $wingetOnly.Name -Present $wingetOnly.Present -Outcome $wingetOnly.LogOutcome -TaskResult $result
