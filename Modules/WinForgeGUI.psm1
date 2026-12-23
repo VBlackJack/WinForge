@@ -1080,7 +1080,8 @@ function Show-ProfileCreator {
         Description = $profileDesc
         Version = $script:FrameworkVersion
         Inherits = $inherits
-        Applications = $selectedApps
+        # Always a list, also for one application or none
+        Applications = @($selectedApps | Where-Object { $_ })
         SystemConfig = @{
             WindowsUpdate = @{
                 DisableDriverUpdates = $false

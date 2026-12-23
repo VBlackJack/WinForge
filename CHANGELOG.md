@@ -6,9 +6,14 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Before you update
+
+- **Your own profiles**: the command line and the schedules refuse a profile that does not match its schema. Since version 3.6.8 they loaded it with only a warning. The [user guide](Docs/USER_GUIDE.md) gives a command that lists the refused profiles: run it from the new version, after you have copied your profiles there. In a profile that the console menu made with one application, put the application in brackets: `"Applications": ["VSCode"]`. A schedule made earlier keeps the old behaviour until you create it again.
+
 ### Changed
 
 - The application starts PowerShell 7 only from `C:\Program Files\PowerShell\7`, else it uses Windows PowerShell. A command-line deployment also continues only in that PowerShell 7. A PowerShell 7 installed from the Microsoft Store, or by WinGet for one account, is no longer started. To get PowerShell 7 back, click **Install tools** on the **Prerequisites** page. The page and the log of the application say when it is missing.
+- In a profile, `Version` is optional and can be `1.0`, `2026122301` or `1.0.0-beta.1`, and `Name` accepts the characters that a file name accepts.
 
 ### Security
 
@@ -21,6 +26,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
 - Accents in the messages that the installation scripts give back to the application are no longer lost.
+- A profile that does not match its schema is refused with the reason, and the command returns 1: an unknown property at the root, `Applications` missing or not a list, `Inherits` not a list, or a `Version` that does not start with a number. A profile that inherits from a refused one is refused too. A missing parent still gives only a warning.
+- When a profile cannot be loaded, the command line gives the reason instead of always saying that it was not found.
+- The console menu writes a valid profile when you choose one application or none.
+- Messages show the number 0, and a value that contains `$` is no longer altered.
 - The numbers of applications and profiles on the Dashboard follow a change in App Catalog and a saved profile, without a restart.
 - In a narrow window, the filters of Logs and the profile buttons of Applications stay visible, the prerequisite badge and the values of the Dashboard are whole, and page descriptions are no longer cut.
 - In the smallest window, the Applications page scrolls to its list when a profile is applied, instead of leaving no room for it.
