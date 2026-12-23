@@ -539,21 +539,16 @@ public sealed class ChocolateyCallSiteTests : IDisposable
 
     private static void FromOwnThread(Func<Task> call)
     {
-        Exception? failure = null;
-        Thread thread = new(() =>
-        {
-            try
+        // LongRunning gives a thread outside the pool, so a lookup made on the caller's thread is seen.
+        Task.Factory.StartNew(
+            () =>
             {
+                Assert.False(Thread.CurrentThread.IsThreadPoolThread);
                 call().GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
-        thread.Start();
-        thread.Join();
-        Assert.Null(failure);
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).GetAwaiter().GetResult();
     }
 
     // No variable in the process nor on the machine: only PATH says where Chocolatey is.
