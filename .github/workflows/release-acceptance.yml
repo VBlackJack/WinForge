@@ -25,7 +25,7 @@ jobs:
   engine:
     name: Engine acceptance
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       # The deployment installs PowerShell 7 with winget. An upgrade made then would replace
       # the pwsh that runs the harness, so it is made before the first pwsh step.
@@ -58,19 +58,24 @@ jobs:
       - name: Extract as a download
         id: extract
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $package = Join-Path $env:USERPROFILE 'Downloads\WinForge release package'
-          .\Tools\Expand-DownloadedRelease.ps1 -ArtifactDirectory artifact -Destination $package
+          .\Tools\Expand-DownloadedRelease.ps1 -ArtifactDirectory artifact -Destination $package `
+            -RunId $env:RUN_ID -ArtifactName $env:ARTIFACT_NAME -Repository $env:GITHUB_REPOSITORY `
+            -IdentityPath results\engine\package-identity.json
           "PACKAGE_ROOT=$package" >> $env:GITHUB_ENV
 
       - name: Deploy three applications with the package
         # A hung installer fails this step only: the guest scenarios still run
-        timeout-minutes: 50
+        timeout-minutes: 75
         shell: pwsh
         run: |
           # Files marked as downloaded would be refused or prompted for otherwise
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-          .\Tools\Test-ReleaseAcceptance.ps1 -PackagePath $env:PACKAGE_ROOT -ReportDirectory results\engine -Confirm:$false
+          .\Tools\Test-ReleaseAcceptance.ps1 -PackagePath $env:PACKAGE_ROOT -ReportDirectory results\engine `
+            -IdentityPath results\engine\package-identity.json -Confirm:$false
 
       - name: Remove the preinstalled 7-Zip
         id: clean
@@ -159,9 +164,13 @@ jobs:
 
       - name: Extract as a download
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $package = Join-Path $env:USERPROFILE 'Downloads\WinForge release package'
-          .\Tools\Expand-DownloadedRelease.ps1 -ArtifactDirectory artifact -Destination $package
+          .\Tools\Expand-DownloadedRelease.ps1 -ArtifactDirectory artifact -Destination $package `
+            -RunId $env:RUN_ID -ArtifactName $env:ARTIFACT_NAME -Repository $env:GITHUB_REPOSITORY `
+            -IdentityPath results\application\package-identity.json
           "WINFORGE_UIA_PACKAGE_EXE=$(Join-Path $package 'GUI\WinForge.GUI.exe')" >> $env:GITHUB_ENV
 
       - name: Set a full HD screen

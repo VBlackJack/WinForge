@@ -44,7 +44,8 @@ BeforeAll {
     $release = script:Get-FunctionSource 'Test-ReleaseAcceptance.ps1' 'Test-AcceptanceHostAllowed', 'Get-AcceptanceApplication',
     'New-AcceptanceProfile', 'New-AcceptanceReport', 'Add-AcceptanceCheck', 'Invoke-AcceptanceCheck', 'Test-AcceptancePassed',
     'ConvertTo-AcceptanceSummary', 'Get-AcceptanceErrorLine', 'Save-AcceptanceReport', 'Get-PrerequisiteProblemLine',
-    'Get-DownloadFolder', 'Get-DownloadPlace', 'Get-StagingSecurityProblem', 'Test-WindowsPowerShellLog', 'Format-DeploymentDuration'
+    'Get-DownloadFolder', 'Get-DownloadPlace', 'Get-StagingSecurityProblem', 'Test-WindowsPowerShellLog', 'Format-DeploymentDuration',
+    'Assert-InstallationSource', 'Assert-StagingRoot', 'Assert-SourceReport'
     $guest = script:Get-FunctionSource 'Test-GuestAcceptance.ps1' 'Test-GuestAcceptanceHost'
     . ([scriptblock]::Create((@($release) + @($guest)) -join "`n"))
 }
@@ -288,5 +289,169 @@ Describe 'Downloaded release extraction' {
         $destination = Join-Path $TestDrive 'release package'
         $null = & $script:Expand -ArtifactDirectory $script:Artifact -Destination $destination
         Get-Content -LiteralPath (Join-Path $destination 'Modules\a.psm1') -Stream 'Zone.Identifier' -Raw | Should -Match 'ZoneId=3'
+    }
+}
+
+Describe 'Protected direct download' {
+    BeforeAll {
+        $ast = script:Get-ScriptAst 'Test-ReleaseAcceptance.ps1'
+        foreach ($name in 'DownloadFolderPattern', 'DownloadSourcePattern', 'StagingRootName', 'ProtectedDownloadPlace') {
+            $assignment = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq "`$$name" }, $true)
+            . ([scriptblock]::Create($assignment.Extent.Text))
+        }
+        $script:downloadRoots = [ordered]@{ 'TEMP' = 'C:\Temp'; 'ProgramData' = 'C:\ProgramData'; 'Program Files' = 'C:\Program Files' }
+        $script:Id = '0' * 32
+        $script:Application = [pscustomobject]@{ Source = 'DirectUrl' }
+        # Stand-ins: nothing is read from this machine
+        function Get-ChocolateyPackageFolder { param($Application) $null = $Application }
+        function Get-ApplicationState { param($Application) $null = $Application; [pscustomobject]@{ Entries = @([pscustomobject]@{ InstallSource = $script:InstallSource }) } }
+    }
+
+    It 'refuses a download prepared in <Folder>' -ForEach @(
+        @{ Folder = 'C:\Temp\WinForge_{0}\' }
+        @{ Folder = 'C:\ProgramData\WinForge-staging\WinForge-staging-{0}\' }
+    ) {
+        $script:InstallSource = $Folder -f $script:Id
+        { Assert-InstallationSource $script:Application } | Should -Throw '*not in Program Files*'
+    }
+
+    It 'accepts a download prepared in Program Files' {
+        $script:InstallSource = "C:\Program Files\WinForge-staging\WinForge-staging-$($script:Id)\"
+        Assert-InstallationSource $script:Application | Should -Match 'place used: Program Files'
+    }
+
+    It 'fails without the protected staging folder' {
+        { Assert-StagingRoot -Path (Join-Path $TestDrive 'no staging') } | Should -Throw 'No *folder.'
+    }
+}
+
+Describe 'Source validation report' {
+    It 'accepts a source that is healthy' {
+        Assert-SourceReport -Line '  WinMerge [1/1]', '    [OK] Chocolatey' -Name 'WinMerge' | Should -Be 'WinMerge [1/1];'
+    }
+
+    It 'refuses <Label> and gives the line of the source' -ForEach @(
+        @{ Label = 'a failed source'; Count = '0/1'; Source = '[FAIL] Winget - not found' }
+        @{ Label = 'a skipped source'; Count = '0/1'; Source = '[SKIP] Chocolatey - refused' }
+        @{ Label = 'one healthy source of two'; Count = '1/2'; Source = '[FAIL] DirectUrl - 404' }
+        @{ Label = 'no source at all'; Count = '0/0'; Source = '' }
+    ) {
+        $lines = "  Notepad++ [$Count]", "    $Source", '  WinMerge [1/1]', '    [OK] Chocolatey'
+        { Assert-SourceReport -Line $lines -Name 'Notepad++' } | Should -Throw "*[[]$Count]*$($Source -replace '\[(\w+)\]', '[[]$1]')*"
+    }
+
+    It 'refuses a report without the application' {
+        { Assert-SourceReport -Line 'x' -Name 'WinMerge' } | Should -Throw '*does not name WinMerge*'
+    }
+}
+
+Describe 'Accepted package identity' {
+    BeforeAll {
+        $script:Expand = Join-Path $script:RepoRoot 'Tools\Expand-DownloadedRelease.ps1'
+        $source = New-Item -ItemType Directory -Force (Join-Path $TestDrive 'versioned\Config')
+        Set-Content -LiteralPath (Join-Path $source 'version.json') -Value '{ "Version": "2000010101" }'
+        $script:Artifact = New-Item -ItemType Directory -Force (Join-Path $TestDrive 'versioned artifact')
+        $zip = Join-Path $script:Artifact 'WinForge_v2000010101.zip'
+        Compress-Archive -Path (Join-Path $TestDrive 'versioned\*') -DestinationPath $zip
+        $script:Hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+        Set-Content -LiteralPath "$zip.sha256" -Value "$($script:Hash)  WinForge_v2000010101.zip"
+
+        function script:New-Run {
+            [pscustomobject]@{
+                path = '.github/workflows/ci.yml'; event = 'push'; status = 'completed'; conclusion = 'success'
+                head_branch = 'main'; head_sha = 'abc123'
+                repository = [pscustomobject]@{ full_name = 'o/r' }
+                head_repository = [pscustomobject]@{ full_name = 'o/r' }
+            }
+        }
+        # Stands for the gh command: no request leaves this machine
+        # Changed in place by each test: the script under test sees both through its parent scope
+        $FakeGitHub = @{}
+        function gh {
+            $global:LASTEXITCODE = $FakeGitHub.ExitCode
+            if ("$args" -match 'actions/runs/') { $FakeGitHub.Run | ConvertTo-Json } else { $FakeGitHub.Published }
+        }
+        function script:Invoke-Expand {
+            param([string]$Name = 'WinForge_v2000010101')
+            $folder = Join-Path $TestDrive ([guid]::NewGuid())
+            $script:IdentityPath = Join-Path $folder 'results\package-identity.json'
+            $null = & $script:Expand -ArtifactDirectory $script:Artifact -Destination (Join-Path $folder 'package') `
+                -RunId '42' -ArtifactName $Name -Repository 'o/r' -IdentityPath $script:IdentityPath
+        }
+        $script:SavedSummary = $env:GITHUB_STEP_SUMMARY
+    }
+
+    BeforeEach {
+        $env:GITHUB_STEP_SUMMARY = Join-Path $TestDrive 'step summary.md'
+        Remove-Item -LiteralPath $env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
+        $FakeGitHub.Run = script:New-Run
+        $FakeGitHub.Published = @('v1999010101')
+        $FakeGitHub.ExitCode = 0
+    }
+
+    AfterAll {
+        $env:GITHUB_STEP_SUMMARY = $script:SavedSummary
+    }
+
+    It 'records the run, commit, version and checksum from <Branch>' -ForEach @(
+        @{ Branch = 'main' }
+        @{ Branch = 'v2000010101' }
+    ) {
+        $FakeGitHub.Run.head_branch = $Branch
+        script:Invoke-Expand
+        $identity = Get-Content -LiteralPath $script:IdentityPath -Raw | ConvertFrom-Json
+        $identity.RunId, $identity.Commit, $identity.PackageVersion, $identity.ZipSha256 |
+            Should -Be @('42', 'abc123', '2000010101', $script:Hash)
+        $summary = Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Raw
+        foreach ($value in '42', 'abc123', '2000010101', $script:Hash) { $summary | Should -Match $value }
+        $report = New-AcceptanceReport -Identity $identity
+        (ConvertTo-AcceptanceSummary -Report $report) -join "`n" | Should -Match "Run 42, commit abc123, package version 2000010101, ZIP SHA256 $($script:Hash)"
+    }
+
+    It 'refuses a run with <Property> = <Value>' -ForEach @(
+        @{ Property = 'path'; Value = '.github/workflows/other.yml' }
+        @{ Property = 'event'; Value = 'pull_request' }
+        @{ Property = 'status'; Value = 'in_progress' }
+        @{ Property = 'conclusion'; Value = 'failure' }
+        @{ Property = 'head_branch'; Value = 'develop' }
+        @{ Property = 'repository'; Value = [pscustomobject]@{ full_name = 'fork/r' } }
+        @{ Property = 'head_repository'; Value = [pscustomobject]@{ full_name = 'fork/r' } }
+    ) {
+        $FakeGitHub.Run.$Property = $Value
+        { script:Invoke-Expand } | Should -Throw '*Run 42 is refused*'
+        $script:IdentityPath | Should -Not -Exist
+    }
+
+    It 'refuses a version that is not the one of the artifact name' {
+        { script:Invoke-Expand -Name 'WinForge_v2000010102' } | Should -Throw '*has version*'
+        $script:IdentityPath | Should -Not -Exist
+    }
+
+    It 'refuses a version that is already published' {
+        $FakeGitHub.Published = @('v1999010101', 'v2000010101')
+        { script:Invoke-Expand } | Should -Throw '*already published*'
+        $script:IdentityPath | Should -Not -Exist
+    }
+
+    It 'stops when GitHub does not answer' {
+        $FakeGitHub.ExitCode = 1
+        { script:Invoke-Expand } | Should -Throw '*gh api*ended with 1*'
+    }
+}
+
+Describe 'Release acceptance workflow' {
+    BeforeAll {
+        $script:Workflow = Get-Content -LiteralPath (Join-Path $script:RepoRoot '.github\workflows\release-acceptance.yml') -Raw
+    }
+
+    It 'verifies the origin of the package in both jobs' {
+        [regex]::Matches($script:Workflow, '-RunId \$env:RUN_ID -ArtifactName \$env:ARTIFACT_NAME').Count | Should -Be 2
+    }
+
+    It 'leaves the deployment and its job enough time' {
+        $script:Workflow -match '(?s)Engine acceptance.*?timeout-minutes: (\d+)' | Should -BeTrue
+        [int]$Matches[1] | Should -BeGreaterOrEqual 120
+        $script:Workflow -match '(?s)Deploy three applications with the package.*?timeout-minutes: (\d+)' | Should -BeTrue
+        [int]$Matches[1] | Should -BeGreaterOrEqual 75
     }
 }

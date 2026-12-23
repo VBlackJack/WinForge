@@ -25,6 +25,8 @@
     Root of the extracted release package.
 .PARAMETER ReportDirectory
     Receives the JSON report, the summary, the console outputs and the WinForge logs.
+.PARAMETER IdentityPath
+    The package-identity.json written by Expand-DownloadedRelease.ps1, repeated in the report.
 .PARAMETER ExpectedComputerName
     Required outside a GitHub-hosted runner: the name of the disposable machine.
 #>
@@ -32,7 +34,8 @@
 param(
     [Parameter(Mandatory)][string]$PackagePath,
     [Parameter(Mandatory)][string]$ReportDirectory,
-    [string]$ExpectedComputerName
+    [string]$ExpectedComputerName,
+    [string]$IdentityPath
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -51,10 +54,11 @@ $UninstallKeys = @(
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
-# Where the engine prepares a download: TEMP for a published package, a protected folder of
-# Program Files for an elevated run of a newer one
+# Where the engine prepares a download. The acceptance runs elevated, so only the protected
+# folder of Program Files is accepted; the other places are known to name what was used
 $DownloadFolderPattern = '^(WinForge_|WinForge-staging-)[0-9a-f]{32}$'
 $StagingRootName = 'WinForge-staging'
+$ProtectedDownloadPlace = 'Program Files'
 $DownloadSourcePattern = '\\WinForge(_|-staging-)[0-9a-f]{32}(\\|$)'
 # Files whose removal harms nothing and that any installer would write again
 $HarmlessExtensions = @('.txt', '.log', '.md', '.htm', '.html', '.rtf', '.chm', '.url')
@@ -128,9 +132,10 @@ function New-AcceptanceProfile {
 
 function New-AcceptanceReport {
     # With a path, the report is written after each check: a killed script keeps its results
-    param([string]$Path)
+    param([string]$Path, $Identity)
     [pscustomobject]@{
         Computer = $env:COMPUTERNAME
+        Identity = $Identity
         At = [datetime]::UtcNow.ToString('o')
         Path = $Path
         Checks = [System.Collections.Generic.List[object]]::new()
@@ -184,6 +189,10 @@ function ConvertTo-AcceptanceSummary {
     ''
     "$($Report.Checks.Count) checks, $failed failed."
     ''
+    if ($Report.Identity) {
+        "Run $($Report.Identity.RunId), commit $($Report.Identity.Commit), package version $($Report.Identity.PackageVersion), ZIP SHA256 $($Report.Identity.ZipSha256)."
+        ''
+    }
     '| Result | Check | Detail |'
     '|---|---|---|'
     foreach ($check in $Report.Checks) {
@@ -241,6 +250,34 @@ function Get-StagingSecurityProblem {
     }
 }
 
+function Assert-StagingRoot {
+    # The engine keeps the root after use: without it, no download was prepared there
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw "No $Path folder." }
+    $problems = @(Get-StagingSecurityProblem -Security (Get-Acl -LiteralPath $Path))
+    if ($problems.Count) { throw "$Path is $($problems -join '; ')" }
+    $Path
+}
+
+function Assert-SourceReport {
+    # "name [healthy/total]" then one line per source, as Get-SourceHealthReport writes them
+    param(
+        [AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line,
+        [Parameter(Mandatory)][string]$Name
+    )
+    $header = "^\s*$([regex]::Escape($Name)) \[(\d+)/(\d+)\]"
+    for ($index = 0; $index -lt @($Line).Count; $index++) {
+        if ($Line[$index] -notmatch $header) { continue }
+        $healthy = [int]$Matches[1]
+        $total = [int]$Matches[2]
+        $found = $Line[$index].Trim()
+        if ($healthy -ge 1 -and $healthy -eq $total) { return "$found;" }
+        $sources = @(for ($next = $index + 1; $next -lt $Line.Count -and $Line[$next] -match '^\s+\[(OK|FAIL|SKIP|\?\?)\]'; $next++) { $Line[$next].Trim() })
+        throw "Not every source is healthy: $found $($sources -join '; ')"
+    }
+    throw "The report does not name $Name."
+}
+
 function Test-WindowsPowerShellLog {
     [OutputType([bool])]
     param([AllowEmptyCollection()][AllowEmptyString()][AllowNull()][string[]]$Line)
@@ -279,7 +316,8 @@ $packageRoot = (Resolve-Path -LiteralPath $PackagePath).Path
 $deployScript = Join-Path $packageRoot 'Deploy-Win11Environment.ps1'
 $reportRoot = (New-Item -ItemType Directory -Force -Path $ReportDirectory).FullName
 $logDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WinForge\Logs'
-$report = New-AcceptanceReport -Path (Join-Path $reportRoot 'release-acceptance.json')
+$identity = if ($IdentityPath) { Get-Content -LiteralPath $IdentityPath -Raw | ConvertFrom-Json }
+$report = New-AcceptanceReport -Path (Join-Path $reportRoot 'release-acceptance.json') -Identity $identity
 $applications = @(Get-AcceptanceApplication -DirectUrl $DirectDownloadUrl -Sha256 $DirectDownloadSha256)
 # The 64-bit Program Files, whatever process asks
 $programFiles = $env:ProgramW6432
@@ -351,6 +389,7 @@ function Assert-InstallationSource {
         if (-not $match.Count) { throw "Not installed from a download folder of WinForge: '$($sources -join "', '")'" }
         $place = Get-DownloadPlace -Folder $match[0] -Root $downloadRoots
         if (-not $place) { throw "Unexpected place for a download folder: $($match[0])" }
+        if ($place -ne $ProtectedDownloadPlace) { throw "Prepared in $place, not in ${ProtectedDownloadPlace}: $($match[0])" }
         return "installed from $($match[0]), place used: $place"
     }
     $listed = & winget.exe list --exact --id $Application.Identifier --accept-source-agreements 2>&1
@@ -576,15 +615,8 @@ try {
         if ($left.Count) { throw "Left behind: $($left -join ', ')" }
         "no new folder below $($downloadRoots.Keys -join ', ')"
     }
-    $stagingRoot = Join-Path $programFiles $StagingRootName
-    if (Test-Path -LiteralPath $stagingRoot) {
-        Invoke-AcceptanceCheck $report 'The staging folder of Program Files is closed to Users' {
-            $problems = @(Get-StagingSecurityProblem -Security (Get-Acl -LiteralPath $stagingRoot))
-            if ($problems.Count) { throw "$stagingRoot is $($problems -join '; ')" }
-            $stagingRoot
-        }
-    } else {
-        $report.Notes.Add("No $stagingRoot folder, so its protection is not checked.")
+    Invoke-AcceptanceCheck $report 'The staging folder of Program Files is closed to Users' {
+        Assert-StagingRoot -Path (Join-Path $programFiles $StagingRootName)
     }
     Invoke-AcceptanceCheck $report 'Java step: the second deployment says Java is already installed' {
         $locale = Get-Content -LiteralPath (Join-Path $packageRoot 'Config\Locales\en.json') -Raw -Encoding UTF8 |
@@ -598,12 +630,7 @@ try {
     $validation = Invoke-Deployment -Label 'validate-sources' -ProfilePath $profilePath -Switches '-ValidateSources', '-TestMode'
     Invoke-AcceptanceCheck $report 'Source validation succeeds' { Assert-ExitCode $validation 0 }
     Invoke-AcceptanceCheck $report 'Source validation reports the three applications' {
-        foreach ($application in $applications) {
-            # "name [healthy sources/sources]", as Get-SourceHealthReport writes it
-            $found = @($validation.ConsoleLines -match "^\s*$([regex]::Escape($application.Name)) \[\d+/\d+\]")
-            if (-not $found.Count) { throw "The report does not name $($application.Name)." }
-            "$($found[0].Trim());"
-        }
+        foreach ($application in $applications) { Assert-SourceReport -Line $validation.ConsoleLines -Name $application.Name }
     }
 } catch {
     Add-AcceptanceCheck -Report $report -Name 'The acceptance ran to its end' -Passed $false -Detail $_.Exception.Message
