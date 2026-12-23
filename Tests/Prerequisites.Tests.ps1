@@ -737,3 +737,250 @@ Describe 'Install-Chocolatey and the temporary folder of the process' {
         Test-Path -LiteralPath Env:\TMP | Should -BeFalse
     }
 }
+
+Describe 'A program that does not end' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+        $script:ShellPath = (Get-Process -Id $PID).Path
+        # Sleeps long enough to outlast every limit used here, and short enough to leave nothing
+        $script:TreeScript = Join-Path $TestDrive 'tree.ps1'
+        [System.IO.File]::WriteAllText($script:TreeScript, @'
+param([int]$Depth, [string]$Folder, [int]$ExitCode = -1)
+$me = [System.Diagnostics.Process]::GetCurrentProcess()
+[System.IO.File]::WriteAllText("$Folder\$Depth.tmp", "$PID $($me.StartTime.Ticks)")
+[System.IO.File]::Move("$Folder\$Depth.tmp", "$Folder\$Depth.id")
+if ($Depth -gt 1) {
+    $start = [System.Diagnostics.ProcessStartInfo]::new($me.MainModule.FileName,
+        "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Depth $($Depth - 1) -Folder `"$Folder`"")
+    $start.UseShellExecute = $false
+    $null = [System.Diagnostics.Process]::Start($start)
+}
+if ($ExitCode -ge 0) {
+    while (-not (Test-Path "$Folder\$($Depth - 1).id")) { [System.Threading.Thread]::Sleep(100) }
+    exit $ExitCode
+}
+[System.Threading.Thread]::Sleep(45000)
+'@)
+
+        function script:Get-TreeArgumentList {
+            param([int]$Depth, [string]$Folder, [int]$ExitCode = -1)
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script:TreeScript`"",
+            '-Depth', $Depth, '-Folder', "`"$Folder`"", '-ExitCode', $ExitCode
+        }
+
+        # Only the very processes of the tree: the start time tells an id used again apart
+        function script:Get-TreeProcess {
+            param([string]$Folder)
+            foreach ($file in Get-ChildItem -LiteralPath $Folder -Filter '*.id') {
+                $id, $ticks = (Get-Content -LiteralPath $file.FullName -Raw) -split ' '
+                $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+                if ($process -and $process.StartTime.Ticks -eq [long]$ticks) { $process }
+            }
+        }
+
+        function script:Start-Sleeper {
+            $start = [System.Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\PING.EXE", '-n 45 127.0.0.1')
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.RedirectStandardOutput = $true
+            [System.Diagnostics.Process]::Start($start)
+        }
+    }
+
+    BeforeEach {
+        $script:Messages = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Status { $script:Messages.Add("$Level|$Message") } -ModuleName Prerequisites
+        $script:Folder = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))).FullName
+    }
+
+    AfterEach {
+        Get-TreeProcess -Folder $script:Folder | ForEach-Object { $_.Kill() }
+    }
+
+    It 'is stopped at the limit with its child and grandchild, and named in a warning' {
+        # cmd, cmd and ping start in milliseconds, also on a loaded machine
+        $marker = Get-Random -Minimum 100000 -Maximum 999999
+        $root = Join-Path $script:Folder "root-$marker.cmd"
+        $started = Join-Path $script:Folder 'grandchild-started'
+        [System.IO.File]::WriteAllText($root, "@cmd /c `"%~dp0child-$marker.cmd`"`r`n")
+        [System.IO.File]::WriteAllText((Join-Path $script:Folder "child-$marker.cmd"),
+            "@echo.>`"$started`"`r`n@ping -n 45 -w $marker 127.0.0.1 >nul`r`n")
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $result = InModuleScope Prerequisites -Parameters @{ Script = $root } {
+                Invoke-ExternalProcess -FilePath $env:ComSpec -ArgumentList '/c', "`"$Script`"" -TimeoutSeconds 8
+            }
+
+            $result | Should -BeFalse
+            $watch.Elapsed.TotalSeconds | Should -BeLessThan 35
+            $started | Should -Exist
+            [System.Threading.Thread]::Sleep(500)
+            @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CommandLine -match "$marker" }).Count | Should -Be 0
+            @($script:Messages -match '^Warning\|cmd\.exe did not end within 1 minutes and was stopped').Count | Should -Be 1
+        } finally {
+            Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CommandLine -match "$marker" } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    It 'says that it could not be stopped completely when the list of processes cannot be read' {
+        Mock Get-CimInstance { throw 'no list' } -ModuleName Prerequisites
+
+        $result = InModuleScope Prerequisites {
+            Invoke-ExternalProcess -FilePath "$env:SystemRoot\System32\PING.EXE" -ArgumentList '-n', '45', '127.0.0.1' -TimeoutSeconds 1
+        }
+
+        $result | Should -BeFalse
+        @($script:Messages -match '^Warning\|PING\.EXE did not end within 1 minutes and could not be stopped completely').Count | Should -Be 1
+        Should -Invoke Get-CimInstance -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter { $OperationTimeoutSec -eq 30 }
+    }
+
+    It 'leaves alone a child whose start is later than now' {
+        $started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+        try {
+            $started.Add((Start-Sleeper))
+            [System.Threading.Thread]::Sleep(100)
+            $started.Add((Start-Sleeper))
+            $script:Listed = [pscustomobject]@{ ProcessId = $started[1].Id; CreationDate = $started[1].StartTime }
+            # As after the clock was set back
+            $script:Now = $started[0].StartTime.AddMilliseconds(20)
+            Mock Get-Date { $script:Now } -ModuleName Prerequisites
+            Mock Get-CimInstance { $script:Listed } -ModuleName Prerequisites
+
+            $complete = InModuleScope Prerequisites -Parameters @{ Root = $started[0] } { Stop-ProcessTree -Process $Root }
+
+            $complete | Should -BeTrue
+            $started[1].WaitForExit(500) | Should -BeFalse
+        } finally {
+            $started | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+        }
+    }
+
+    It 'starts again a program that found another installation running' {
+        $program = Join-Path $script:Folder 'busy.cmd'
+        [System.IO.File]::WriteAllText($program, "@if exist `"%~dp0ran`" exit /b 0`r`n@echo.>`"%~dp0ran`"`r`n@exit /b 1618`r`n")
+        Mock Start-Sleep { } -ModuleName InstallationMethods
+        Mock Write-Status { } -ModuleName InstallationMethods
+
+        InModuleScope Prerequisites -Parameters @{ Path = $program } {
+            Invoke-ExternalProcess -FilePath $Path -ArgumentList 'install' -TimeoutSeconds 30
+        } | Should -BeTrue
+
+        Should -Invoke Start-Sleep -ModuleName InstallationMethods -Times 1 -Exactly
+    }
+
+    It 'gives <Expected> for exit code <Code> with a limit' -ForEach @(
+        @{ Code = 0; Expected = $true }
+        @{ Code = 3; Expected = $false }
+    ) {
+        InModuleScope Prerequisites -Parameters @{ Code = $Code } {
+            Invoke-ExternalProcess -FilePath $env:ComSpec -ArgumentList '/c', "exit $Code" -TimeoutSeconds 30
+        } | Should -Be $Expected
+    }
+
+    It 'does not wait for a program left running, and does not stop it' {
+        $arguments = Get-TreeArgumentList -Depth 2 -Folder $script:Folder -ExitCode 0
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+
+        $result = InModuleScope Prerequisites -Parameters @{ Path = $script:ShellPath; Arguments = $arguments } {
+            Invoke-ExternalProcess -FilePath $Path -ArgumentList $Arguments -TimeoutSeconds 40
+        }
+
+        $result | Should -BeTrue
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 35
+        @(Get-TreeProcess -Folder $script:Folder).Count | Should -Be 1
+    }
+
+    It 'leaves alone a process that the list gives as a child but <Case>' -ForEach @(
+        @{ Case = 'is older than its parent'; BystanderFirst = $true; Shift = 0 }
+        @{ Case = 'started at another time'; BystanderFirst = $false; Shift = 1 }
+    ) {
+        $started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+        try {
+            $started.Add((Start-Sleeper))
+            [System.Threading.Thread]::Sleep(50)
+            $started.Add((Start-Sleeper))
+            $bystander, $root = if ($BystanderFirst) { $started[0], $started[1] } else { $started[1], $started[0] }
+            $script:RootFilter = "ParentProcessId=$($root.Id)"
+            $script:Listed = [pscustomobject]@{ ProcessId = $bystander.Id; CreationDate = $bystander.StartTime.AddSeconds($Shift) }
+            Mock Get-CimInstance { if ($Filter -eq $script:RootFilter) { $script:Listed } } -ModuleName Prerequisites
+
+            InModuleScope Prerequisites -Parameters @{ Root = $root } { Stop-ProcessTree -Process $Root } | Should -BeTrue
+
+            $root.WaitForExit(5000) | Should -BeTrue
+            $bystander.WaitForExit(500) | Should -BeFalse
+            Should -Invoke Get-CimInstance -ModuleName Prerequisites -Times 1 -Exactly
+        } finally {
+            $started | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+        }
+    }
+
+    It 'ends on a circle in the list of processes' {
+        $started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+        try {
+            $started.Add((Start-Sleeper))
+            [System.Threading.Thread]::Sleep(50)
+            $started.Add((Start-Sleeper))
+            $script:Circle = @{}
+            foreach ($pair in @(@(0, 1), @(1, 0))) {
+                $script:Circle["ParentProcessId=$($started[$pair[0]].Id)"] = [pscustomobject]@{
+                    ProcessId = $started[$pair[1]].Id; CreationDate = $started[$pair[1]].StartTime }
+            }
+            $script:Listings = 0
+            # Stops answering after a while, so that a walk that goes round fails instead of hanging
+            Mock Get-CimInstance { $script:Listings++; if ($script:Listings -le 10) { $script:Circle[$Filter] } } -ModuleName Prerequisites
+
+            InModuleScope Prerequisites -Parameters @{ Root = $started[0] } { Stop-ProcessTree -Process $Root }
+
+            $started[0].WaitForExit(5000) | Should -BeTrue
+            $started[1].WaitForExit(5000) | Should -BeTrue
+            $script:Listings | Should -Be 2
+        } finally {
+            $started | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+        }
+    }
+
+    It 'gives way to the MSI when it is the Chocolatey of PowerShell 7, as SYSTEM' {
+        $script:NeverEnds = Join-Path $script:Folder 'choco.cmd'
+        [System.IO.File]::WriteAllText($script:NeverEnds, "@echo off`r`necho.>>`"%~dp0starts`"`r`nping -n 30 127.0.0.1 >nul`r`n")
+        $script:Present = $false
+        Mock Test-SystemAccount { $true } -ModuleName Prerequisites
+        Mock Test-WinGetByNameAllowed { $false } -ModuleName Prerequisites
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $script:NeverEnds; Refusal = $null } } -ModuleName Prerequisites
+        Mock Get-PrerequisiteTimeout { if ($Operation -eq 'PowerShell7Chocolatey') { 3 } else { 60 } } -ModuleName Prerequisites
+        Mock Invoke-EnvironmentRefresh { } -ModuleName Prerequisites
+        Mock Test-PowerShell7InProgramFiles { $script:Present } -ModuleName Prerequisites
+        Mock Get-DownloadSources {
+            [pscustomobject]@{ prerequisites = [pscustomobject]@{
+                    powershell7 = [pscustomobject]@{ downloadUrl = 'https://example.invalid/ps.msi'; sha256 = 'SKIP_VALIDATION' } } }
+        } -ModuleName Prerequisites
+        Mock New-ProtectedStagingDirectory { $script:Folder } -ModuleName Prerequisites
+        Mock Remove-ProtectedStagingDirectory { } -ModuleName Prerequisites
+        Mock Invoke-WebRequest { } -ModuleName Prerequisites
+        Mock Invoke-ExternalProcess { $script:Present = $true; $true } -ModuleName Prerequisites -ParameterFilter { $FilePath -eq 'msiexec.exe' }
+
+        Install-PowerShell7 | Should -BeTrue
+
+        @($script:Messages -match '^Warning\|choco\.cmd did not end within 1 minutes').Count | Should -Be 1
+        Should -Invoke Invoke-ExternalProcess -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'msiexec.exe' }
+        @(Get-Content -LiteralPath (Join-Path $script:Folder 'starts')).Count | Should -Be 1
+    }
+
+    It 'is given a limit by every Install function' {
+        $path = Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1'
+        $tree = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+        $functions = $tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -like 'Install-*' }, $true)
+        $calls = @(foreach ($function in $functions) {
+                $function.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and
+                        $node.GetCommandName() -eq 'Invoke-ExternalProcess' }, $true)
+            })
+
+        $calls.Count | Should -BeGreaterThan 0
+        $limit = '-TimeoutSeconds \(Get-PrerequisiteTimeout -Operation '
+        @($calls | Where-Object { $_.Extent.Text -notmatch $limit }) | Should -BeNullOrEmpty
+        $short = @($calls | Where-Object { $_.Extent.Text -match "$($limit)PowerShell7Chocolatey\)" })
+        $short.Count | Should -Be 1
+        $short[0].Extent.Text | Should -Match '-FilePath \$choco '
+    }
+}

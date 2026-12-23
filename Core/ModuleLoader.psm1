@@ -97,6 +97,7 @@ $script:CommandToModuleMap = @{
     'Get-MaxParallelJobs'    = 'Core\TimeoutSettings.psm1'
     'Get-ParallelTimeout'    = 'Core\TimeoutSettings.psm1'
     'Get-PluginTimeout'      = 'Core\TimeoutSettings.psm1'
+    'Get-PrerequisiteTimeout' = 'Core\TimeoutSettings.psm1'
 
     # SecureStorage.psm1 exports
     'Protect-Data'           = 'Core\SecureStorage.psm1'

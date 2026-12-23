@@ -165,6 +165,29 @@
           "type": "string"
         }
       }
+    },
+    "prerequisites": {
+      "type": "object",
+      "description": "Time a source of a prerequisite may take before it is stopped",
+      "required": ["installerTimeoutSeconds", "powerShell7ChocolateyTimeoutSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "installerTimeoutSeconds": {
+          "type": "integer",
+          "description": "Limit of one installer source in seconds",
+          "minimum": 60,
+          "maximum": 7200
+        },
+        "powerShell7ChocolateyTimeoutSeconds": {
+          "type": "integer",
+          "description": "Limit of the Chocolatey package of PowerShell 7 in seconds",
+          "minimum": 60,
+          "maximum": 7200
+        },
+        "description": {
+          "type": "string"
+        }
+      }
     }
   },
   "$defs": {

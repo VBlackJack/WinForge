@@ -37,5 +37,10 @@
     "executionTimeoutSeconds": 30,
     "loadTimeoutSeconds": 10,
     "description": "Plugin execution timeout settings"
+  },
+  "prerequisites": {
+    "installerTimeoutSeconds": 3600,
+    "powerShell7ChocolateyTimeoutSeconds": 600,
+    "description": "3600 = 60 min per source, after the 45 min at which Chocolatey ends by itself with a proper error; 600 = 10 min for the Chocolatey package of PowerShell 7, the MSI comes after it"
   }
 }

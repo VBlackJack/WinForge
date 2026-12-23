@@ -100,6 +100,7 @@ if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinu
 
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1')
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1')
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\TimeoutSettings.psm1')
 # Installers are prepared where only administrators can change them
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
 
@@ -136,6 +137,11 @@ $script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
 # The installer of WinGet that goes to Program Files: from 7.7 the default is an MSIX package,
 # installed for one account only, which a schedule cannot use
 $script:PowerShell7InstallerType = 'wix'
+# How far the start time of a process may be from the one that the list of processes gives
+$script:ProcessStartToleranceTicks = [TimeSpan]::TicksPerMillisecond
+$script:ProcessWaitStepMilliseconds = 200
+# Stopping a program that does not end must not hang on the list of processes itself
+$script:ProcessListTimeoutSeconds = 30
 
 # The setup of Chocolatey reloads these from the registry: WinGet is refused in the folder of the machine
 $script:TemporaryFolderVariables = @('TEMP', 'TMP')
@@ -411,6 +417,109 @@ function Get-RuntimeVersionText {
     return $result
 }
 
+function Stop-ProcessTree {
+    <#
+    .SYNOPSIS
+        Stops a process that was started here, and the processes that it started.
+    .DESCRIPTION
+        Windows uses process ids again, so an id alone never decides. Each Process object keeps
+        its handle until the walk is over, so that no id of the tree is given away meanwhile.
+        Nothing is thrown: a process that cannot be judged is left alone.
+    .OUTPUTS
+        [bool] Whether every list was read and every process of the tree is stopped or gone.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][System.Diagnostics.Process]$Process)
+
+    $complete = $true
+    $held = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+    $pending = [System.Collections.Generic.Queue[System.Diagnostics.Process]]::new()
+    $pending.Enqueue($Process)
+    while ($pending.Count) {
+        $parent = $pending.Dequeue()
+        try {
+            $parentStart = $parent.StartTime
+            # Stopped before its children are listed, so that it cannot start new ones
+            try {
+                $parent.Kill()
+            } catch {
+                # Refused also for one that is ending: only one that stays is a failure
+                if (-not $parent.WaitForExit($script:ProcessWaitStepMilliseconds)) { $complete = $false }
+                Write-Verbose "Process $($parent.Id) was not stopped: $($_.Exception.Message)"
+            }
+            if ($null -eq $parentStart) {
+                $complete = $false
+                continue
+            }
+            $children = Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($parent.Id)" -OperationTimeoutSec $script:ProcessListTimeoutSeconds -ErrorAction Stop
+            foreach ($child in @($children)) {
+                # Older than its parent: of an earlier holder of the id, so no circle passes.
+                # Later than now: the clock was set back, and the comparison says nothing
+                if (-not ($child.CreationDate -gt $parentStart) -or $child.CreationDate -gt (Get-Date)) { continue }
+                try {
+                    $candidate = [System.Diagnostics.Process]::GetProcessById($child.ProcessId)
+                    $held.Add($candidate)
+                    # The handle first: the id then stays with the process whose start is read
+                    $null = $candidate.Handle
+                    $start = $candidate.StartTime
+                    if ($null -eq $start) {
+                        if (-not $candidate.HasExited) { $complete = $false }
+                    } elseif ([Math]::Abs(($start - $child.CreationDate).Ticks) -le $script:ProcessStartToleranceTicks) {
+                        $pending.Enqueue($candidate)
+                    }
+                } catch [System.ArgumentException] {
+                    Write-Verbose "Process $($child.ProcessId) has ended"
+                } catch {
+                    $complete = $false
+                    Write-Verbose "Process $($child.ProcessId) is left alone: $($_.Exception.Message)"
+                }
+            }
+        } catch {
+            $complete = $false
+            Write-Verbose "Process tree not fully stopped: $($_.Exception.Message)"
+        }
+    }
+    foreach ($candidate in $held) { $candidate.Dispose() }
+    return $complete
+}
+
+function Invoke-LimitedProcess {
+    <#
+    .SYNOPSIS
+        Runs a program and stops it, with what it started, when it does not end in time.
+    .OUTPUTS
+        [pscustomobject] ExitCode, and Stopped which says that the limit was reached.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$ArgumentList,
+        [Parameter(Mandatory)][timespan]$Limit
+    )
+
+    # -Wait would also wait for every program that this one leaves running
+    $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -NoNewWindow -PassThru
+    # Asked for at once: without it, Windows PowerShell gives no exit code
+    $null = $process.Handle
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    # In steps: PowerShell can only be stopped between two of them
+    while (-not $process.WaitForExit($script:ProcessWaitStepMilliseconds)) {
+        if ($watch.Elapsed -lt $Limit) { continue }
+
+        $parameters = @{ Program = [System.IO.Path]::GetFileName($FilePath); Minutes = [Math]::Ceiling($Limit.TotalMinutes) }
+        $message = if (Stop-ProcessTree -Process $process) {
+            Get-LogString -Key 'prerequisites.source_stopped' -DefaultValue '{Program} did not end within {Minutes} minutes and was stopped. WinForge tries the next source, if there is one.' -Parameters $parameters
+        } else {
+            Get-LogString -Key 'prerequisites.source_not_stopped' -DefaultValue '{Program} did not end within {Minutes} minutes and could not be stopped completely. WinForge tries the next source, if there is one.' -Parameters $parameters
+        }
+        Write-Status -Message $message -Level 'Warning'
+        return [pscustomobject]@{ ExitCode = $null; Stopped = $true }
+    }
+    return [pscustomobject]@{ ExitCode = $process.ExitCode; Stopped = $false }
+}
+
 function Invoke-ExternalProcess {
     <#
     .SYNOPSIS
@@ -419,6 +528,9 @@ function Invoke-ExternalProcess {
         Launches an external executable with the specified arguments, waits for completion, and
         returns a boolean indicating success based on the exit code. Optionally refreshes
         environment variables after the process exits.
+    .PARAMETER TimeoutSeconds
+        Time after which the program and what it started are stopped, and $false is returned.
+        With a limit, a program that it leaves running is not waited for. 0 sets no limit.
     #>
     [CmdletBinding()]
     param(
@@ -427,7 +539,9 @@ function Invoke-ExternalProcess {
 
         [string[]]$ArgumentList,
 
-        [switch]$RefreshEnvironment
+        [switch]$RefreshEnvironment,
+
+        [int]$TimeoutSeconds = 0
     )
 
     try {
@@ -436,7 +550,17 @@ function Invoke-ExternalProcess {
             $FilePath = [System.IO.Path]::Combine([Environment]::SystemDirectory, 'msiexec.exe')
         }
 
-        $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -Wait -NoNewWindow -PassThru
+        if ($TimeoutSeconds -eq 0) {
+            $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -Wait -NoNewWindow -PassThru
+        } else {
+            $limit = [TimeSpan]::FromSeconds($TimeoutSeconds)
+            # A source stopped at its limit can leave the Windows Installer at work on its
+            # package: the next one waits for it. A stopped run has no code, so is not run again
+            $process = Invoke-WhenInstallerIdle -BusyExitCodes $script:GeneralExitCodes.InstallInProgress -Command {
+                Invoke-LimitedProcess -FilePath $FilePath -ArgumentList $ArgumentList -Limit $limit
+            }
+            if ($process.Stopped) { return $false }
+        }
 
         if ($RefreshEnvironment) {
             Invoke-EnvironmentRefresh
@@ -608,7 +732,7 @@ function Install-Chocolatey {
             # Use Invoke-WebRequest instead of deprecated WebClient for better security
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             $ProgressPreference = 'SilentlyContinue'  # Disable progress bar for faster download
-            Invoke-WebRequest -Uri $chocoUrl -OutFile $chocoNupkg -UseBasicParsing -ErrorAction Stop
+            Invoke-WebRequest -Uri $chocoUrl -OutFile $chocoNupkg -UseBasicParsing -TimeoutSec (Get-DownloadTimeout) -ErrorAction Stop
 
             # Extract nupkg (it's just a ZIP file)
             Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.extracting') -Level 'Info'
@@ -798,7 +922,7 @@ function Install-PowerShell7 {
                 '--installer-type', $script:PowerShell7InstallerType, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
-            if ((Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -RefreshEnvironment) -and (Complete-PowerShell7Installation -Source 'WinGet')) {
+            if ((Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer) -RefreshEnvironment) -and (Complete-PowerShell7Installation -Source 'WinGet')) {
                 return $true
             }
         } catch {
@@ -813,7 +937,7 @@ function Install-PowerShell7 {
             $arguments = @('install', 'powershell-core', '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            if ((Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment) -and (Complete-PowerShell7Installation -Source 'Chocolatey')) {
+            if ((Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation PowerShell7Chocolatey) -RefreshEnvironment) -and (Complete-PowerShell7Installation -Source 'Chocolatey')) {
                 return $true
             }
         } catch {
@@ -833,7 +957,9 @@ function Install-PowerShell7 {
         $stagingPath = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp')
         $tempPath = Join-Path -Path $stagingPath -ChildPath $fileName
 
-        Invoke-WebRequest -Uri $downloadUrl -OutFile $tempPath -UseBasicParsing
+        # The progress bar of Windows PowerShell makes the download many times longer
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $tempPath -UseBasicParsing -TimeoutSec (Get-DownloadTimeout)
 
         # SHA256 checksum validation
         if ($expectedHash -and $expectedHash -ne 'SKIP_VALIDATION') {
@@ -848,7 +974,7 @@ function Install-PowerShell7 {
         }
 
         $arguments = @('/i', "`"$tempPath`"", '/qn', '/norestart', 'ADD_PATH=1', 'ENABLE_MU=1')
-        if ((Invoke-ExternalProcess -FilePath 'msiexec.exe' -ArgumentList $arguments -RefreshEnvironment) -and
+        if ((Invoke-ExternalProcess -FilePath 'msiexec.exe' -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer) -RefreshEnvironment) -and
             (Complete-PowerShell7Installation -Source 'MSI')) {
             return $true
         }
@@ -966,7 +1092,7 @@ function Install-DotNetRuntime {
             $arguments = @('install', '--id', $runtime.WingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
-            $installed = Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -RefreshEnvironment
+            $installed = Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer) -RefreshEnvironment
         }
 
         # Try Chocolatey as fallback
@@ -975,7 +1101,7 @@ function Install-DotNetRuntime {
             $arguments = @('install', $runtime.ChocolateyId, '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment
+            $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer) -RefreshEnvironment
         }
 
         if ($installed) {
@@ -1032,7 +1158,7 @@ function Install-VCRedist {
             $arguments = @('install', $vcRedist.ChocolateyId, '-y', '--no-progress')
             if ($Force) { $arguments += '--force' }
 
-            $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments
+            $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer)
         }
 
         # Try Winget as fallback
@@ -1040,7 +1166,7 @@ function Install-VCRedist {
             $arguments = @('install', '--id', $vcRedist.WingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
-            $installed = Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments
+            $installed = Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer)
         }
 
         if ($installed) {
@@ -1104,7 +1230,7 @@ function Install-JavaRuntime {
         $arguments = @('install', '--id', $javaWingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
         if ($Force) { $arguments += '--force' }
 
-        $installed = Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -RefreshEnvironment
+        $installed = Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer) -RefreshEnvironment
     }
 
     # Try Chocolatey as fallback (using version from config)
@@ -1114,7 +1240,7 @@ function Install-JavaRuntime {
         $arguments = @('install', $chocoPackage, '-y', '--no-progress')
         if ($Force) { $arguments += '--force' }
 
-        $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment
+        $installed = Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -TimeoutSeconds (Get-PrerequisiteTimeout -Operation Installer) -RefreshEnvironment
     }
 
     if ($installed) {

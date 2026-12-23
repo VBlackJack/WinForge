@@ -300,6 +300,8 @@
   "prerequisites": {
     "title": "=== Vérification des prérequis ===",
     "checking": "Vérification des prérequis...",
+    "source_stopped": "{Program} ne s'est pas terminé en {Minutes} minutes et a été arrêté. WinForge essaie la source suivante, s'il y en a une.",
+    "source_not_stopped": "{Program} ne s'est pas terminé en {Minutes} minutes et n'a pas pu être arrêté complètement. WinForge essaie la source suivante, s'il y en a une.",
     "winget": {
       "checking": "Vérification de la disponibilité de Winget...",
       "available": "Winget est disponible",

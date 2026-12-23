@@ -300,6 +300,8 @@
   "prerequisites": {
     "title": "=== Prerequisites Check ===",
     "checking": "Checking prerequisites...",
+    "source_stopped": "{Program} did not end within {Minutes} minutes and was stopped. WinForge tries the next source, if there is one.",
+    "source_not_stopped": "{Program} did not end within {Minutes} minutes and could not be stopped completely. WinForge tries the next source, if there is one.",
     "winget": {
       "checking": "Checking Winget availability...",
       "available": "Winget is available",
