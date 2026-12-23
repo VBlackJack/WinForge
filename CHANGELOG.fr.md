@@ -4,6 +4,24 @@
 
 La version de référence est définie dans `Config/version.json`. Ce document présente les changements en français. Les anciennes versions sont résumées ; leurs détails et mesures d'origine restent consultables dans l'historique Git.
 
+## [Non publié]
+
+### Modifié
+
+- L'application ne lance PowerShell 7 que depuis `C:\Program Files\PowerShell\7`, sinon elle utilise Windows PowerShell. Un déploiement en ligne de commande ne continue lui aussi que dans ce PowerShell 7. Un PowerShell 7 installé depuis le Microsoft Store, ou par WinGet pour un seul compte, n'est plus lancé. Pour retrouver PowerShell 7, cliquez sur **Installer les outils** sur la page **Prérequis**. La page et le journal de l'application disent quand il manque.
+
+### Sécurité
+
+- Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
+- Une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
+- Les liens, les journaux et les dossiers sont ouverts avec les droits du bureau. Quand WinForge ne peut pas savoir à qui est le bureau, il n'ouvre rien et affiche l'adresse ou le chemin, pour que vous l'ouvriez vous-même. Quand WinForge s'exécute avec un autre compte que celui du bureau, il les ouvre toujours lui-même, dans ce compte.
+
+### Corrigé
+
+- Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
+- L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
+- Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
+
 ## [2026122301] - 2026-12-23
 
 ### Avant de mettre à jour

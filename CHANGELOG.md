@@ -4,6 +4,24 @@
 
 Note: the framework version source of truth is `Config/version.json`. Launchers and GUI read this value dynamically.
 
+## [Unreleased]
+
+### Changed
+
+- The application starts PowerShell 7 only from `C:\Program Files\PowerShell\7`, else it uses Windows PowerShell. A command-line deployment also continues only in that PowerShell 7. A PowerShell 7 installed from the Microsoft Store, or by WinGet for one account, is no longer started. To get PowerShell 7 back, click **Install tools** on the **Prerequisites** page. The page and the log of the application say when it is missing.
+
+### Security
+
+- An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
+- An installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
+- Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it still opens them itself, in that account.
+
+### Fixed
+
+- A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
+- Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
+- Accents in the messages that the installation scripts give back to the application are no longer lost.
+
 ## [2026122301] - 2026-12-23
 
 ### Before you update

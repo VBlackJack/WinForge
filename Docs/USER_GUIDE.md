@@ -33,9 +33,10 @@ WinForge starts on a new PC without any runtime already installed. On the **Prer
 - **Runtimes**: one line per runtime, with its state and, for .NET, the end of support. The runtimes that are needed by default, still supported and not found are ticked: .NET Desktop Runtime 10 and the Visual C++ redistributables. Tick or untick, then **Install selected runtimes**.
 - A line marked **Could not be checked** means the detection failed or was refused, not that the runtime is absent. **Check Status** looks again at the PC itself, so a runtime installed or removed outside WinForge is seen.
 - **Tools**: **Install tools** installs Chocolatey and PowerShell 7. It is disabled when both are there. Only WinGet is required to install applications; scheduled deployments also need PowerShell 7. WinGet comes with "App Installer" from the Microsoft Store; WinForge does not install it.
+- WinForge uses PowerShell 7 only from `C:\Program Files\PowerShell\7`. A PowerShell 7 from the Microsoft Store, or installed for one account, is not started. Without it, applications still install, with Windows PowerShell; schedules and `-Parallel` need it. To get it back, click **Install tools**. If the page still says it is missing, install PowerShell 7 for all users with the MSI package from Microsoft.
 - Chocolatey marked **Refused** was found but is not run: a standard user could change it, it is not on a fixed drive of the PC, or it is reached through a link. The page shows the reason and what an administrator must do, for example remove rights on a folder or take that folder out of PATH. WinGet and the other sources keep working.
 
-The command-line deployment installs Chocolatey, PowerShell 7, the default runtimes and Java without asking. Started in Windows PowerShell, it then continues in PowerShell 7. Add `-SkipPrerequisites` to install none of them. It no longer installs .NET 6, 8 or 9: add `DotNetDesktopRuntime8` to a profile to get .NET 8, whose support ended on 2026-11-10.
+The command-line deployment installs Chocolatey, PowerShell 7, the default runtimes and Java without asking. Started in Windows PowerShell, it then continues in PowerShell 7 when it is in `C:\Program Files\PowerShell\7`. Add `-SkipPrerequisites` to install none of them. It no longer installs .NET 6, 8 or 9: add `DotNetDesktopRuntime8` to a profile to get .NET 8, whose support ended on 2026-11-10.
 
 ## Profiles
 - `Base`: Core apps and utilities.
@@ -163,6 +164,7 @@ On the **Applications** page:
 - **Scan for Updates** looks for updates. **Select updates** then ticks the applications that have one.
 - **Selection file** exports the selection to a file, or imports one.
 - After an operation, the summary names what failed and why. **Retry failed** runs those items again. **Execution history** keeps the results.
+- An installation resumed or retried runs only when the application is still the same in the catalog. Otherwise the message asks you to select it again on the **Applications** page.
 - **Installed, WinForge cannot update it** means that no source of the catalog can update this copy. When the reason is known, for example a pinned package, it is shown instead. Otherwise, use the updater of the application.
 - Only one operation runs at a time. Closing WinForge during work asks first. WinForge opens once per session.
 - **Update profile** keeps the previous profile file as a `.bak` file.
@@ -255,6 +257,8 @@ For contributors, the source repository (not the release archive) also contains 
 - In an elevated session, the installers that WinForge downloads itself (direct downloads, the Chocolatey package, the PowerShell 7 MSI) are prepared in a new folder of `%ProgramFiles%\WinForge-staging` that only administrators can change, and deleted afterwards. If WinForge cannot prepare this folder, it runs nothing. After each EXE or ZIP installer that WinForge downloads itself, its temporary folder stays, in case a program it started still uses it. Only administrators and the account that ran it can read it, and a later run that downloads an installer removes it once it is more than a day old.
 - WinForge runs as administrator and, to detect applications, starts tools found through PATH (winget, git, python, node, dotnet, java, code, codex, claude and others), including those stored in folders of your own account. A program without administrator rights that can already change one of these folders, or the WinForge folder, can therefore get its code run as administrator at the next scan. Extract WinForge into a folder that only administrators can change, for example under `C:\Program Files`, and do not run it on an account where you do not trust every program.
 - On a PC without Chocolatey, a folder of PATH that ordinary users can write to can make an application read as already installed, so it is skipped.
+- In an elevated session, the application, the deployment script and the workbench load PowerShell modules only from the folders of the PC. A module installed for your account only is not loaded.
+- Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it opens them itself, in that account.
 
 ## Other Known Limits
 
