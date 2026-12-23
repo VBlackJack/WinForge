@@ -374,8 +374,10 @@ function Test-StoreAppDetection {
         }
     }
 
-    # Check by PackageName
-    if ($App.Detection.PackageName -and $list -match [regex]::Escape($App.Detection.PackageName)) {
+    # Check by PackageName, which an entry saved by the editor may not hold
+    $detection = $App.PSObject.Properties['Detection']
+    $packageName = if ($detection -and $detection.Value) { $detection.Value.PSObject.Properties['PackageName'] }
+    if ($packageName -and $packageName.Value -and $list -match [regex]::Escape($packageName.Value)) {
         return $true
     }
 

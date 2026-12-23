@@ -213,18 +213,23 @@ if ($ValidateWinget -or $ValidateChocolatey) {
             $hasValidSource = $false
             $appErrors = @()
 
+            # Added and imported entries omit the sources they do not use
+            $winget = Get-OptionalTextValue -Object $app.Sources -PropertyName 'Winget'
+            $chocoId = Get-OptionalTextValue -Object $app.Sources -PropertyName 'Chocolatey'
+            $directUrl = Get-OptionalTextValue -Object $app.Sources -PropertyName 'DirectUrl'
+
             # Test Winget
-            if ($canValidateWinget -and $app.Sources.Winget) {
-                Write-Host "  Testing $($app.Name) [Winget: $($app.Sources.Winget)]..." -NoNewline
+            if ($canValidateWinget -and $winget) {
+                Write-Host "  Testing $($app.Name) [Winget: $winget]..." -NoNewline
                 try {
-                    $result = winget search --id $app.Sources.Winget --exact 2>&1 | Out-String
-                    if ($LASTEXITCODE -eq 0 -and $result -like "*$($app.Sources.Winget)*") {
+                    $result = winget search --id $winget --exact 2>&1 | Out-String
+                    if ($LASTEXITCODE -eq 0 -and $result -like "*$winget*") {
                         Write-Host " ✅" -ForegroundColor Green
                         $hasValidSource = $true
                     }
                     else {
                         Write-Host " ❌" -ForegroundColor Red
-                        $appErrors += "Winget ID not found: $($app.Sources.Winget)"
+                        $appErrors += "Winget ID not found: $winget"
                     }
                 }
                 catch {
@@ -234,17 +239,17 @@ if ($ValidateWinget -or $ValidateChocolatey) {
             }
 
             # Test Chocolatey
-            if ($canValidateChoco -and $app.Sources.Chocolatey) {
-                Write-Host "  Testing $($app.Name) [Choco: $($app.Sources.Chocolatey)]..." -NoNewline
+            if ($canValidateChoco -and $chocoId) {
+                Write-Host "  Testing $($app.Name) [Choco: $chocoId]..." -NoNewline
                 try {
-                    $result = & $choco.Program search $app.Sources.Chocolatey --exact --limit-output 2>&1
+                    $result = & $choco.Program search $chocoId --exact --limit-output 2>&1
                     if ($LASTEXITCODE -eq 0 -and $result) {
                         Write-Host " ✅" -ForegroundColor Green
                         $hasValidSource = $true
                     }
                     else {
                         Write-Host " ❌" -ForegroundColor Red
-                        $appErrors += "Chocolatey package not found: $($app.Sources.Chocolatey)"
+                        $appErrors += "Chocolatey package not found: $chocoId"
                     }
                 }
                 catch {
@@ -254,7 +259,7 @@ if ($ValidateWinget -or $ValidateChocolatey) {
             }
 
             # Check DirectUrl
-            if ($app.Sources.DirectUrl) {
+            if ($directUrl) {
                 $hasValidSource = $true
             }
 
@@ -395,11 +400,15 @@ if ($GenerateReport) {
 "@
 
     foreach ($app in $allApps) {
+        $winget = Get-OptionalTextValue -Object $app.Sources -PropertyName 'Winget'
+        $chocoId = Get-OptionalTextValue -Object $app.Sources -PropertyName 'Chocolatey'
+        $store = Get-OptionalTextValue -Object $app.Sources -PropertyName 'Store'
+        $directUrl = Get-OptionalTextValue -Object $app.Sources -PropertyName 'DirectUrl'
         $sources = @()
-        if ($app.Sources.Winget) { $sources += "<span class='source'>Winget</span>" }
-        if ($app.Sources.Chocolatey) { $sources += "<span class='source'>Choco</span>" }
-        if ($app.Sources.Store) { $sources += "<span class='source'>Store</span>" }
-        if ($app.Sources.DirectUrl) { $sources += "<span class='source'>DirectUrl</span>" }
+        if ($winget) { $sources += "<span class='source'>Winget</span>" }
+        if ($chocoId) { $sources += "<span class='source'>Choco</span>" }
+        if ($store) { $sources += "<span class='source'>Store</span>" }
+        if ($directUrl) { $sources += "<span class='source'>DirectUrl</span>" }
 
         $tags = ($app.Tags | ForEach-Object { "<span class='tag'>$_</span>" }) -join " "
 

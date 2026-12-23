@@ -138,6 +138,12 @@
   <data name="Undo_ActionRedone" xml:space="preserve">
     <value>Rétabli : {0}</value>
   </data>
+  <data name="Undo_UndoFailed" xml:space="preserve">
+    <value>Impossible d'annuler : {0}</value>
+  </data>
+  <data name="Undo_RedoFailed" xml:space="preserve">
+    <value>Impossible de rétablir : {0}</value>
+  </data>
   <data name="Undo_Action" xml:space="preserve">
     <value>action</value>
   </data>
@@ -1994,6 +2000,12 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   </data>
   <data name="AppCatalog_ImportError" xml:space="preserve">
     <value>Échec de l'import : {0}</value>
+  </data>
+  <data name="AppCatalog_ImportSkipped" xml:space="preserve">
+    <value>Ignorées : {0}</value>
+  </data>
+  <data name="AppCatalog_ImportReasonsTruncated" xml:space="preserve">
+    <value>Seules les {0} premières raisons sont affichées, sur {1}.</value>
   </data>
   <data name="AppCatalog_ExportSuccess" xml:space="preserve">
     <value>{0} applications exportées avec succès</value>

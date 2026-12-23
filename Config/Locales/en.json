@@ -2205,7 +2205,10 @@
     },
     "import": {
       "file_not_found": "File not found: {Path}",
-      "no_applications": "No Applications found in import file"
+      "no_applications": "No Applications found in import file",
+      "invalid_entry": "Invalid app '{AppId}': {Reasons}",
+      "not_an_object": "The entry is not an application definition",
+      "nothing_accepted": "No application of the import file was accepted: the catalog is unchanged"
     },
     "export": {
       "failed": "Export failed: {Error}"

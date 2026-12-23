@@ -119,6 +119,31 @@ public interface IApplicationDatabaseService
 }
 
 /// <summary>
+/// Access to the entries as the catalogue stores them, with the fields the editor model
+/// does not carry. Undo and redo need them.
+/// </summary>
+public interface IStoredApplicationStore
+{
+    /// <summary>
+    /// Gets the stored JSON of an entry.
+    /// </summary>
+    /// <param name="appId">Application identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The entry, or null when there is none.</returns>
+    Task<string?> GetStoredEntryAsync(string appId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes back a stored entry, without rebuilding it.
+    /// </summary>
+    /// <param name="appId">Application identifier.</param>
+    /// <param name="entryJson">JSON returned by <see cref="GetStoredEntryAsync"/>.</param>
+    /// <param name="replaceExisting">True to overwrite the entry now held under this ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Result of the write, with the reason of a failure.</returns>
+    Task<ApplicationSaveResult> RestoreStoredEntryAsync(string appId, string entryJson, bool replaceExisting = false, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Result of a save operation.
 /// </summary>
 public record ApplicationSaveResult(

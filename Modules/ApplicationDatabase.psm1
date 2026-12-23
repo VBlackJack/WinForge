@@ -330,11 +330,12 @@ function Get-AllApplications {
             $include = $false
         }
 
-        if ($Tag -and $app.Tags -notcontains $Tag) {
+        # An entry may omit these two, and reading a missing property throws under StrictMode
+        if ($Tag -and (Get-ObjectPropertyValue -InputObject $app -PropertyName 'Tags') -notcontains $Tag) {
             $include = $false
         }
 
-        if ($Verified -and -not $app.Verified) {
+        if ($Verified -and -not (Get-ObjectPropertyValue -InputObject $app -PropertyName 'Verified')) {
             $include = $false
         }
 
@@ -578,15 +579,21 @@ function Test-ApplicationSources {
             Errors      = @()
         }
 
+        # Added and imported entries omit the sources they do not use
+        $sources = Get-ObjectPropertyValue -InputObject $app -PropertyName 'Sources'
+        $wingetId = Get-ObjectPropertyValue -InputObject $sources -PropertyName 'Winget'
+        $chocoId = Get-ObjectPropertyValue -InputObject $sources -PropertyName 'Chocolatey'
+        $directUrl = Get-ObjectPropertyValue -InputObject $sources -PropertyName 'DirectUrl'
+
         # Test Winget
-        if ($app.Sources.Winget) {
+        if ($wingetId) {
             try {
-                $wingetResult = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('search', '--id', $app.Sources.Winget, '--exact')
+                $wingetResult = Invoke-NativeCommandUtf8 -FilePath 'winget' -ArgumentList @('search', '--id', $wingetId, '--exact')
                 $wingetTest = $wingetResult.Output
                 # Winget returns 0 even when ID not found, must check output content
-                $result.WingetValid = ($wingetResult.ExitCode -eq 0 -and $wingetTest -match [regex]::Escape($app.Sources.Winget))
+                $result.WingetValid = ($wingetResult.ExitCode -eq 0 -and $wingetTest -match [regex]::Escape($wingetId))
                 if (-not $result.WingetValid) {
-                    $result.Errors += (Get-LogString 'database.validate.winget_not_found' @{ WingetId = $app.Sources.Winget })
+                    $result.Errors += (Get-LogString 'database.validate.winget_not_found' @{ WingetId = $wingetId })
                 }
             }
             catch {
@@ -599,19 +606,19 @@ function Test-ApplicationSources {
         }
 
         # Test Chocolatey
-        if ($app.Sources.Chocolatey -and $choco.Refusal) {
+        if ($chocoId -and $choco.Refusal) {
             # Not checked: the package is neither found nor missing
             $result.ChocoValid = $null
             $result.Errors += $choco.Refusal
         }
-        elseif ($app.Sources.Chocolatey) {
+        elseif ($chocoId) {
             try {
                 if (-not $choco.Program) { throw (Get-LogString 'install.method.choco_unavailable') }
-                $chocoResult = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @('search', $app.Sources.Chocolatey, '--exact', '--limit-output')
+                $chocoResult = Invoke-NativeCommandUtf8 -FilePath $choco.Program -ArgumentList @('search', $chocoId, '--exact', '--limit-output')
                 $chocoTest = $chocoResult.Output
                 $result.ChocoValid = ($chocoResult.ExitCode -eq 0 -and $chocoTest)
                 if (-not $result.ChocoValid) {
-                    $result.Errors += (Get-LogString 'database.validate.choco_not_found' @{ ChocoId = $app.Sources.Chocolatey })
+                    $result.Errors += (Get-LogString 'database.validate.choco_not_found' @{ ChocoId = $chocoId })
                 }
             }
             catch {
@@ -627,7 +634,7 @@ function Test-ApplicationSources {
         $result.StoreValid = $null
 
         # Determine if all sources are valid
-        $hasAnySource = ($result.WingetValid -eq $true) -or ($result.ChocoValid -eq $true) -or $app.Sources.DirectUrl
+        $hasAnySource = ($result.WingetValid -eq $true) -or ($result.ChocoValid -eq $true) -or $directUrl
         $result.AllValid = $hasAnySource
 
         $results += $result
@@ -652,6 +659,24 @@ function Reset-DatabaseCache {
 
     $Script:DatabaseCache = $null
     Write-Verbose (Get-LogString 'database.cache.cleared')
+}
+
+function Get-SourceCount {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Applications,
+
+        [Parameter(Mandatory)]
+        [string]$Source
+    )
+
+    return @($Applications | Where-Object {
+            $sources = Get-ObjectPropertyValue -InputObject $_ -PropertyName 'Sources'
+            Get-ObjectPropertyValue -InputObject $sources -PropertyName $Source
+        }).Count
 }
 
 <#
@@ -679,11 +704,11 @@ function Get-DatabaseStatistics {
         TotalApplications  = $database.TotalApplications
         TotalCategories    = ($database.Categories.PSObject.Properties | Measure-Object).Count
         TotalTags          = ($database.Tags.PSObject.Properties | Measure-Object).Count
-        VerifiedApps       = ($allApplications | Where-Object { $_.Verified } | Measure-Object).Count
-        AppsWithWinget     = ($allApplications | Where-Object { $_.Sources.Winget } | Measure-Object).Count
-        AppsWithChocolatey = ($allApplications | Where-Object { $_.Sources.Chocolatey } | Measure-Object).Count
-        AppsWithStore      = ($allApplications | Where-Object { $_.Sources.Store } | Measure-Object).Count
-        AppsWithDirectUrl  = ($allApplications | Where-Object { $_.Sources.DirectUrl } | Measure-Object).Count
+        VerifiedApps       = ($allApplications | Where-Object { Get-ObjectPropertyValue -InputObject $_ -PropertyName 'Verified' } | Measure-Object).Count
+        AppsWithWinget     = Get-SourceCount -Applications $allApplications -Source 'Winget'
+        AppsWithChocolatey = Get-SourceCount -Applications $allApplications -Source 'Chocolatey'
+        AppsWithStore      = Get-SourceCount -Applications $allApplications -Source 'Store'
+        AppsWithDirectUrl  = Get-SourceCount -Applications $allApplications -Source 'DirectUrl'
     }
 
     return $stats
@@ -871,6 +896,12 @@ function Get-ObjectPropertyValue {
         return $DefaultValue
     }
 
+    # A [PSCustomObject] parameter also lets a hashtable through, whose keys are not properties.
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        if ($InputObject.Contains($PropertyName)) { return $InputObject[$PropertyName] }
+        return $DefaultValue
+    }
+
     $property = $InputObject.PSObject.Properties[$PropertyName]
     if ($null -eq $property) {
         return $DefaultValue
@@ -954,6 +985,54 @@ function ConvertTo-ComparableApplicationJson {
     return $copy | ConvertTo-Json -Depth 20 -Compress
 }
 
+# The installation engine reads the four source keys directly, under StrictMode: an entry
+# that omits one cannot be installed. Unused keys are stored as null, as supplied entries do.
+function Complete-ApplicationSources {
+    param(
+        [Parameter()]
+        [object]$Sources
+    )
+
+    $complete = if ($Sources -is [PSCustomObject]) { $Sources } else { [PSCustomObject]@{} }
+    foreach ($name in @('Winget', 'Chocolatey', 'Store', 'DirectUrl')) {
+        if (-not $complete.PSObject.Properties[$name]) {
+            $complete | Add-Member -NotePropertyName $name -NotePropertyValue $null
+        }
+    }
+
+    return $complete
+}
+
+# An imported file holds only the fields its writer used, while the catalogue readers
+# expect the others. Values the file does hold are kept.
+function Complete-ApplicationEntry {
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Entry
+    )
+
+    $defaults = [ordered]@{
+        Description             = ''
+        DefaultPriority         = 50
+        DefaultRequired         = $false
+        Detection               = $null
+        EnvironmentRestrictions = @()
+        Tags                    = @()
+        LastVerified            = ''
+        Verified                = $false
+        Homepage                = ''
+    }
+
+    foreach ($name in $defaults.Keys) {
+        if ($null -eq (Get-ObjectPropertyValue -InputObject $Entry -PropertyName $name)) {
+            $Entry | Add-Member -NotePropertyName $name -NotePropertyValue $defaults[$name] -Force
+        }
+    }
+
+    $sources = Complete-ApplicationSources -Sources (Get-ObjectPropertyValue -InputObject $Entry -PropertyName 'Sources')
+    $Entry | Add-Member -NotePropertyName 'Sources' -NotePropertyValue $sources -Force
+}
+
 function New-ApplicationDatabaseEntry {
     param(
         [Parameter(Mandatory)]
@@ -963,11 +1042,12 @@ function New-ApplicationDatabaseEntry {
         [object]$ExistingApplication
     )
 
+    # A new entry keeps every field it is given: a duplicate carries some that no editor shows
     $entry = if ($null -ne $ExistingApplication) {
         Copy-JsonObject -InputObject $ExistingApplication
     }
     else {
-        [PSCustomObject]@{}
+        Copy-JsonObject -InputObject $Application
     }
 
     if ($entry.PSObject.Properties['AppId']) {
@@ -977,7 +1057,7 @@ function New-ApplicationDatabaseEntry {
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'Name' -Value (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Name' -DefaultValue '')
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'Category' -Value (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Category' -DefaultValue '')
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'Description' -Value (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Description' -DefaultValue '')
-    Set-JsonObjectProperty -InputObject $entry -PropertyName 'Sources' -Value (Copy-JsonObject -InputObject (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Sources' -DefaultValue ([PSCustomObject]@{})))
+    Set-JsonObjectProperty -InputObject $entry -PropertyName 'Sources' -Value (Complete-ApplicationSources -Sources (Copy-JsonObject -InputObject (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Sources')))
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'Detection' -Value (Copy-JsonObject -InputObject (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Detection'))
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'DefaultPriority' -Value (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'DefaultPriority' -DefaultValue 50)
     Set-JsonObjectProperty -InputObject $entry -PropertyName 'DefaultRequired' -Value (Get-ObjectPropertyValue -InputObject $Application -PropertyName 'DefaultRequired' -DefaultValue $false)
@@ -1005,7 +1085,7 @@ function New-ApplicationDatabaseEntry {
         if (-not [string]::IsNullOrWhiteSpace([string]$property.Value)) {
             Set-JsonObjectProperty -InputObject $entry -PropertyName $name -Value $property.Value
         }
-        elseif (-not [string]::IsNullOrWhiteSpace([string](Get-ObjectPropertyValue -InputObject $entry -PropertyName $name))) {
+        elseif ($null -eq $ExistingApplication -or -not [string]::IsNullOrWhiteSpace([string](Get-ObjectPropertyValue -InputObject $entry -PropertyName $name))) {
             $entry.PSObject.Properties.Remove($name)
         }
     }
@@ -1387,38 +1467,47 @@ function Test-ApplicationConfiguration {
 
     $errors = @()
 
+    # Stored and imported entries omit the fields they do not use, and reading a missing
+    # property throws under StrictMode: every field is read through the helper.
+    $appId = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'AppId')
+    $name = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Name')
+    $category = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Category')
+    $homepage = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Homepage')
+    $priority = Get-ObjectPropertyValue -InputObject $Application -PropertyName 'DefaultPriority'
+    $sources = Get-ObjectPropertyValue -InputObject $Application -PropertyName 'Sources'
+    $directUrl = [string](Get-ObjectPropertyValue -InputObject $sources -PropertyName 'DirectUrl')
+
     # Validate AppId
-    if ([string]::IsNullOrWhiteSpace($Application.AppId)) {
+    if ([string]::IsNullOrWhiteSpace($appId)) {
         $errors += [PSCustomObject]@{ Field = 'AppId'; Message = (Get-LogString 'database.validation.appid_required') }
     }
-    elseif ($Application.AppId -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-_]*$') {
+    elseif ($appId -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-_]*$') {
         $errors += [PSCustomObject]@{ Field = 'AppId'; Message = (Get-LogString 'database.validation.appid_format') }
     }
     elseif ($IsNew) {
         # Check uniqueness for new applications
-        $existing = Get-ApplicationById -AppId $Application.AppId
+        $existing = Get-ApplicationById -AppId $appId
         if ($null -ne $existing) {
-            $errors += [PSCustomObject]@{ Field = 'AppId'; Message = (Get-LogString 'database.validation.appid_exists' @{ AppId = $Application.AppId }) }
+            $errors += [PSCustomObject]@{ Field = 'AppId'; Message = (Get-LogString 'database.validation.appid_exists' @{ AppId = $appId }) }
         }
     }
 
     # Validate Name
-    if ([string]::IsNullOrWhiteSpace($Application.Name)) {
+    if ([string]::IsNullOrWhiteSpace($name)) {
         $errors += [PSCustomObject]@{ Field = 'Name'; Message = (Get-LogString 'database.validation.name_required') }
     }
 
     # Validate Category
-    if ([string]::IsNullOrWhiteSpace($Application.Category)) {
+    if ([string]::IsNullOrWhiteSpace($category)) {
         $errors += [PSCustomObject]@{ Field = 'Category'; Message = (Get-LogString 'database.validation.category_required') }
     }
 
     # Validate Sources
     $hasSources = $false
-    if ($Application.Sources) {
-        if (-not [string]::IsNullOrWhiteSpace($Application.Sources.Winget)) { $hasSources = $true }
-        if (-not [string]::IsNullOrWhiteSpace($Application.Sources.Chocolatey)) { $hasSources = $true }
-        if (-not [string]::IsNullOrWhiteSpace($Application.Sources.Store)) { $hasSources = $true }
-        if (-not [string]::IsNullOrWhiteSpace($Application.Sources.DirectUrl)) { $hasSources = $true }
+    foreach ($sourceName in @('Winget', 'Chocolatey', 'Store', 'DirectUrl')) {
+        if (-not [string]::IsNullOrWhiteSpace([string](Get-ObjectPropertyValue -InputObject $sources -PropertyName $sourceName))) {
+            $hasSources = $true
+        }
     }
 
     $installMethod = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'InstallMethod')
@@ -1427,21 +1516,17 @@ function Test-ApplicationConfiguration {
     }
 
     # Validate DirectUrl format if provided
-    if ($Application.Sources -and -not [string]::IsNullOrWhiteSpace($Application.Sources.DirectUrl)) {
-        if ($Application.Sources.DirectUrl -notmatch '^https?://') {
-            $errors += [PSCustomObject]@{ Field = 'Sources.DirectUrl'; Message = (Get-LogString 'database.validation.directurl_format') }
-        }
+    if (-not [string]::IsNullOrWhiteSpace($directUrl) -and $directUrl -notmatch '^https?://') {
+        $errors += [PSCustomObject]@{ Field = 'Sources.DirectUrl'; Message = (Get-LogString 'database.validation.directurl_format') }
     }
 
     # Validate Homepage format if provided
-    if (-not [string]::IsNullOrWhiteSpace($Application.Homepage)) {
-        if ($Application.Homepage -notmatch '^https?://') {
-            $errors += [PSCustomObject]@{ Field = 'Homepage'; Message = (Get-LogString 'database.validation.homepage_format') }
-        }
+    if (-not [string]::IsNullOrWhiteSpace($homepage) -and $homepage -notmatch '^https?://') {
+        $errors += [PSCustomObject]@{ Field = 'Homepage'; Message = (Get-LogString 'database.validation.homepage_format') }
     }
 
     # Validate Priority
-    if ($Application.DefaultPriority -and ($Application.DefaultPriority -lt $script:MinimumPriority -or $Application.DefaultPriority -gt $script:MaximumPriority)) {
+    if ($priority -and ($priority -lt $script:MinimumPriority -or $priority -gt $script:MaximumPriority)) {
         $errors += [PSCustomObject]@{ Field = 'DefaultPriority'; Message = (Get-LogString 'database.validation.priority_range' @{ Minimum = $script:MinimumPriority; Maximum = $script:MaximumPriority }) }
     }
 
@@ -1478,7 +1563,10 @@ function Set-Application {
 
     # Validate unless Force
     if (-not $Force) {
-        $existing = Get-ApplicationById -AppId $Application.AppId
+        $requestedId = [string](Get-ObjectPropertyValue -InputObject $Application -PropertyName 'AppId')
+        if (-not [string]::IsNullOrWhiteSpace($requestedId)) {
+            $existing = Get-ApplicationById -AppId $requestedId
+        }
         $validation = Test-ApplicationConfiguration -Application $Application -IsNew:($null -eq $existing)
 
         if (-not $validation.IsValid) {
@@ -1655,6 +1743,73 @@ function Remove-Application {
 
 <#
 .SYNOPSIS
+    Puts a stored entry back exactly as it was
+.DESCRIPTION
+    Set-Application rebuilds an entry from the fields it manages. Undo and redo need
+    the whole entry, so it is written back as given.
+.PARAMETER AppId
+    The application ID of the entry
+.PARAMETER Entry
+    The entry as the catalogue held it
+.PARAMETER Replace
+    Overwrites the entry now held under the ID, to undo or redo an edit
+.EXAMPLE
+    Restore-Application -AppId 'MyApp' -Entry $storedEntry
+#>
+function Restore-Application {
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$AppId,
+
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Entry,
+
+        [Parameter()]
+        [switch]$Replace
+    )
+
+    try {
+        $database = Get-ApplicationDatabase -ForceReload
+        if ($null -eq $database) {
+            return [PSCustomObject]@{
+                Success = $false
+                Error = (Get-LogString 'database.load.failed_short')
+            }
+        }
+
+        $apps = [ordered]@{}
+        foreach ($prop in $database.Applications.PSObject.Properties) {
+            $apps[$prop.Name] = $prop.Value
+        }
+
+        # An application added since under the same ID is not overwritten
+        if (-not $Replace -and $apps.Contains($AppId)) {
+            return [PSCustomObject]@{
+                Success = $false
+                Error = (Get-LogString 'database.validation.appid_exists' @{ AppId = $AppId })
+            }
+        }
+
+        $apps[$AppId] = $Entry
+        $result = Save-ApplicationDatabase -Applications $apps -CreateBackup
+
+        return [PSCustomObject]@{
+            Success = $result.Success
+            Error = Get-ObjectPropertyValue -InputObject $result -PropertyName 'Error'
+        }
+    }
+    catch {
+        return [PSCustomObject]@{
+            Success = $false
+            Error = $_.Exception.Message
+        }
+    }
+}
+
+<#
+.SYNOPSIS
     Imports applications from a JSON file
 .DESCRIPTION
     Imports applications from an external JSON file into the database
@@ -1687,7 +1842,7 @@ function Import-ApplicationsFromFile {
 
         # Read import file
         $importContent = Get-Content -Path $Path -Raw -Encoding UTF8 | ConvertFrom-Json
-        $importApps = $importContent.Applications
+        $importApps = Get-ObjectPropertyValue -InputObject $importContent -PropertyName 'Applications'
 
         if ($null -eq $importApps) {
             return [PSCustomObject]@{
@@ -1696,12 +1851,21 @@ function Import-ApplicationsFromFile {
             }
         }
 
-        # Load current database
-        $database = Get-ApplicationDatabase -ForceReload
-        $apps = [ordered]@{}
+        # Without the current catalogue, saving would keep the imported applications only.
+        # The reason is returned, so the loader's own error record is not wanted.
+        $database = Get-ApplicationDatabase -ForceReload -ErrorAction SilentlyContinue
+        if ($null -eq $database) {
+            return [PSCustomObject]@{
+                Success = $false
+                Error = (Get-LogString 'database.load.failed_short')
+            }
+        }
 
-        if ($Mode -ne 'ReplaceAll' -and $null -ne $database) {
-            foreach ($prop in $database.Applications.PSObject.Properties) {
+        # Read in every mode: a file that holds no catalogue fails here, before any write
+        $storedApps = @($database.Applications.PSObject.Properties)
+        $apps = [ordered]@{}
+        if ($Mode -ne 'ReplaceAll') {
+            foreach ($prop in $storedApps) {
                 $apps[$prop.Name] = $prop.Value
             }
         }
@@ -1716,30 +1880,58 @@ function Import-ApplicationsFromFile {
             $appId = $prop.Name
             $app = $prop.Value
 
-            # Validate
-            $app | Add-Member -NotePropertyName 'AppId' -NotePropertyValue $appId -Force
-            $validation = Test-ApplicationConfiguration -Application $app
+            # Each entry is judged alone: a malformed one must not stop the others
+            $reasons = @()
+            try {
+                if ($app -isnot [PSCustomObject]) {
+                    $reasons = @(Get-LogString 'database.import.not_an_object')
+                }
+                else {
+                    $app | Add-Member -NotePropertyName 'AppId' -NotePropertyValue $appId -Force
+                    $validation = Test-ApplicationConfiguration -Application $app
+                    if (-not $validation.IsValid) {
+                        $reasons = @($validation.Errors.Message)
+                    }
+                }
+            }
+            catch {
+                $reasons = @($_.Exception.Message)
+            }
 
-            if (-not $validation.IsValid) {
-                $errors += "Invalid app '$appId': $($validation.Errors.Message -join ', ')"
+            if ($reasons.Count -gt 0) {
+                $errors += Get-LogString 'database.import.invalid_entry' @{ AppId = $appId; Reasons = ($reasons -join ', ') }
                 $skipped++
                 continue
             }
 
-            $exists = $apps.ContainsKey($appId)
+            Complete-ApplicationEntry -Entry $app
+
+            $exists = $apps.Contains($appId)
 
             if ($exists) {
                 if ($Mode -eq 'Merge') {
                     $skipped++
                 }
                 else {
-                    $apps[$appId] = $prop.Value
+                    $apps[$appId] = $app
                     $updated++
                 }
             }
             else {
-                $apps[$appId] = $prop.Value
+                $apps[$appId] = $app
                 $added++
+            }
+        }
+
+        # Replacing everything with nothing would empty the catalogue
+        if ($Mode -eq 'ReplaceAll' -and $apps.Count -eq 0) {
+            return [PSCustomObject]@{
+                Success = $false
+                Added = 0
+                Updated = 0
+                Skipped = $skipped
+                Errors = $errors
+                Error = (Get-LogString 'database.import.nothing_accepted')
             }
         }
 
@@ -1753,6 +1945,7 @@ function Import-ApplicationsFromFile {
             Skipped = $skipped
             Errors = $errors
             BackupPath = $result.BackupPath
+            Error = Get-ObjectPropertyValue -InputObject $result -PropertyName 'Error'
         }
     }
     catch {
@@ -1842,6 +2035,7 @@ Export-ModuleMember -Function @(
     'Test-ApplicationConfiguration',
     'Set-Application',
     'Remove-Application',
+    'Restore-Application',
     'Import-ApplicationsFromFile',
     'Export-ApplicationsToFile',
     # Backup management

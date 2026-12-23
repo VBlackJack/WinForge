@@ -126,6 +126,12 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
     public string InstallMethod { get; set; } = string.Empty;
 
     /// <summary>
+    /// ID of the entry this one duplicates, so that saving keeps the fields the editor does
+    /// not carry. Empty otherwise; never written to the catalogue.
+    /// </summary>
+    public string CopiedFromAppId { get; set; } = string.Empty;
+
+    /// <summary>
     /// Whether the entry lacks the package source its installation needs.
     /// </summary>
     public bool IsMissingInstallSource =>
@@ -154,6 +160,7 @@ public partial class EditableApplicationModel : ObservableValidator, IValidatabl
         return new EditableApplicationModel
         {
             AppId = this.AppId,
+            CopiedFromAppId = this.CopiedFromAppId,
             Name = this.Name,
             Category = this.Category,
             Description = this.Description,
