@@ -23,7 +23,7 @@ Set `WINFORGE_UIA_PACKAGE_EXE` to the `GUI\WinForge.GUI.exe` of an extracted rel
 
 Package mode **overwrites the settings and the profiles of the current user**. It only writes on a GitHub-hosted runner, or when `WINFORGE_UIA_DISPOSABLE_COMPUTER` holds the name of the machine. Use a disposable machine.
 
-It adds the screenshots of every page in English and French at two widths, and the upgrade from the data of version 2026090801. The keyboard shortcut test runs in both modes; outside package mode it requires that the welcome dialog was closed once.
+It adds the screenshots of every page in English and French at two widths, and two upgrade tests. The first writes the data of version 2026090801 as that version writes it, then starts the package on it. The second runs the previous release itself: set `WINFORGE_UIA_PREVIOUS_EXE` to the `GUI\WinForge.GUI.exe` of its extracted package. It sets the existing user data aside, the folder of the former name `Win11Forge` included, lets the previous release write settings and a custom profile through its own screens, starts the package on them, then puts the data back. Without that variable it is skipped, except on a GitHub-hosted runner, where it fails. The keyboard shortcut test runs in both modes; outside package mode it requires that the welcome dialog was closed once.
 
 The workflow `release-acceptance.yml` runs this mode against the package of a chosen CI run.
 

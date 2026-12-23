@@ -221,7 +221,7 @@ public sealed class WinForgeReleaseAcceptanceTests
         Assert.Equal("3", SelectedItemName(list));
     }
 
-    private static string SelectedItemName(AutomationElement comboBox)
+    internal static string SelectedItemName(AutomationElement comboBox)
     {
         ExpandCollapsePattern list = (ExpandCollapsePattern)comboBox.GetCurrentPattern(ExpandCollapsePattern.Pattern);
         list.Expand();

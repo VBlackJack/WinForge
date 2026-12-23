@@ -29,7 +29,7 @@ Check both files against the same release tag, changes, artifacts, and checksums
 9. Download the artifact of the tag run within 30 days. The download is a ZIP with the same name as the ZIP it contains: extract it once to get `WinForge_v<version>.zip` and `WinForge_v<version>.zip.sha256`.
 10. Create a draft GitHub release on the tag, with the English notes as body. Attach the ZIP, the `.sha256` file and the French notes.
 11. Add the result of step 8 to the draft release notes. Record it in `Docs/RELEASE_VALIDATION.md` and its French version on `main`; this change is after the tag, so it is not in the package.
-12. Upgrade a previous installation with the attached ZIP and confirm that settings and profiles are kept.
+12. Confirm that an upgrade keeps settings and profiles. The application acceptance of step 8 does it on the disposable machine, from the latest published release: read the result of its upgrade test, and check that `package-identity.json` holds the SHA256 of the attached ZIP and `previous-version.json` the release you expect to be upgraded from.
 13. Publish the draft once every check has passed. Otherwise leave it as a draft.
 
 ## Editorial Rules

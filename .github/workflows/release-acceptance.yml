@@ -25,7 +25,7 @@ jobs:
   engine:
     name: Engine acceptance
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       # The deployment installs PowerShell 7 with winget. An upgrade made then would replace
       # the pwsh that runs the harness, so it is made before the first pwsh step.
@@ -112,6 +112,18 @@ jobs:
           .\Tools\Test-GuestAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
             -ReportPath results\guest\guest-acceptance.json -Confirm:$false
 
+      # The guest scenarios leave 7-Zip uninstalled. A real schedule, run to its end as SYSTEM
+      - name: Deploy on schedule as SYSTEM
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' && steps.clean.outcome == 'success' }}
+        # The script waits 20 minutes for the task and then writes its results
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          # Files marked as downloaded would be refused or prompted for otherwise
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          .\Tools\Test-ScheduledAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
+            -ReportDirectory results\scheduled -IdentityPath results\engine\package-identity.json -Confirm:$false
+
       - name: Upload the engine results
         if: always()
         uses: actions/upload-artifact@v7
@@ -180,6 +192,44 @@ jobs:
           catch { Write-Host "::warning::The screen resolution was not changed: $($_.Exception.Message)" }
           Add-Type -AssemblyName System.Windows.Forms
           Write-Host "Screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+
+      - name: Fetch the previous release
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Without a tag, gh answers with the latest release that is neither a draft nor a prerelease
+          $json = gh release view --repo $env:GITHUB_REPOSITORY --json tagName,assets
+          if ($LASTEXITCODE -ne 0) { throw "gh release view ended with $LASTEXITCODE." }
+          $release = $json | ConvertFrom-Json
+          $tag = [string]$release.tagName
+          if ($tag -cnotmatch '^v[0-9]+$') { throw "Unexpected release tag: $tag" }
+          $tested = (Get-Content results\application\package-identity.json -Raw | ConvertFrom-Json).PackageVersion
+          if ($tag -ceq "v$tested") { throw "The latest release $tag is the version under test." }
+
+          $name = "WinForge_$tag.zip"
+          $download = Join-Path $env:RUNNER_TEMP 'previous-release'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $download --pattern $name --pattern "$name.sha256"
+          if ($LASTEXITCODE -ne 0) { throw "gh release download ended with $LASTEXITCODE." }
+          $archive = Join-Path $download $name
+          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw "Checksum mismatch for ${name}: expected $expected, got $actual." }
+          $asset = @($release.assets | Where-Object { $_.name -ceq $name })
+          if ($asset.Count -ne 1 -or $asset[0].digest -ine "sha256:$actual") {
+            throw "The digest GitHub gives for $name is not sha256:$actual."
+          }
+
+          # Its own folder, and no Internet mark: the upgrade is tested, not the first download
+          $previous = Join-Path $env:USERPROFILE 'Downloads\WinForge previous release'
+          Expand-Archive -LiteralPath $archive -DestinationPath $previous
+          $executable = Join-Path $previous 'GUI\WinForge.GUI.exe'
+          if (-not (Test-Path -LiteralPath $executable)) { throw "$name has no GUI\WinForge.GUI.exe." }
+
+          [ordered]@{ Tag = $tag; ZipSha256 = $actual } | ConvertTo-Json |
+            Set-Content -LiteralPath results\application\previous-version.json -Encoding utf8
+          "WINFORGE_UIA_PREVIOUS_EXE=$executable" >> $env:GITHUB_ENV
 
       - name: Drive the packaged application
         timeout-minutes: 35

@@ -22,17 +22,18 @@ namespace WinForge.GUI.UITests;
 internal static class PackageMode
 {
     public const string ExecutableVariable = "WINFORGE_UIA_PACKAGE_EXE";
+    public const string PreviousExecutableVariable = "WINFORGE_UIA_PREVIOUS_EXE";
     private const string DisposableComputerVariable = "WINFORGE_UIA_DISPOSABLE_COMPUTER";
 
     /// <summary>Full path of the packaged executable, or null outside package mode.</summary>
-    public static string? ExecutablePath
-    {
-        get
-        {
-            string? path = Environment.GetEnvironmentVariable(ExecutableVariable);
-            return string.IsNullOrWhiteSpace(path) ? null : System.IO.Path.GetFullPath(path);
-        }
-    }
+    public static string? ExecutablePath => ReadPath(ExecutableVariable);
+
+    /// <summary>Full path of the executable of the previous release, or null.</summary>
+    public static string? PreviousExecutablePath => ReadPath(PreviousExecutableVariable);
+
+    public static bool IsHostedRunner =>
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted";
 
     /// <summary>
     /// Package mode overwrites the settings and profiles of the current user: only a
@@ -40,17 +41,20 @@ internal static class PackageMode
     /// </summary>
     public static void RequireDisposableMachine()
     {
-        bool hostedRunner =
-            Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
-            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted";
         bool named = string.Equals(
             Environment.GetEnvironmentVariable(DisposableComputerVariable),
             Environment.MachineName,
             StringComparison.OrdinalIgnoreCase);
-        if (!hostedRunner && !named)
+        if (!IsHostedRunner && !named)
         {
             throw new InvalidOperationException(
                 $"Package mode overwrites user data. Run it on a GitHub-hosted runner, or set {DisposableComputerVariable} to the name of a disposable machine.");
         }
+    }
+
+    private static string? ReadPath(string variable)
+    {
+        string? path = Environment.GetEnvironmentVariable(variable);
+        return string.IsNullOrWhiteSpace(path) ? null : System.IO.Path.GetFullPath(path);
     }
 }

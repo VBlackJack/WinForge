@@ -30,12 +30,15 @@ Each job records the run, the commit, the version and the SHA256 of the ZIP in i
 
 Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of the package: installation of an older 7-Zip, its update, a partial rollback (a Windows feature stays), and a scheduled task run as SYSTEM from the protected copy. In that last scenario, a stand-in script replaces the deployment script and records the account and the profile it received.
 
+- Scheduled deployment: `Tools/Test-ScheduledAcceptance.ps1` schedules 7-Zip, LocalSend (only WinGet provides it) and FluentCleaner (direct download with its SHA256) with the package, then runs the task as SYSTEM to its end, with nothing replaced. It records what the log says, what the machine shows and whether SYSTEM finds WinGet, checks that they agree with the task result and that no setting changed, then removes the schedule.
+
 ### Application
 
 `GUI/WinForge.GUI.UITests` drives `WinForge.GUI.exe` of the package:
 
 - F1 and Ctrl+1 to Ctrl+7 before any dialog was opened.
-- Upgrade from v2026090801: the test writes settings and a custom profile as that version writes them; the old version itself is not installed. Language, theme, window size, parallel installations, hidden column and profile are kept.
+- Upgrade, on written files: the test writes settings and a custom profile as v2026090801 writes them, then starts the package. Language, theme, window size, parallel installations, hidden column and profile are kept.
+- Upgrade from the previous release: the job downloads the latest published release, checks its ZIP against its `.sha256` file and the digest GitHub gives, and records tag and hash in `previous-version.json`. On empty user data, that version runs for real: first-run dialog closed, theme, language and parallel installations changed, a custom profile saved from three applications, window moved and resized. The package then starts on the same data: those choices are kept, the profile selects the same applications (those the new catalogue still holds), its file is unchanged and no dialog appears.
 - Screenshots of the seven pages, in English and French, at two widths (default and 900). The test proves that each page opens; the pictures are reviewed by a person.
 
 ## Historical baseline: v2026090801

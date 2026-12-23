@@ -22,7 +22,7 @@ Placez dans `WINFORGE_UIA_PACKAGE_EXE` le chemin du fichier `GUI\WinForge.GUI.ex
 
 Le mode paquet **écrase les paramètres et les profils de l'utilisateur courant**. Il n'écrit que sur un agent hébergé par GitHub, ou quand `WINFORGE_UIA_DISPOSABLE_COMPUTER` contient le nom de la machine. Utilisez une machine jetable.
 
-Il ajoute les captures de chaque page en anglais et en français à deux largeurs, et la mise à niveau depuis les données de la version 2026090801. Le test des raccourcis clavier s'exécute dans les deux modes ; hors mode paquet, il exige que la boîte de bienvenue ait été fermée une fois.
+Il ajoute les captures de chaque page en anglais et en français à deux largeurs, et deux tests de mise à niveau. Le premier écrit les données de la version 2026090801 comme cette version les écrit, puis démarre le paquet dessus. Le second exécute la release précédente elle-même : placez dans `WINFORGE_UIA_PREVIOUS_EXE` le `GUI\WinForge.GUI.exe` de son paquet extrait. Il met de côté les données utilisateur existantes, dossier de l'ancien nom `Win11Forge` compris, laisse la release précédente écrire des réglages et un profil personnel par ses propres écrans, démarre le paquet dessus, puis remet les données en place. Sans cette variable il est ignoré, sauf sur un agent hébergé par GitHub, où il échoue. Le test des raccourcis clavier s'exécute dans les deux modes ; hors mode paquet, il exige que la boîte de bienvenue ait été fermée une fois.
 
 Le workflow `release-acceptance.yml` exécute ce mode sur le paquet d'une exécution de CI choisie.
 

@@ -13,7 +13,7 @@ Version **2026122301** · Windows 10/11 · English and French · Apache 2.0
 You need 64-bit Windows 10 21H2 or later, or Windows 11, an administrator account and an Internet connection.
 
 1. Open the [latest release](https://github.com/VBlackJack/WinForge/releases/latest).
-2. Under **Assets**, download `WinForge_v2026122301.zip` and its `.zip.sha256` file. Do not take GitHub's **Source code** archives.
+2. Under **Assets**, download `WinForge_v2026122301.zip` and its `.zip.sha256` file. If the latest release has another number, take the ZIP and the `.zip.sha256` of that release. Do not take GitHub's **Source code** archives.
 3. [Verify the download](#verify-your-download).
 4. Extract the entire ZIP into a new folder that only administrators can change, for example `C:\Program Files\WinForge` ([why](Docs/USER_GUIDE.md#security-limits)).
 5. Open that folder and double-click **WinForge.cmd**. Keep the included files together.
@@ -68,7 +68,7 @@ By name, the PowerShell scripts find only the profiles of the `Profiles` folder 
 - The catalog contains **203 applications**. Sources and installation support vary by application; the entire catalog is not certified.
 - Installation and runtime validation are different. Virtualization applications are outside the runtime coverage of our disposable VM tests. Validate them on suitable physical hardware or a supported nested-virtualization setup.
 - The desktop application installs what you select and does not change Windows settings.
-- `Deploy-Win11Environment.ps1`, used on the command line and by scheduled deployments, first installs the missing tools and default runtimes (Chocolatey, PowerShell 7, .NET Desktop Runtime 10, Visual C++, Java 21), then the applications of the profile. `-SkipPrerequisites` skips that first step on the command line. Windows settings and the Start menu change only with `-ApplySystemConfig`; `-TestMode` lists the changes and makes none. See the [command-line options](Docs/USER_GUIDE.md#command-line-options).
+- `Deploy-Win11Environment.ps1`, used on the command line and by scheduled deployments, first installs the missing tools and default runtimes (Chocolatey, PowerShell 7, .NET Desktop Runtime 10, Visual C++, Java 21), then the applications of the profile. `-SkipPrerequisites` skips that first step on the command line. In a schedule, the applications that only WinGet or the Microsoft Store offers are not installed ([details](Docs/USER_GUIDE.md#scheduled-deployments)). Windows settings and the Start menu change only with `-ApplySystemConfig`; `-TestMode` lists the changes and makes none. See the [command-line options](Docs/USER_GUIDE.md#command-line-options).
 - By default, Windows refuses PowerShell scripts from a downloaded ZIP. Open PowerShell as administrator in the WinForge folder and start the script this way: `powershell -ExecutionPolicy Bypass -File .\Deploy-Win11Environment.ps1 -ProfileName Base`. The same form works for `.\Tools\Deployment-Workbench.ps1`.
 - Rollback is available from PowerShell, not from the desktop application: the [deployment workbench](Docs/DEPLOYMENT_WORKBENCH.md) can remove the new WinGet or Chocolatey packages of a plan that it applied. It does not restore an older application version or Windows configuration. In the desktop application, use **Uninstall Selected** on the **Applications** page.
 - GUI execution receipts and PowerShell deployment plans are separate formats.

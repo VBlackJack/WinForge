@@ -30,7 +30,7 @@ Then your schedules, which keep the profiles and the catalog of the moment they 
 
 ### Security
 
-- Scheduled deployments run as SYSTEM from a protected copy of the engine and of the profiles, that a standard user cannot modify. **Recreate the schedules made with an earlier version**: they still run from the installation folder (see "Before you update").
+- Scheduled deployments run as SYSTEM from a protected copy of the engine and of the profiles, that a standard user cannot modify. **Recreate the schedules made with an earlier version**: they still run from the installation folder (see "Before you update"). SYSTEM does not find WinGet: the applications that only WinGet or the Microsoft Store offers are reported as failed in a schedule, and the run ends with code 1.
 - Removing a schedule deletes files only from a folder that standard users cannot change.
 - Chocolatey is no longer installed into a folder that a standard user prepared or can change, and a user setting can no longer choose that folder.
 - The files of a scheduled deployment are owned by Administrators, and scheduling is refused otherwise.
