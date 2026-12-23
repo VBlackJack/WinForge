@@ -2,20 +2,9 @@
 
 [English](RELEASE_VALIDATION.md)
 
-## v2026122301 : recette sur une machine jetable
+## v2026122401 : recette sur une machine jetable
 
-Publiée le 2026-12-23. L'[exécution de la recette](https://github.com/VBlackJack/WinForge/actions/runs/51298558760) a testé le ZIP construit par l'[exécution de l'étiquette](https://github.com/VBlackJack/WinForge/actions/runs/51296477789) sur le commit `1aec43917ee8414c732066feea67934f304676cc`, et c'est ce fichier exact qui a été publié. SHA256 : `EF7BA6067F4E877B2EDD0F78A233DF497ECB2F6383D59EE8BF9FDA4E79B39F83`.
-
-| Partie | Résultat |
-|---|---|
-| Moteur | 41 contrôles sur 41 |
-| Installation, mise à jour, retour arrière partiel, tâche SYSTEM | 4 scénarios sur 4 |
-| Vrai déploiement planifié sous SYSTEM | 11 contrôles sur 11 |
-| Application, dont la mise à jour depuis la v2026090801 publiée | 9 tests sur 9 |
-
-Dans le déploiement planifié, SYSTEM n'a pas trouvé WinGet : LocalSend, que seul WinGet fournit, n'a pas été installé, a été signalé en échec, et la tâche s'est terminée avec 1. C'est la limite documentée, pas une installation acceptée. Les captures des sept pages ont été regardées dans les deux langues.
-
-Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10 et 11. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
+Le résultat de v2026122401 est ajouté ici après sa publication.
 
 Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, moteur et application. Le travail du moteur s'exécute deux fois, la seconde sans PowerShell 7. Chaque exécution a sa propre machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
 
@@ -53,6 +42,21 @@ La seconde exécution du travail du moteur retire 7-Zip, PowerShell 7 et Chocola
 - Mise à niveau, sur des fichiers écrits : le test écrit des réglages et un profil personnel comme la version v2026090801 les écrit, puis démarre le paquet. La langue, le thème, la taille de fenêtre, les installations parallèles, la colonne masquée et le profil sont conservés.
 - Mise à niveau depuis la release précédente : le job télécharge la dernière release publiée, contrôle son ZIP avec son fichier `.sha256` et l'empreinte donnée par GitHub, et note le tag et le SHA256 dans `previous-version.json`. Sur des données utilisateur vides, cette version s'exécute réellement : boîte de premier démarrage fermée, thème, langue et installations parallèles modifiés, profil personnel enregistré à partir de trois applications, fenêtre déplacée et redimensionnée. Le paquet démarre ensuite sur les mêmes données : ces choix sont conservés, le profil sélectionne les mêmes applications (celles que le nouveau catalogue contient encore), son fichier est inchangé et aucune boîte de dialogue n'apparaît.
 - Captures des sept pages, en anglais et en français, à deux largeurs (par défaut et 900). Le test prouve que chaque page s'ouvre ; les images sont relues par une personne.
+
+## Référence historique : v2026122301
+
+Publiée le 2026-12-23. L'[exécution de la recette](https://github.com/VBlackJack/WinForge/actions/runs/51298558760) a testé le ZIP construit par l'[exécution de l'étiquette](https://github.com/VBlackJack/WinForge/actions/runs/51296477789) sur le commit `1aec43917ee8414c732066feea67934f304676cc`, et c'est ce fichier exact qui a été publié. SHA256 : `EF7BA6067F4E877B2EDD0F78A233DF497ECB2F6383D59EE8BF9FDA4E79B39F83`.
+
+| Partie | Résultat |
+|---|---|
+| Moteur | 41 contrôles sur 41 |
+| Installation, mise à jour, retour arrière partiel, tâche SYSTEM | 4 scénarios sur 4 |
+| Vrai déploiement planifié sous SYSTEM | 11 contrôles sur 11 |
+| Application, dont la mise à jour depuis la v2026090801 publiée | 9 tests sur 9 |
+
+Dans le déploiement planifié, SYSTEM n'a pas trouvé WinGet : LocalSend, que seul WinGet fournit, n'a pas été installé, a été signalé en échec, et la tâche s'est terminée avec 1. C'est la limite documentée, pas une installation acceptée. Les captures des sept pages ont été regardées dans les deux langues.
+
+Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10 et 11. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
 
 ## Référence historique : v2026090801
 

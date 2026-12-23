@@ -6,6 +6,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122401] - 2026-12-24
+
 ### Before you update
 
 - **Your own profiles**: the command line and the schedules refuse a profile that does not match its schema. Since version 3.6.8 they loaded it with only a warning. The [user guide](Docs/USER_GUIDE.md) gives a command that lists the refused profiles: run it from the new version, after you have copied your profiles there. In a profile that the console menu made with one application, put the application in brackets: `"Applications": ["VSCode"]`. A schedule made earlier keeps the old behaviour until you create it again.
@@ -29,7 +31,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - In an elevated session, the tools that detect applications (git, python, node, dotnet, java and others) are run only when they are programs that administrators alone can change. The others, and all scripts, are not run: WinForge reads the file of the program when there is one, so an application can be shown as installed without a version, or count as not installed when nothing else shows it ([details](Docs/USER_GUIDE.md#security-limits)). When a `java` is there and is not run, the prerequisites of a deployment do not install Java, and the summary shows `[NOT RUN]`.
 - A schedule runs WinGet only from its package folder, after a check of its owner and rights, its signature, its version, the Visual C++ runtime and the temporary folder.
 - An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
-- In the application, an installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
+- In the application, an interrupted installation that you resume, or one that you retry from the history, runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
 - Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it still opens them itself, in that account.
 
 ### Fixed
@@ -45,7 +47,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
 - An application whose version is unknown is no longer offered an update for that reason alone.
 - Accents in the messages that the installation scripts give back to the application are no longer lost.
-- A profile that does not match its schema is refused with the reason, and the command returns 1: an unknown property at the root, `Applications` missing or not a list, `Inherits` not a list, or a `Version` that does not start with a number. A profile that inherits from a refused one is refused too. A missing parent still gives only a warning.
+- A profile that does not match its schema is refused with the reason, and the command installs none of its applications and returns 1: an unknown property at the root, `Applications` missing or not a list, `Inherits` not a list, or a `Version` that does not start with a number. A profile that inherits from a refused one is refused too. A missing parent still gives only a warning. The prerequisites are installed before the profile is read, so they can already be there.
 - When a profile cannot be loaded, the command line gives the reason instead of always saying that it was not found.
 - The console menu writes a valid profile when you choose one application or none.
 - Messages show the number 0, and a value that contains `$` is no longer altered.

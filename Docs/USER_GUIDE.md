@@ -18,7 +18,7 @@ limitations under the License.
 
 [Français](USER_GUIDE.fr.md)
 
-Current framework display version: `2026122301`.
+Current framework display version: `2026122401`.
 
 ## Quick Start
 1. Extract the release archive (see [Security Limits](#security-limits) for the folder).

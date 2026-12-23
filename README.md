@@ -6,14 +6,14 @@
 
 WinForge brings application installation, updates and reusable profiles into one desktop interface. Start with a ready-made profile or select just the applications you need, then follow each operation through its progress and logs.
 
-Version **2026122301** · Windows 10/11 · English and French · Apache 2.0
+Version **2026122401** · Windows 10/11 · English and French · Apache 2.0
 
 ## Download and start
 
 You need 64-bit Windows 10 21H2 or later, or Windows 11, an administrator account and an Internet connection.
 
 1. Open the [latest release](https://github.com/VBlackJack/WinForge/releases/latest).
-2. Under **Assets**, download `WinForge_v2026122301.zip` and its `.zip.sha256` file. If the latest release has another number, take the ZIP and the `.zip.sha256` of that release. Do not take GitHub's **Source code** archives.
+2. Under **Assets**, download `WinForge_v2026122401.zip` and its `.zip.sha256` file. If the latest release has another number, take the ZIP and the `.zip.sha256` of that release. Do not take GitHub's **Source code** archives.
 3. [Verify the download](#verify-your-download).
 4. Extract the entire ZIP into a new folder that only administrators can change, for example `C:\Program Files\WinForge` ([why](Docs/USER_GUIDE.md#security-limits)).
 5. Open that folder and double-click **WinForge.cmd**. Keep the included files together.
@@ -93,8 +93,8 @@ Read the [changelog](CHANGELOG.md) for changes affecting your workflow.
 Open PowerShell in the folder containing both downloaded files and run:
 
 ```powershell
-$expected = ((Get-Content .\WinForge_v2026122301.zip.sha256 -Raw).Trim() -split '\s+')[0]
-$actual = (Get-FileHash .\WinForge_v2026122301.zip -Algorithm SHA256).Hash
+$expected = ((Get-Content .\WinForge_v2026122401.zip.sha256 -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash .\WinForge_v2026122401.zip -Algorithm SHA256).Hash
 if ($expected -eq $actual) { 'OK' } else { 'CHECKSUM MISMATCH' }
 ```
 

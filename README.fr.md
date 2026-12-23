@@ -6,14 +6,14 @@
 
 WinForge réunit l'installation, les mises à jour et les profils réutilisables dans une interface de bureau. Partez d'un profil prêt à l'emploi ou sélectionnez uniquement les applications utiles, puis suivez les opérations et leurs journaux.
 
-Version **2026122301** · Windows 10/11 · Français et anglais · Apache 2.0
+Version **2026122401** · Windows 10/11 · Français et anglais · Apache 2.0
 
 ## Télécharger et démarrer
 
 Il faut Windows 10 21H2 ou ultérieur en 64 bits, ou Windows 11, un compte administrateur et une connexion Internet.
 
 1. Ouvrez la [dernière release](https://github.com/VBlackJack/WinForge/releases/latest).
-2. Dans **Assets**, téléchargez `WinForge_v2026122301.zip` et son fichier `.zip.sha256`. Si la dernière release porte un autre numéro, prenez le ZIP et le `.zip.sha256` de cette release. Ne prenez pas les archives **Source code** de GitHub.
+2. Dans **Assets**, téléchargez `WinForge_v2026122401.zip` et son fichier `.zip.sha256`. Si la dernière release porte un autre numéro, prenez le ZIP et le `.zip.sha256` de cette release. Ne prenez pas les archives **Source code** de GitHub.
 3. [Vérifiez le téléchargement](#vérifier-le-téléchargement).
 4. Extrayez tout le ZIP dans un nouveau dossier que seuls les administrateurs peuvent modifier, par exemple `C:\Program Files\WinForge` ([pourquoi](Docs/USER_GUIDE.fr.md#limites-de-sécurité)).
 5. Ouvrez ce dossier et double-cliquez sur **WinForge.cmd**. Conservez les fichiers fournis ensemble.
@@ -93,8 +93,8 @@ Consultez le [journal des changements](CHANGELOG.fr.md) pour les changements qui
 Ouvrez PowerShell dans le dossier contenant les deux fichiers téléchargés, puis exécutez :
 
 ```powershell
-$expected = ((Get-Content .\WinForge_v2026122301.zip.sha256 -Raw).Trim() -split '\s+')[0]
-$actual = (Get-FileHash .\WinForge_v2026122301.zip -Algorithm SHA256).Hash
+$expected = ((Get-Content .\WinForge_v2026122401.zip.sha256 -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash .\WinForge_v2026122401.zip -Algorithm SHA256).Hash
 if ($expected -eq $actual) { 'OK' } else { 'CHECKSUM MISMATCH' }
 ```
 
