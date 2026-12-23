@@ -280,8 +280,9 @@ function Invoke-EnvironmentRefresh {
         Forces a complete environment refresh including PATH discovery.
     .DESCRIPTION
         Performs a full environment variable reload from the registry (machine and user scopes),
-        rebuilds the PATH, and forces PowerShell's command cache to refresh. Use this after
-        installing a new tool to make it immediately available in the current session.
+        and rebuilds the PATH. PowerShell looks PATH up at each call, so there is no command
+        cache to refresh. Use this after installing a new tool to make it immediately
+        available in the current session.
     #>
     [CmdletBinding()]
     param()
@@ -291,9 +292,6 @@ function Invoke-EnvironmentRefresh {
     # Refresh PowerShell's command cache
     $env:Path = [System.Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
                 [System.Environment]::GetEnvironmentVariable('Path', 'User')
-
-    # Force Get-Command cache refresh
-    Get-Command -All | Out-Null
 
     Write-Status -Message (Get-LogString -Key 'prerequisites.environment.refreshed') -Level 'Success'
 }
@@ -315,6 +313,36 @@ function Test-CommandAvailable {
     )
 
     return $null -ne (Get-Command -Name $Name -ErrorAction SilentlyContinue)
+}
+
+function Get-NativeVersionText {
+    <#
+    .SYNOPSIS
+        Returns what a native command says about its version, or $null when it cannot.
+    .DESCRIPTION
+        Reads both streams: Java writes its version on the error stream. $null means the
+        command is absent or ended with another code than zero.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$FilePath,
+
+        [Parameter(Mandatory)]
+        [string[]]$ArgumentList
+    )
+
+    try {
+        $result = Invoke-NativeCommandUtf8 -FilePath $FilePath -ArgumentList $ArgumentList
+    } catch {
+        Write-Verbose "Cannot run $FilePath : $($_.Exception.Message)"
+        return $null
+    }
+    if ($result.ExitCode -ne 0) {
+        return $null
+    }
+    return $result.Output.Trim()
 }
 
 function Invoke-ExternalProcess {
@@ -522,6 +550,16 @@ function Install-Chocolatey {
 
 # === POWERSHELL 7 INSTALLATION ===
 
+function Write-PowerShell7RestartNotice {
+    <# .SYNOPSIS Says, in a Windows PowerShell session only, that it does not become PowerShell 7. #>
+    [CmdletBinding()]
+    param()
+
+    if ($PSVersionTable.PSVersion.Major -lt 7) {
+        Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.restart_required') -Level 'Warning'
+    }
+}
+
 function Install-PowerShell7 {
     <#
     .SYNOPSIS
@@ -551,7 +589,7 @@ function Install-PowerShell7 {
 
             if (Invoke-ExternalProcess -FilePath 'winget' -ArgumentList $arguments -RefreshEnvironment) {
                 Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
-                Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.restart_required') -Level 'Warning'
+                Write-PowerShell7RestartNotice
                 return $true
             }
         } catch {
@@ -568,7 +606,7 @@ function Install-PowerShell7 {
 
             if (Invoke-ExternalProcess -FilePath $choco -ArgumentList $arguments -RefreshEnvironment) {
                 Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
-                Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.restart_required') -Level 'Warning'
+                Write-PowerShell7RestartNotice
                 return $true
             }
         } catch {
@@ -605,7 +643,7 @@ function Install-PowerShell7 {
         $arguments = @('/i', "`"$tempPath`"", '/qn', '/norestart', 'ADD_PATH=1', 'ENABLE_MU=1')
         if (Invoke-ExternalProcess -FilePath 'msiexec.exe' -ArgumentList $arguments -RefreshEnvironment) {
             Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.completed') -Level 'Success'
-            Write-Status -Message (Get-LogString -Key 'prerequisites.powershell.restart_required') -Level 'Warning'
+            Write-PowerShell7RestartNotice
             return $true
         }
     } catch {
@@ -662,10 +700,18 @@ function Get-DefaultDotNetRuntime {
             }
         }
 
+        # An entry saved by an older editor lacks the sources it has none for
+        $sources = if ($names -contains 'Sources') { $entry.Sources }
+        $ids = @{}
+        foreach ($source in 'Winget', 'Chocolatey') {
+            $property = if ($sources) { $sources.PSObject.Properties[$source] }
+            $ids[$source] = if ($property) { $property.Value }
+        }
+
         @{
             Name         = $entry.Name
-            WingetId     = $entry.Sources.Winget
-            ChocolateyId = $entry.Sources.Chocolatey
+            WingetId     = $ids['Winget']
+            ChocolateyId = $ids['Chocolatey']
         }
     }
 }
@@ -703,7 +749,7 @@ function Install-DotNetRuntime {
         $installed = $false
 
         # Try Winget first
-        if (Test-CommandAvailable -Name 'winget') {
+        if ($runtime.WingetId -and (Test-CommandAvailable -Name 'winget')) {
             $arguments = @('install', '--id', $runtime.WingetId, '--silent', '--accept-package-agreements', '--accept-source-agreements')
             if ($Force) { $arguments += '--force' }
 
@@ -811,17 +857,11 @@ function Install-JavaRuntime {
     param([switch]$Force)
 
     # Check if Java is already installed
-    try {
-        & java -version 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0 -and -not $Force) {
-            Write-Status -Message (Get-LogString -Key 'prerequisites.java.already_installed') -Level 'Info'
-            $javaVersion = & java -version 2>&1 | Select-Object -First 1
-            Write-Verbose "Detected: $javaVersion"
-            return $true
-        }
-    } catch {
-        # Silently ignore Java detection errors - continue with installation
-        Write-Verbose "Java detection failed, continuing with installation: $($_.Exception.Message)"
+    $detected = Get-NativeVersionText -FilePath 'java' -ArgumentList '-version'
+    if ($null -ne $detected -and -not $Force) {
+        Write-Status -Message (Get-LogString -Key 'prerequisites.java.already_installed') -Level 'Info'
+        Write-Verbose "Detected: $detected"
+        return $true
     }
 
     Write-Status -Message (Get-LogString -Key 'prerequisites.java.installing') -Level 'Info'
@@ -873,14 +913,9 @@ function Install-JavaRuntime {
         }
 
         # Verify installation
-        try {
-            & java -version 2>&1 | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                Write-Status -Message (Get-LogString -Key 'prerequisites.java.installed_verified') -Level 'Success'
-                return $true
-            }
-        } catch {
-            Write-Verbose "Java verification failed"
+        if ($null -ne (Get-NativeVersionText -FilePath 'java' -ArgumentList '-version')) {
+            Write-Status -Message (Get-LogString -Key 'prerequisites.java.installed_verified') -Level 'Success'
+            return $true
         }
     }
 
@@ -917,6 +952,25 @@ function Get-PowerShell7ExecutablePath {
     return $null
 }
 
+function Get-PowerShell7FileVersion {
+    <#
+    .SYNOPSIS
+        Returns the version written in the PowerShell 7 executable, without running it.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $information = (Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue).VersionInfo
+    if ($information -and $information.ProductMajorPart -gt 0) {
+        return '{0}.{1}.{2}' -f $information.ProductMajorPart, $information.ProductMinorPart, $information.ProductBuildPart
+    }
+    return 'Unknown'
+}
+
 function Test-Prerequisites {
     <#
     .SYNOPSIS
@@ -938,30 +992,46 @@ function Test-Prerequisites {
 
     $choco = Get-RunnableChocolatey
 
+    $chocoVersion = if ($choco.Program) {
+        $text = Get-NativeVersionText -FilePath $choco.Program -ArgumentList '--version'
+        if ($null -ne $text) { @($text -split '\r?\n')[0] } else { 'Unknown' }
+    } elseif ($choco.Refusal) {
+        'Refused'
+    } else {
+        'Not installed'
+    }
+
+    $wingetInstalled = Test-CommandAvailable -Name 'winget'
+    $wingetVersion = if ($wingetInstalled) {
+        $text = Get-NativeVersionText -FilePath 'winget' -ArgumentList '--version'
+        if ($null -ne $text) { $text } else { 'Unknown' }
+    } else {
+        'Not installed'
+    }
+
+    # A Windows PowerShell session reports the PowerShell 7 of the machine, not its own version
+    $powerShell7Path = Get-PowerShell7ExecutablePath
+    $hostIsPowerShell7 = $PSVersionTable.PSVersion.Major -ge 7
+    $powerShell7Version = if ($hostIsPowerShell7 -or -not $powerShell7Path) {
+        $PSVersionTable.PSVersion.ToString()
+    } else {
+        Get-PowerShell7FileVersion -Path $powerShell7Path
+    }
+
     $results = [ordered]@{
         Chocolatey = @{
             Installed = [bool]($choco.Program -or $choco.Refusal)
             Refused = [bool]$choco.Refusal
-            Version = if ($choco.Program) {
-                (& $choco.Program --version 2>&1 | Select-Object -First 1)
-            } elseif ($choco.Refusal) {
-                'Refused'
-            } else {
-                'Not installed'
-            }
+            Version = $chocoVersion
         }
         PowerShell7 = @{
-            Installed = ($PSVersionTable.PSVersion.Major -ge 7)
-            Version = $PSVersionTable.PSVersion.ToString()
-            ExecutablePath = Get-PowerShell7ExecutablePath
+            Installed = $hostIsPowerShell7 -or [bool]$powerShell7Path
+            Version = $powerShell7Version
+            ExecutablePath = $powerShell7Path
         }
         Winget = @{
-            Installed = Test-CommandAvailable -Name 'winget'
-            Version = if (Test-CommandAvailable -Name 'winget') {
-                try { (& winget --version 2>&1) } catch { 'Unknown' }
-            } else {
-                'Not installed'
-            }
+            Installed = $wingetInstalled
+            Version = $wingetVersion
         }
         DotNet = @{
             Installed = $false
@@ -982,12 +1052,10 @@ function Test-Prerequisites {
     }
 
     # Check .NET Core
-    try {
-        $dotnetInfo = & dotnet --list-runtimes 2>&1 | Out-String
+    $dotnetInfo = Get-NativeVersionText -FilePath 'dotnet' -ArgumentList '--list-runtimes'
+    if ($null -ne $dotnetInfo) {
         $results['DotNet'].Installed = $true
-        $results['DotNet'].Version = $dotnetInfo.Trim()
-    } catch {
-        Write-Verbose ".NET Core not detected"
+        $results['DotNet'].Version = $dotnetInfo
     }
 
     # Check .NET Framework
@@ -1002,14 +1070,10 @@ function Test-Prerequisites {
     }
 
     # Check Java
-    try {
-        $javaVersion = & java -version 2>&1 | Select-Object -First 1
-        if ($LASTEXITCODE -eq 0) {
-            $results['Java'].Installed = $true
-            $results['Java'].Version = $javaVersion
-        }
-    } catch {
-        Write-Verbose "Java not detected"
+    $javaVersion = Get-NativeVersionText -FilePath 'java' -ArgumentList '-version'
+    if ($null -ne $javaVersion) {
+        $results['Java'].Installed = $true
+        $results['Java'].Version = @($javaVersion -split '\r?\n')[0].TrimEnd()
     }
 
     # Check VC++ Redist
@@ -1117,7 +1181,11 @@ function Start-PrerequisitesInstallation {
             $refused = [bool]$results[$key]['Refused']
             $status = if ($refused) { '[REFUSED]' } elseif ($results[$key].Installed) { '[OK]' } else { '[MISSING]' }
             $statusLevel = if ($results[$key].Installed -and -not $refused) { 'Success' } else { 'Warning' }
-            Write-Status -Message "$status $key : $($results[$key].Version)" -Level $statusLevel
+            $line = "$status $key : $($results[$key].Version)"
+            if ($key -eq 'PowerShell7' -and $results[$key].Installed -and $PSVersionTable.PSVersion.Major -lt 7) {
+                $line += ' ' + (Get-LogString -Key 'prerequisites.powershell.host_is_older' -Parameters @{ Version = $PSVersionTable.PSVersion.ToString() })
+            }
+            Write-Status -Message $line -Level $statusLevel
         }
 
         if ($failedSteps.Count -gt 0) {

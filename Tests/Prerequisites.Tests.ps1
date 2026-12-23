@@ -440,3 +440,196 @@ Describe 'A choco that only the command gate finds' {
         $result.Chocolatey.Version | Should -Be 'Not installed'
     }
 }
+
+Describe 'Native commands that write on the error stream' {
+    BeforeAll {
+        $script:Repository = Split-Path $PSScriptRoot -Parent
+        $script:Stubs = Join-Path $TestDrive 'native'
+        foreach ($name in 'works', 'fails', 'none', 'late') {
+            New-Item -ItemType Directory -Path (Join-Path $script:Stubs $name) -Force | Out-Null
+        }
+        Set-Content -LiteralPath (Join-Path $script:Stubs 'works\java.cmd') -Encoding Ascii -Value '@echo off',
+            'echo openjdk version "21.0.1" 1>&2', 'echo. 1>&2', 'echo OpenJDK Runtime 1>&2', 'exit /b 0'
+        Set-Content -LiteralPath (Join-Path $script:Stubs 'fails\java.cmd') -Encoding Ascii -Value '@echo off',
+            'echo java is broken 1>&2', 'exit /b 1'
+        Set-Content -LiteralPath (Join-Path $script:Stubs 'late\winforge-late.cmd') -Encoding Ascii -Value '@echo found'
+
+        # Run with -File, so that the modules see the preference, as in a deployment
+        $script:Child = Join-Path $script:Stubs 'child.ps1'
+        Set-Content -LiteralPath $script:Child -Encoding UTF8 -Value @'
+param($Repository, $Stubs, $Mode)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$originalPath = $env:Path
+try {
+    Import-Module (Join-Path $Repository 'Core\Localization.psm1') -Force
+    Initialize-Localization -Locale 'en'
+    Import-Module (Join-Path $Repository 'Core\Core.psm1') -Force
+    Import-Module (Join-Path $Repository 'Modules\Prerequisites.psm1') -Force
+
+    # Nothing is installed, and the stubs stay on PATH
+    & (Get-Module Prerequisites) {
+        function script:Invoke-EnvironmentRefresh { }
+        function script:Test-CommandAvailable { $false }
+        function script:Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } }
+        function script:Invoke-ExternalProcess { throw 'nothing may be installed' }
+        function script:Get-PowerShell7ExecutablePath { Join-Path ([Environment]::SystemDirectory) 'cmd.exe' }
+        function script:Install-Chocolatey { $true }
+        function script:Install-PowerShell7 { $true }
+    }
+
+    # PATH is looked up at each call, also after the session failed to find a command
+    $missingFirst = -not (Get-Command winforge-late -ErrorAction SilentlyContinue)
+    try { & winforge-late } catch { $missingFirst = $missingFirst -and $true }
+    $env:Path = "$originalPath;$(Join-Path $Stubs 'late')"
+    $foundLater = & winforge-late
+
+    $env:Path = "$(Join-Path $Stubs $Mode);$([Environment]::SystemDirectory)"
+    $installed = Install-JavaRuntime 6>$null
+    $status = Test-Prerequisites 6>$null
+    $summary = @(Start-PrerequisitesInstallation -ToolsOnly 6>&1 | ForEach-Object { "$_" }) -join "`n"
+
+    $missingCommand = $false
+    try { $null = Invoke-NativeCommandUtf8 -FilePath 'winforge-no-such-command' } catch { $missingCommand = $true }
+    $output = if ($Mode -eq 'none') { '' } else { (Invoke-NativeCommandUtf8 -FilePath 'java').Output }
+
+    'RESULT:' + (@{
+            Installed = $installed; Java = $status.Java.Installed; JavaVersion = [string]$status.Java.Version
+            MissingFirst = $missingFirst; FoundLater = [string]$foundLater; MissingThrows = $missingCommand
+            Output = $output; Preference = [string]$ErrorActionPreference; Summary = $summary
+            PowerShell7 = $status.PowerShell7.Installed; PowerShell7Version = $status.PowerShell7.Version
+            HostMajor = $PSVersionTable.PSVersion.Major
+        } | ConvertTo-Json -Compress)
+} finally {
+    $env:Path = $originalPath
+}
+'@
+
+        function Invoke-Child($Shell, $Mode) {
+            $lines = & $Shell -NoProfile -ExecutionPolicy Bypass -File $script:Child $script:Repository $script:Stubs $Mode
+            $line = @($lines | Where-Object { "$_".StartsWith('RESULT:') })
+            if ($line.Count -ne 1) { throw "The child gave no result: $($lines -join ' | ')" }
+            $line[0].Substring(7) | ConvertFrom-Json
+        }
+    }
+
+    It 'Detects Java that writes its version on the error stream (<_>)' -ForEach 'powershell', 'pwsh' {
+        $result = Invoke-Child $_ 'works'
+
+        $result.Installed | Should -BeTrue
+        $result.Java | Should -BeTrue
+        $result.JavaVersion | Should -Be 'openjdk version "21.0.1" '.TrimEnd()
+        $result.Preference | Should -Be 'Stop'
+        $result.Output | Should -Match 'OpenJDK Runtime'
+        $result.Output | Should -Not -Match 'RemoteException|NativeCommandError'
+        $result.MissingThrows | Should -BeTrue
+    }
+
+    It 'Does not take a Java that fails, or none, for an installed one (<Shell>, <Mode>)' -ForEach @(
+        @{ Shell = 'powershell'; Mode = 'fails' }, @{ Shell = 'pwsh'; Mode = 'fails' }
+        @{ Shell = 'powershell'; Mode = 'none' }, @{ Shell = 'pwsh'; Mode = 'none' }
+    ) {
+        $result = Invoke-Child $Shell $Mode
+
+        $result.Installed | Should -BeFalse
+        $result.Java | Should -BeFalse
+    }
+
+    It 'Finds a command added to PATH after it was not found (<_>)' -ForEach 'powershell', 'pwsh' {
+        $result = Invoke-Child $_ 'works'
+
+        $result.MissingFirst | Should -BeTrue
+        $result.FoundLater | Should -Be 'found'
+    }
+
+    It 'Reports the installed PowerShell 7 to a Windows PowerShell session' {
+        $result = Invoke-Child 'powershell' 'works'
+        $expected = (Get-Item (Join-Path ([Environment]::SystemDirectory) 'cmd.exe')).VersionInfo.ProductMajorPart
+
+        $result.PowerShell7 | Should -BeTrue
+        $result.PowerShell7Version | Should -Match "^$expected\.\d+\.\d+$"
+        $result.Summary | Should -Match "\[OK\] PowerShell7 : $expected\.\d+\.\d+ \(this session runs Windows PowerShell 5\.1"
+        $result.Summary | Should -Not -Match '\[MISSING\] PowerShell7'
+    }
+
+    It 'Reports its own version from PowerShell 7' {
+        $result = Invoke-Child 'pwsh' 'works'
+
+        $result.PowerShell7Version | Should -Match "^$($result.HostMajor)\."
+        $result.Summary | Should -Not -Match 'this session runs Windows PowerShell'
+    }
+}
+
+Describe 'Environment refresh cost' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+    }
+
+    It 'Does not list every command of the machine' {
+        Mock Write-Status { } -ModuleName Prerequisites
+        Mock Update-EnvironmentPath { $true } -ModuleName Prerequisites
+        Mock Get-Command { } -ModuleName Prerequisites
+        $originalPath = $env:Path
+
+        try {
+            Invoke-EnvironmentRefresh
+        } finally {
+            $env:Path = $originalPath
+        }
+
+        Should -Invoke Get-Command -ModuleName Prerequisites -Times 0 -Exactly
+    }
+}
+
+Describe 'A .NET runtime stored with one source only' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName Prerequisites
+        Mock Invoke-EnvironmentRefresh { } -ModuleName Prerequisites
+        Mock Test-CommandAvailable { $true } -ModuleName Prerequisites
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = 'choco.exe'; Refusal = $null } } -ModuleName Prerequisites
+        Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
+    }
+
+    It 'is installed with <Key> alone' -ForEach @(
+        @{ Key = 'Winget'; Program = 'winget' }
+        @{ Key = 'Chocolatey'; Program = 'choco.exe' }
+    ) {
+        $path = Join-Path $TestDrive "runtimes $Key.json"
+        @{ Applications = @{ Fixture = @{ Name = 'Fixture'; Tags = @('runtime-base', 'dotnet'); DefaultRequired = $true; Sources = @{ $Key = 'Fixture.Id' } } } } |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding UTF8
+        InModuleScope Prerequisites -Parameters @{ Path = $path } {
+            param($Path)
+            $script:ApplicationDatabasePath = $Path
+        }
+
+        Install-DotNetRuntime | Should -BeTrue
+
+        Should -Invoke Invoke-ExternalProcess -ModuleName Prerequisites -Times 1 -Exactly -ParameterFilter { $FilePath -eq $Program }
+    }
+
+    AfterAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+    }
+}
+
+Describe 'The restart notice of PowerShell 7' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\Prerequisites.psm1') -Force
+    }
+
+    It 'is written by a forced installation only in a Windows PowerShell session' {
+        Mock Write-Status { } -ModuleName Prerequisites
+        Mock Test-CommandAvailable { $true } -ModuleName Prerequisites
+        Mock Invoke-ExternalProcess { $true } -ModuleName Prerequisites
+        Mock Get-LogString { $Key } -ModuleName Prerequisites
+
+        Install-PowerShell7 -Force | Should -BeTrue
+
+        $expected = [int]($PSVersionTable.PSVersion.Major -lt 7)
+        Should -Invoke Write-Status -ModuleName Prerequisites -Times $expected -Exactly -ParameterFilter { $Message -eq 'prerequisites.powershell.restart_required' }
+    }
+}

@@ -155,6 +155,7 @@
       "custom_installed": "Installed via {Method}",
       "custom_failed": "Failed to install via {Method}",
       "custom_unknown": "Unknown install method: {Method}",
+      "custom_missing_rule": "The {Method} entry has no Detection.{Property}, so nothing can be installed",
       "process": {
         "graceful_terminated": "Process terminated gracefully via CloseMainWindow",
         "force_kill": "Graceful termination failed - forcing process kill",
@@ -332,7 +333,8 @@
       "version_recommended": "Recommended: PowerShell 7+",
       "installing": "Installing PowerShell 7...",
       "completed": "PowerShell 7 installation completed successfully",
-      "restart_required": "IMPORTANT: Please restart this script in PowerShell 7 for full functionality",
+      "restart_required": "This session stays in Windows PowerShell. A deployment restarts in PowerShell 7 on its own; otherwise start pwsh.",
+      "host_is_older": "(this session runs Windows PowerShell {Version})",
       "direct_download": "Attempting direct download...",
       "install_failed": "Failed to install PowerShell 7: {Error}",
       "install_failed_unknown": "PowerShell 7 installation failed: Unknown error"
