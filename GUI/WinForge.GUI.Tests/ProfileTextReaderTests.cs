@@ -65,7 +65,7 @@ public sealed class ProfileTextReaderTests : IDisposable
         _paths.SetupGet(service => service.DefaultProfilesDirectory).Returns(_workspace.UserProfilesDirectory);
     }
 
-    private string ProfilePath => Path.Combine(_workspace.UserProfilesDirectory, "Probe.json");
+    private string ProfilePath => Path.Join(_workspace.UserProfilesDirectory, "Probe.json");
 
     public void Dispose() => _workspace.Dispose();
 
