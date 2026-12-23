@@ -49,9 +49,13 @@ internal sealed class WinForgeAppSession : IDisposable
     /// </summary>
     /// <param name="writeSettings">In package mode, write the default test settings before the start.</param>
     /// <param name="openDashboard">Invoke the dashboard navigation item once the window is there.</param>
-    public static WinForgeAppSession Launch(bool writeSettings = true, bool openDashboard = true)
+    /// <param name="executablePath">Another packaged executable than the one of package mode.</param>
+    public static WinForgeAppSession Launch(
+        bool writeSettings = true,
+        bool openDashboard = true,
+        string? executablePath = null)
     {
-        string? packagedExe = PackageMode.ExecutablePath;
+        string? packagedExe = executablePath ?? PackageMode.ExecutablePath;
         if (packagedExe is not null && writeSettings)
         {
             // A first run shows the welcome dialog, which covers the pages
@@ -435,7 +439,7 @@ internal sealed class WinForgeAppSession : IDisposable
         throw new FileNotFoundException("Could not locate WinForge.GUI.dll. Build the GUI project first.");
     }
 
-    private static string ResolveArtifactDirectory()
+    internal static string ResolveArtifactDirectory()
     {
         string? configuredDirectory =
             Environment.GetEnvironmentVariable("WINFORGE_UIA_ARTIFACTS") ??

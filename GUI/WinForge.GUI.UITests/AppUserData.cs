@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -30,6 +31,11 @@ internal static class AppUserData
     public static string Root { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "WinForge");
+
+    // The former product name: the application renames this folder to Root when Root is missing
+    private static string LegacyRoot { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Win11Forge");
 
     public static string SettingsPath => Path.Combine(Root, "settings.json");
 
@@ -54,4 +60,110 @@ internal static class AppUserData
 
     public static bool IsPastFirstRun() =>
         File.Exists(SettingsPath) && ReadSettings()["isFirstRun"]?.GetValue<bool>() == false;
+
+    /// <summary>
+    /// Moves the user data away, so that a test starts without any. Disposing copies what
+    /// the test left into <paramref name="keepCopyIn"/>, removes it and puts the data back.
+    /// </summary>
+    public static IDisposable SetAside(string keepCopyIn)
+    {
+        PackageMode.RequireDisposableMachine();
+        return new SetAsideData(keepCopyIn);
+    }
+
+    private sealed class SetAsideData : IDisposable
+    {
+        private const int DeleteAttempts = 20;
+        private static readonly TimeSpan DeleteDelay = TimeSpan.FromMilliseconds(500);
+        private const string BackupSuffix = ".set-aside";
+        private readonly string _keepCopyIn;
+        private readonly List<string> _moved = [];
+
+        public SetAsideData(string keepCopyIn)
+        {
+            _keepCopyIn = keepCopyIn;
+            string[] folders = [Root, LegacyRoot];
+            foreach (string folder in folders)
+            {
+                if (Directory.Exists(folder + BackupSuffix))
+                {
+                    throw new InvalidOperationException(
+                        $"User data set aside by an earlier run is still in {folder + BackupSuffix}.");
+                }
+            }
+
+            try
+            {
+                foreach (string folder in folders.Where(Directory.Exists))
+                {
+                    Directory.Move(folder, folder + BackupSuffix);
+                    _moved.Add(folder);
+                }
+            }
+            catch
+            {
+                Restore();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Root))
+            {
+                try
+                {
+                    Copy(Root, _keepCopyIn);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The copy is only for diagnosis: it must not hide the result of the test
+                    Trace.TraceWarning($"The user data could not be copied: {ex.Message}");
+                }
+
+                Delete(Root);
+            }
+
+            Restore();
+        }
+
+        private void Restore()
+        {
+            foreach (string folder in _moved)
+            {
+                Directory.Move(folder + BackupSuffix, folder);
+            }
+        }
+
+        // A file can stay open a moment after the process that wrote it has ended
+        private static void Delete(string directory)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(directory, recursive: true);
+                    return;
+                }
+                catch (Exception ex) when (attempt < DeleteAttempts && ex is IOException or UnauthorizedAccessException)
+                {
+                    Thread.Sleep(DeleteDelay);
+                }
+            }
+        }
+
+        private static void Copy(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (string file in Directory.GetFiles(source))
+            {
+                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+            }
+
+            foreach (string directory in Directory.GetDirectories(source))
+            {
+                Copy(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            }
+        }
+    }
 }

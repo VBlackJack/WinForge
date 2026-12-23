@@ -35,7 +35,8 @@ Then `Tools/Test-GuestAcceptance.ps1` runs four scenarios with the modules of th
 `GUI/WinForge.GUI.UITests` drives `WinForge.GUI.exe` of the package:
 
 - F1 and Ctrl+1 to Ctrl+7 before any dialog was opened.
-- Upgrade from v2026090801: the test writes settings and a custom profile as that version writes them; the old version itself is not installed. Language, theme, window size, parallel installations, hidden column and profile are kept.
+- Upgrade, on written files: the test writes settings and a custom profile as v2026090801 writes them, then starts the package. Language, theme, window size, parallel installations, hidden column and profile are kept.
+- Upgrade from the previous release: the job downloads the latest published release, checks its ZIP against its `.sha256` file and the digest GitHub gives, and records tag and hash in `previous-version.json`. On empty user data, that version runs for real: first-run dialog closed, theme, language and parallel installations changed, a custom profile saved from three applications, window moved and resized. The package then starts on the same data: those choices are kept, the profile selects the same applications (those the new catalogue still holds), its file is unchanged and no dialog appears.
 - Screenshots of the seven pages, in English and French, at two widths (default and 900). The test proves that each page opens; the pictures are reviewed by a person.
 
 ## Historical baseline: v2026090801

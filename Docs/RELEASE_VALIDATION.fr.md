@@ -35,7 +35,8 @@ Ensuite, `Tools/Test-GuestAcceptance.ps1` exécute quatre scénarios avec les mo
 `GUI/WinForge.GUI.UITests` pilote `WinForge.GUI.exe` du paquet :
 
 - F1 et Ctrl+1 à Ctrl+7 avant l'ouverture de tout dialogue.
-- Mise à niveau depuis v2026090801 : le test écrit des réglages et un profil personnel comme cette version les écrit ; l'ancienne version n'est pas installée. La langue, le thème, la taille de fenêtre, les installations parallèles, la colonne masquée et le profil sont conservés.
+- Mise à niveau, sur des fichiers écrits : le test écrit des réglages et un profil personnel comme la version v2026090801 les écrit, puis démarre le paquet. La langue, le thème, la taille de fenêtre, les installations parallèles, la colonne masquée et le profil sont conservés.
+- Mise à niveau depuis la release précédente : le job télécharge la dernière release publiée, contrôle son ZIP avec son fichier `.sha256` et l'empreinte donnée par GitHub, et note le tag et le SHA256 dans `previous-version.json`. Sur des données utilisateur vides, cette version s'exécute réellement : boîte de premier démarrage fermée, thème, langue et installations parallèles modifiés, profil personnel enregistré à partir de trois applications, fenêtre déplacée et redimensionnée. Le paquet démarre ensuite sur les mêmes données : ces choix sont conservés, le profil sélectionne les mêmes applications (celles que le nouveau catalogue contient encore), son fichier est inchangé et aucune boîte de dialogue n'apparaît.
 - Captures des sept pages, en anglais et en français, à deux largeurs (par défaut et 900). Le test prouve que chaque page s'ouvre ; les images sont relues par une personne.
 
 ## Référence historique : v2026090801

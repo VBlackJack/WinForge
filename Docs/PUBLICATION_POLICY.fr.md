@@ -29,7 +29,7 @@ Vérifier les deux fichiers par rapport au même tag, aux changements, aux livra
 9. Télécharger l'artefact de l'exécution du tag dans les 30 jours. Le téléchargement est un ZIP du même nom que le ZIP qu'il contient : l'extraire une fois pour obtenir `WinForge_v<version>.zip` et `WinForge_v<version>.zip.sha256`.
 10. Créer une release GitHub en brouillon sur le tag, avec les notes anglaises comme corps. Joindre le ZIP, le fichier `.sha256` et les notes françaises.
 11. Ajouter le résultat de l'étape 8 aux notes de la release en brouillon. Le noter dans `Docs/RELEASE_VALIDATION.md` et sa version française sur `main` ; cette modification vient après le tag, elle n'est donc pas dans le paquet.
-12. Mettre à niveau une installation précédente avec le ZIP joint et vérifier que les paramètres et les profils sont conservés.
+12. Vérifier qu'une mise à niveau conserve les paramètres et les profils. La recette de l'application de l'étape 8 le fait sur la machine jetable, depuis la dernière release publiée : lire le résultat de son test de mise à niveau, et vérifier que `package-identity.json` contient le SHA256 du ZIP joint et `previous-version.json` la release depuis laquelle la mise à niveau est attendue.
 13. Publier le brouillon une fois tous les contrôles réussis. Sinon, le laisser en brouillon.
 
 ## Règles éditoriales
