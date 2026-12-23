@@ -3590,6 +3590,6 @@ Cette action est irréversible.</value>
     <value>Impossible d'ouvrir la page du projet : {0}</value>
   </data>
   <data name="Prerequisites_PowerShell7Missing" xml:space="preserve">
-    <value>Absent de Program Files. Les applications s'installent quand même, avec Windows PowerShell. Les déploiements planifiés et parallèles en ont besoin : utilisez Installer les outils.</value>
+    <value>PowerShell 7 est absent de Program Files. Les applications s'installent quand même, avec Windows PowerShell. Les déploiements planifiés et l'option -Parallel de la ligne de commande en ont besoin : utilisez Installer les outils.</value>
   </data>
 </root>

@@ -14,8 +14,10 @@ chemin est affiché dans le compte rendu. L'atelier PowerShell peut lire ce fich
 
 L'historique ouvre un reçu GUI dans `%LocalAppData%\WinForge\state`, affiche les
 résultats et versions observées, puis propose de relancer uniquement les éléments
-échoués, ignorés ou non tentés. Les nouvelles installations conservent leurs
-définitions pour résister aux changements du catalogue. Les anciens reçus sans
+échoués, ignorés ou non tentés. Une relance n'installe une application que si son
+entrée du catalogue est égale à celle qui a été enregistrée. Sinon, le message demande
+de la sélectionner de nouveau. Une application sortie du catalogue n'est pas installée.
+Les anciens reçus sans
 définition exigent que l'application existe encore dans le catalogue. Les reçus
 interrompus ou illisibles sont conservés ; la rétention existante s'applique aux
 reçus terminés.

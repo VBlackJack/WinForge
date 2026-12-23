@@ -13,7 +13,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 ### Security
 
 - An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
-- An installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
+- In the application, an installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
 - Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it still opens them itself, in that account.
 
 ### Fixed

@@ -173,8 +173,8 @@ not come from a place that a standard user can change.
   without administrator rights. When the shell belongs to another account, the application opens
   it itself. When the account cannot be told, it is refused rather than opened elevated.
 - A resumed or retried installation uses its stored definition only while it equals the entry of
-  the catalog (`AppInstallationCoordinator`). The catalog alone says what an elevated run
-  installs; the stored record only confirms it.
+  the catalog (`AppInstallationCoordinator`). For such an installation the catalog decides; the
+  stored record only confirms it.
 
 `Modules/ScheduledDeployment.psm1` copies the engine, the application catalog and the profiles into
 `%ProgramData%\WinForgeProtected\ScheduledProfiles\<id>`. Only Administrators and SYSTEM may
