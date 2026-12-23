@@ -117,6 +117,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private string? _statusMessage;
 
     /// <summary>
+    /// Whether the status message tells a success. Any other message is shown as an error.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isStatusSuccess;
+
+    /// <summary>
     /// WinForge version string.
     /// </summary>
     [ObservableProperty]
@@ -192,6 +198,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool _isScheduledDeploymentsAvailable;
 
     /// <summary>
+    /// Why the schedules could not be listed, shown above the list.
+    /// </summary>
+    [ObservableProperty]
+    private string? _scheduleLoadError;
+
+    /// <summary>
     /// Available profiles for scheduling.
     /// </summary>
     [ObservableProperty]
@@ -264,7 +276,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ClearErrorHistory()
     {
+        StatusMessage = null;
         _errorHistoryService?.ClearErrors();
+        ShowSuccess(Resources.Resources.Settings_ErrorsCleared);
         _toastService?.ShowSuccess(Resources.Resources.Settings_ErrorsCleared);
     }
 
@@ -520,7 +534,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         if (_isLoadingSettings) return;
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_ParallelInstallsApplied;
+            ShowSuccess(Resources.Resources.Settings_ParallelInstallsApplied);
         }
     }
 
@@ -532,7 +546,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         if (_isLoadingSettings) return;
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_ParallelScansApplied;
+            ShowSuccess(Resources.Resources.Settings_ParallelScansApplied);
         }
     }
 
@@ -544,7 +558,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         if (_isLoadingSettings) return;
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_ScanTimeoutApplied;
+            ShowSuccess(Resources.Resources.Settings_ScanTimeoutApplied);
         }
     }
 
@@ -558,7 +572,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         _themeService.ApplyTheme(value.Name);
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_ThemeApplied;
+            ShowSuccess(Resources.Resources.Settings_ThemeApplied);
         }
     }
 
@@ -572,7 +586,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         _themeService.ApplyAccentTint(value.Name);
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_ThemeApplied;
+            ShowSuccess(Resources.Resources.Settings_ThemeApplied);
         }
     }
 
@@ -586,7 +600,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         App.SetReducedMotionOverride(value);
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_AutoSaved;
+            ShowSuccess(Resources.Resources.Settings_AutoSaved);
         }
     }
 
@@ -599,7 +613,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         App.ApplyHighContrastMode(value);
         if (TrySaveSettings())
         {
-            StatusMessage = Resources.Resources.Settings_AutoSaved;
+            ShowSuccess(Resources.Resources.Settings_AutoSaved);
         }
     }
 
@@ -746,7 +760,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
 
         RestartRequired = true;
-        StatusMessage = Resources.Resources.Settings_RestartRequired;
+        ShowSuccess(Resources.Resources.Settings_RestartRequired);
     }
 
     /// <summary>
@@ -779,11 +793,36 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
     }
 
+    partial void OnStatusMessageChanged(string? value) => IsStatusSuccess = false;
+
+    private void ShowSuccess(string message)
+    {
+        StatusMessage = message;
+        IsStatusSuccess = true;
+    }
+
+    // A refusal goes as soon as its reason does
+    private void ForgetRefusal(string? refusal)
+    {
+        if (refusal is not null && StatusMessage == refusal)
+        {
+            StatusMessage = null;
+        }
+    }
+
+    partial void OnScheduledTimeErrorChanged(string? oldValue, string? newValue) => ForgetRefusal(oldValue);
+
+    partial void OnNewScheduledProfileChanged(string? value) =>
+        ForgetRefusal(Resources.Resources.ScheduledDeployment_SelectProfile);
+
     /// <summary>
     /// Saves current settings to disk.
     /// </summary>
     private bool TrySaveSettings()
     {
+        // Each attempt empties the message: the same text twice is two results, and a screen reader says both
+        StatusMessage = null;
+
         // Load existing settings to preserve fields not managed by this view
         AppSettings settings = _settingsService.LoadSettings();
         if (_pageSettings != null && !ReferenceEquals(settings, _pageSettings))
@@ -832,10 +871,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        StatusMessage = null;
+
         try
         {
             await _historyService.ClearHistoryAsync();
-            StatusMessage = Resources.Resources.Settings_HistoryCleared;
+            ShowSuccess(Resources.Resources.Settings_HistoryCleared);
         }
         catch (Exception ex)
         {
@@ -851,6 +892,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void OpenLogFolder()
     {
+        StatusMessage = null;
+
         try
         {
             string logFolderPath = _pathService.LogsDirectory;
@@ -875,6 +918,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void OpenGitHub()
     {
+        StatusMessage = null;
+
         try
         {
             _desktopOpener.OpenLink(ProjectLinks.Repository);
@@ -893,6 +938,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task ExportSettingsAsync()
     {
+        StatusMessage = null;
+
         try
         {
             string? filePath = await _fileDialogService.ShowSaveAsync(new FileDialogOptions(
@@ -909,7 +956,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                     WriteIndented = true
                 });
                 await File.WriteAllTextAsync(filePath, json);
-                StatusMessage = Resources.Resources.Settings_ExportSuccess;
+                ShowSuccess(Resources.Resources.Settings_ExportSuccess);
             }
         }
         catch (Exception ex)
@@ -924,6 +971,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task ImportSettingsAsync()
     {
+        StatusMessage = null;
+
         try
         {
             string? filePath = await _fileDialogService.ShowOpenAsync(new FileDialogOptions(
@@ -953,7 +1002,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
                     // Reload settings into UI
                     LoadCurrentSettings();
-                    StatusMessage = Resources.Resources.Settings_ImportSuccess;
+                    ShowSuccess(Resources.Resources.Settings_ImportSuccess);
                     RestartRequired = true;
                 }
             }
@@ -981,6 +1030,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        StatusMessage = null;
+
         try
         {
             AppSettings defaultSettings = _settingsService.CreateDefaultSettings();
@@ -992,7 +1043,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                 return;
             }
             LoadCurrentSettings();
-            StatusMessage = Resources.Resources.Settings_ResetSuccess;
+            ShowSuccess(Resources.Resources.Settings_ResetSuccess);
             RestartRequired = true;
         }
         catch (Exception ex)
@@ -1010,6 +1061,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         try
         {
             IsLoadingScheduledDeployments = true;
+            ScheduleLoadError = null;
 
             ScheduledDeploymentAvailability availability = await _scheduledDeploymentService.GetAvailabilityAsync();
             IsScheduledDeploymentsAvailable = availability.IsAvailable;
@@ -1041,7 +1093,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"{Resources.Resources.ScheduledDeployment_LoadError}: {ex.Message}";
+            ScheduleLoadError = $"{Resources.Resources.ScheduledDeployment_LoadError}: {ex.Message}";
         }
         finally
         {
@@ -1055,6 +1107,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task CreateScheduledDeploymentAsync()
     {
+        StatusMessage = null;
+
         if (string.IsNullOrEmpty(NewScheduledProfile))
         {
             StatusMessage = Resources.Resources.ScheduledDeployment_SelectProfile;
@@ -1076,8 +1130,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
             if (!string.IsNullOrEmpty(deploymentId))
             {
-                StatusMessage = Resources.Resources.ScheduledDeployment_Created;
+                ShowSuccess(Resources.Resources.ScheduledDeployment_Created);
                 await LoadScheduledDeploymentsAsync();
+            }
+            else
+            {
+                StatusMessage = Resources.Resources.ScheduledDeployment_CreateError;
             }
         }
         catch (Exception ex)
@@ -1108,10 +1166,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        StatusMessage = null;
+
         try
         {
             await _scheduledDeploymentService.RemoveScheduledDeploymentAsync(SelectedScheduledDeployment.Id);
-            StatusMessage = Resources.Resources.ScheduledDeployment_Removed;
+            ShowSuccess(Resources.Resources.ScheduledDeployment_Removed);
             await LoadScheduledDeploymentsAsync();
         }
         catch (Exception ex)
@@ -1131,10 +1191,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        StatusMessage = null;
+
         try
         {
             await _scheduledDeploymentService.StartScheduledDeploymentAsync(SelectedScheduledDeployment.Id);
-            StatusMessage = Resources.Resources.ScheduledDeployment_Started;
+            ShowSuccess(Resources.Resources.ScheduledDeployment_Started);
             await LoadScheduledDeploymentsAsync();
         }
         catch (Exception ex)
