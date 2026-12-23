@@ -156,13 +156,18 @@ not come from a place that a standard user can change.
   why a program that is there is not run. Both are empty when Chocolatey is absent.
 - `Resolve-DetectionProgram` applies the same rule to a detection command that names `choco`.
   A refused Chocolatey counts as installed, with an unknown version.
-- `Resolve-ElevatedCommand`, in the same module, applies that judgement to every other detection
-  command, and to `dotnet` and `java` in the prerequisites. In an elevated session it reads PATH
-  itself, without PATHEXT, and only a trusted `.exe` is run, by its full path. A script is not run
-  even in a trusted folder: it starts programs that nobody judged. A program that is not run is
-  described from its file. When a trusted program answers no after another one was passed over,
-  the answer is undecided, and the identifiers, the WinGet list and the registry are asked: read
-  as an absence, it would install again an application that is there. `winget` is not concerned.
+- `Resolve-ElevatedCommand`, in the same module, applies that judgement to the other commands of
+  the detection rules, and to `dotnet` and `java` in the prerequisites. In an elevated session it
+  reads PATH itself, without PATHEXT, and looks for `.exe`, `.cmd`, `.bat` and `.ps1`. Only a
+  trusted `.exe` is run, by its full path. A script is not run even in a trusted folder: it
+  starts programs that nobody judged. A program that is not run is described from its file.
+- When that description does not prove the application, or when a trusted program answers no
+  after another one was passed over, the rule is undecided, and the identifiers, the WinGet list
+  and the registry are asked. If they show nothing, the application counts as not installed, and
+  the engine logs a warning. A rule without an expected text asks only whether the command is
+  there: a program that is not run then proves the application.
+- `winget` does not go through that function. `Modules/ParallelDetection.psm1`, which nothing
+  calls, does not use it either.
 - `Core/PackagedProgramTrust.psm1` judges a program of a Microsoft package before an account
   without a profile runs it. `Get-RunnableWinGet` is how the engine finds WinGet. A session that
   is not SYSTEM runs `winget` by name. A schedule never uses that name: its prerequisites use
