@@ -57,7 +57,7 @@ public partial class AppsView : UserControl
         }
     }
 
-    private static void QueueLiveRegion(FrameworkElement element, bool bringIntoView)
+    internal static void QueueLiveRegion(FrameworkElement element, bool bringIntoView)
     {
         // Wait for bindings and visibility to settle before exposing the announcement.
         element.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>

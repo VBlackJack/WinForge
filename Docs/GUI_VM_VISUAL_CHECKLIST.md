@@ -65,7 +65,7 @@ For each page:
 Expected:
 - No truncated critical actions.
 - No control overlap.
-- Any horizontal scroll only where intentionally enabled; Applications filters and actions wrap at narrow widths.
+- Any horizontal scroll only where intentionally enabled; Applications and App Catalog filters and actions wrap at narrow widths.
 
 ## Page-Specific Checks
 
@@ -104,6 +104,10 @@ Expected:
 - Pause/Resume are visible only for pause-aware batches.
 - Profile update and save actions remain distinct and readable.
 
+### App Catalog
+1. At the minimum window width, select an application: `Edit`, `Duplicate` and `Delete` are visible, and the list does not move.
+2. Double-click a row and confirm that the editor opens on that application.
+
 ### Logs
 1. Check filter row at narrow width.
 2. Confirm that every filter stays visible without a horizontal scroll bar.
@@ -120,6 +124,7 @@ Expected:
 4. Restart app and confirm all 3 settings persisted.
 5. Enter an invalid time, then a past date, for a scheduled deployment: each is explained.
 6. With an old, unprotected schedule, confirm that the list asks to delete and recreate it.
+7. At the minimum window size, create a one-time schedule in the past: the reason is at the bottom of the page with a red icon, and NVDA says it. Click again: NVDA says it again. Change tab: it goes. Then change the theme: the message has a green icon and stays until you change tab or page. Repeat in high contrast.
 
 Expected:
 - Toggles take effect immediately.
