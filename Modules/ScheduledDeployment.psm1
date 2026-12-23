@@ -62,7 +62,7 @@ $script:LegacyTaskFolder = '\Win11Forge\'
 $script:ScheduledDeploymentsPath = Join-Path $script:RepositoryRoot 'Config\scheduled-deployments.json'
 # Parent of this folder receives the same protection. ProgramData\WinForge, used by the published
 # version, is never read, repaired or deleted: any user can add files and folders to it.
-$script:ProfileSnapshotRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'WinForgeProtected\ScheduledProfiles'
+$script:ProfileSnapshotRoot = Join-Path (Get-ProgramDataDirectory) 'WinForgeProtected\ScheduledProfiles'
 # Private copy of the engine executed by the SYSTEM task, one per deployment
 $script:EngineDirectoryName = 'Engine'
 $script:EngineLauncherName = 'Deploy-Win11Environment.ps1'

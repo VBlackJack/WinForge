@@ -2055,6 +2055,14 @@
     }
   },
   "security": {
+    "staging": {
+      "refused": "Aucun dossier protégé ne peut être préparé pour l'installateur, rien n'est donc exécuté. {Reason}",
+      "program_data_invalid": "Le dossier ProgramData de ce PC ne peut pas être lu dans le registre : {Value}",
+      "program_files_invalid": "Le dossier Program Files de ce PC ne peut pas être lu dans le registre : {Value}",
+      "link": "{Path} est un lien ou une jonction.",
+      "untrusted": "{Path} peut être modifié par {Accounts}, ou leur appartient.",
+      "exists": "{Path} existe déjà."
+    },
     "archive": {
       "path_traversal_blocked": "Sécurité : Tentative de traversée de chemin bloquée : {Path}",
       "symlink_blocked": "Sécurité : Lien symbolique bloqué dans l'archive : {Path}",

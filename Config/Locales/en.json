@@ -2055,6 +2055,14 @@
     }
   },
   "security": {
+    "staging": {
+      "refused": "No protected folder can be prepared for the installer, so nothing is run. {Reason}",
+      "program_data_invalid": "The ProgramData folder of this PC cannot be read from the registry: {Value}",
+      "program_files_invalid": "The Program Files folder of this PC cannot be read from the registry: {Value}",
+      "link": "{Path} is a link or junction.",
+      "untrusted": "{Path} can be changed by, or belongs to, {Accounts}.",
+      "exists": "{Path} exists already."
+    },
     "archive": {
       "path_traversal_blocked": "Security: Blocked path traversal attempt: {Path}",
       "symlink_blocked": "Security: Blocked symbolic link in archive: {Path}",

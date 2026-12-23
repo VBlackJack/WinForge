@@ -55,6 +55,9 @@ if (-not (Get-Command -Name Get-LogString -ErrorAction SilentlyContinue)) {
     }
 }
 
+# Archives are unpacked where only administrators can change them
+Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
+
 # Import DirectoryConstants for path management
 $script:DirectoryConstantsPath = Join-Path $script:RepositoryRoot 'Core\DirectoryConstants.psm1'
 if (-not (Get-Command -Name Get-WinForgeDirectory -ErrorAction SilentlyContinue)) {
@@ -929,21 +932,21 @@ function Restore-PreviousVersion {
 
     Write-Status -Message (Get-LogString -Key 'update.restoring' -Parameters @{ Path = $BackupPath }) -Level 'Info' -Category 'Update'
 
+    $tempDir = $null
     try {
         # Extract backup to a temp directory first
-        $tempDir = Join-Path (Get-ShellFolder -FolderType 'Temp') "WinForge_Restore_$(Get-Date -Format 'yyyyMMddHHmmss')"
+        $tempDir = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp')
         Expand-Archive -Path $BackupPath -DestinationPath $tempDir -Force
 
         # Copy files back
         Copy-Item -Path "$tempDir\*" -Destination $script:RepositoryRoot -Recurse -Force
 
-        # Cleanup temp directory
-        Remove-Item -Path $tempDir -Recurse -Force
-
         Write-Status -Message (Get-LogString -Key 'update.restore_complete') -Level 'Success' -Category 'Update'
     } catch {
         Write-Status -Message (Get-LogString -Key 'update.restore_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error' -Category 'Update'
         throw
+    } finally {
+        Remove-ProtectedStagingDirectory -Path $tempDir
     }
 }
 
@@ -1025,16 +1028,20 @@ function Install-Update {
         }
     }
 
+    # Before anything is changed: a refusal here leaves nothing to restore
+    try {
+        $tempDir = New-ProtectedStagingDirectory -FallbackRoot (Get-ShellFolder -FolderType 'Temp')
+    } catch {
+        Write-Status -Message (Get-LogString -Key 'update.install_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error' -Category 'Update'
+        return $false
+    }
+
     try {
         # Extract update to temp directory
-        $tempDir = Join-Path (Get-ShellFolder -FolderType 'Temp') "WinForge_Update_$(Get-Date -Format 'yyyyMMddHHmmss')"
         Expand-Archive -Path $UpdatePath -DestinationPath $tempDir -Force
 
         # Copy new files
         Copy-Item -Path "$tempDir\*" -Destination $script:RepositoryRoot -Recurse -Force
-
-        # Cleanup
-        Remove-Item -Path $tempDir -Recurse -Force
 
         Write-Status -Message (Get-LogString -Key 'update.install_success') -Level 'Success' -Category 'Update'
         return $true
@@ -1052,6 +1059,8 @@ function Install-Update {
         }
 
         return $false
+    } finally {
+        Remove-ProtectedStagingDirectory -Path $tempDir
     }
 }
 
