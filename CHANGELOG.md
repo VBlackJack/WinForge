@@ -17,6 +17,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ### Security
 
+- In an elevated session, the tools that detect applications (git, python, node, dotnet, java and others) are run only when administrators alone can change them. The others are not run: WinForge reads their file, so an application can be shown as installed without a version ([details](Docs/USER_GUIDE.md#security-limits)).
 - An elevated run starts the Windows tools it needs by their full path. It loads PowerShell modules only from the folders of the PC, not from those of the account.
 - In the application, an installation resumed or retried runs only when the application is still the same in the catalog. Otherwise a message asks you to select it again.
 - Links, logs and folders are opened with the rights of the desktop. When WinForge cannot tell whose desktop it is, it opens nothing and shows the address or the path, so that you can open it yourself. When WinForge runs with another account than the one of the desktop, it still opens them itself, in that account.
@@ -25,6 +26,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - A Chocolatey whose folder is written in PATH with a space before it is no longer installed again at each run.
 - Installing Chocolatey keeps the `%VARIABLE%` entries of the PATH of the PC as they are written.
+- An application whose version is unknown is no longer offered an update for that reason alone.
 - Accents in the messages that the installation scripts give back to the application are no longer lost.
 - A profile that does not match its schema is refused with the reason, and the command returns 1: an unknown property at the root, `Applications` missing or not a list, `Inherits` not a list, or a `Version` that does not start with a number. A profile that inherits from a refused one is refused too. A missing parent still gives only a warning.
 - When a profile cannot be loaded, the command line gives the reason instead of always saying that it was not found.

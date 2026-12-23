@@ -156,8 +156,16 @@ not come from a place that a standard user can change.
   why a program that is there is not run. Both are empty when Chocolatey is absent.
 - `Resolve-DetectionProgram` applies the same rule to a detection command that names `choco`.
   A refused Chocolatey counts as installed, with an unknown version.
-- `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs` and `ChocolateyProgramService.cs` apply
-  the same rules in the GUI. Change both sides together.
+- `Resolve-ElevatedCommand`, in the same module, applies that judgement to every other detection
+  command, and to `dotnet` and `java` in the prerequisites. In an elevated session it reads PATH
+  itself, without PATHEXT, and only a trusted `.exe` is run, by its full path. A script is not run
+  even in a trusted folder: it starts programs that nobody judged. A program that is not run is
+  described from its file. When a trusted program answers no after another one was passed over,
+  the answer is undecided, and the identifiers, the WinGet list and the registry are asked: read
+  as an absence, it would install again an application that is there. `winget` is not concerned.
+- `GUI/WinForge.GUI/Services/DirectoryTrustRules.cs`, `ChocolateyProgramService.cs` and
+  `ElevatedCommandResolver.cs` apply the same rules in the GUI. Change both sides together:
+  `Tests/ElevatedCommands.Tests.ps1` and `ElevatedCommandTests.cs` hold the same cases.
 - `GUI/WinForge.GUI/Services/PowerShell/PowerShellHost.cs` holds the one rule that picks the
   PowerShell the application starts: the `pwsh.exe` of `%ProgramFiles%\PowerShell\7`, else the
   Windows PowerShell of the Windows folder. The application runs elevated, so PATH, the Store

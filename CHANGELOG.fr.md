@@ -17,6 +17,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Sécurité
 
+- Dans une session élevée, les outils qui détectent les applications (git, python, node, dotnet, java et d'autres) ne sont lancés que si seuls les administrateurs peuvent les modifier. Les autres ne sont pas lancés : WinForge lit leur fichier, donc une application peut s'afficher comme installée sans version ([détails](Docs/USER_GUIDE.fr.md#limites-de-sécurité)).
 - Une exécution élevée lance les outils Windows dont elle a besoin par leur chemin complet. Elle ne charge les modules PowerShell que depuis les dossiers du PC, pas depuis ceux du compte.
 - Dans l'application, une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, un message demande de la sélectionner de nouveau.
 - Les liens, les journaux et les dossiers sont ouverts avec les droits du bureau. Quand WinForge ne peut pas savoir à qui est le bureau, il n'ouvre rien et affiche l'adresse ou le chemin, pour que vous l'ouvriez vous-même. Quand WinForge s'exécute avec un autre compte que celui du bureau, il les ouvre toujours lui-même, dans ce compte.
@@ -25,6 +26,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 - Un Chocolatey dont le dossier est écrit dans PATH avec une espace devant n'est plus réinstallé à chaque exécution.
 - L'installation de Chocolatey garde les entrées `%VARIABLE%` du PATH du PC telles qu'elles sont écrites.
+- Une application dont la version est inconnue ne reçoit plus une proposition de mise à jour pour cette seule raison.
 - Les accents des messages que les scripts d'installation renvoient à l'application ne sont plus perdus.
 - Un profil qui ne respecte pas son schéma est refusé avec la raison, et la commande renvoie 1 : une propriété inconnue à la racine, `Applications` absent ou qui n'est pas une liste, `Inherits` qui n'est pas une liste, ou une `Version` qui ne commence pas par un nombre. Un profil qui hérite d'un profil refusé est refusé aussi. Un parent absent donne toujours un simple avertissement.
 - Quand un profil ne peut pas être chargé, la ligne de commande donne la raison au lieu de toujours dire qu'il est introuvable.
