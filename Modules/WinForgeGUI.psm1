@@ -40,6 +40,10 @@ $script:DatabaseLoaded = $false
 $script:AppDatabase = $null
 $script:DatabaseTagsCache = $null
 
+# The names the engine accepts when it loads a profile (see ProfileManager.psm1)
+$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+$'
+$script:MaxProfileNameLength = 64
+
 # Load framework version dynamically
 $versionPath = Join-Path $script:RepositoryRoot 'Config\version.json'
 if (-not (Test-Path -Path $versionPath)) {
@@ -120,6 +124,21 @@ function Initialize-GUIModules {
 # ============================================================================
 # DATABASE HELPER FUNCTIONS
 # ============================================================================
+
+# A profile may omit optional properties, which StrictMode refuses to read directly
+function Get-OptionalValue {
+    param(
+        [object]$InputObject,
+
+        [Parameter(Mandatory)]
+        [string]$Name
+    )
+
+    if ($null -ne $InputObject -and $InputObject.PSObject.Properties[$Name]) {
+        return $InputObject.PSObject.Properties[$Name].Value
+    }
+    return $null
+}
 
 function ConvertTo-NormalizedApp {
     param(
@@ -487,18 +506,26 @@ function Show-DeployProfileMenu {
 
     # List available profiles
     $profilesPath = Join-Path $script:RepositoryRoot 'Profiles'
-    $profiles = Get-ChildItem -Path $profilesPath -Filter '*.json' | Where-Object { $_.Name -notlike '*legacy*' }
+    $profiles = @(Get-ChildItem -Path $profilesPath -Filter '*.json' | Where-Object { $_.Name -notlike '*legacy*' })
 
     Write-Host (Get-LocalizedString -Key 'gui.deploy.available_profiles') -ForegroundColor Yellow
     Write-Host ""
 
     for ($i = 0; $i -lt $profiles.Count; $i++) {
         $deploymentProfile = $profiles[$i]
-        $profileData = Read-ProfileText -Path $deploymentProfile.FullName | ConvertFrom-Json
+        try {
+            $profileData = Read-ProfileText -Path $deploymentProfile.FullName | ConvertFrom-Json
+        }
+        catch {
+            Write-Host "  $($i + 1). $($deploymentProfile.BaseName): $($_.Exception.Message)" -ForegroundColor Red
+            continue
+        }
 
-        $name = $profileData.Name
-        $version = $profileData.Version
-        $appCount = $profileData.Applications.Count
+        $version = Get-OptionalValue -InputObject $profileData -Name 'Version'
+        if (-not $version) { $version = Get-LocalizedString -Key 'common.unknown' }
+
+        $name = Get-OptionalValue -InputObject $profileData -Name 'Name'
+        $appCount = @(Get-OptionalValue -InputObject $profileData -Name 'Applications').Where({ $_ }).Count
 
         Write-Host "  $($i + 1). $(Get-LocalizedString -Key 'gui.deploy.profile_info' -Parameters @{ Name = $name; Version = $version; Count = $appCount })" -ForegroundColor White
     }
@@ -633,15 +660,15 @@ function Show-AllApplications {
 
     Show-Header -Title (Get-LocalizedString -Key 'gui.apps.all_apps_title')
 
-    $apps = Get-DatabaseApps | Sort-Object -Property Name
+    $apps = @(Get-DatabaseApps | Sort-Object -Property Name)
     $pageSize = 20
     $currentPage = 0
-    $totalPages = [math]::Ceiling($apps.Count / $pageSize)
+    $totalPages = [math]::Max(1, [math]::Ceiling($apps.Count / $pageSize))
 
     while ($true) {
         $start = $currentPage * $pageSize
-        $end = [math]::Min($start + $pageSize, $apps.Count)
-        $pageApps = $apps[$start..($end - 1)]
+        # Not an index range: it falls outside an empty list
+        $pageApps = @($apps | Select-Object -Skip $start -First $pageSize)
 
         Show-Header -Title "$(Get-LocalizedString -Key 'gui.apps.all_apps_title') ($(Get-LocalizedString -Key 'gui.apps.page_info' -Parameters @{ Current = ($currentPage + 1); Total = $totalPages }))"
 
@@ -687,14 +714,14 @@ function Show-ApplicationsByCategory {
 
     Show-Header -Title (Get-LocalizedString -Key 'gui.apps.category_title')
 
-    $categories = Get-DatabaseCategories | Sort-Object
+    $categories = @(Get-DatabaseCategories | Sort-Object)
 
     Write-Host (Get-LocalizedString -Key 'gui.apps.available_categories') -ForegroundColor Yellow
     Write-Host ""
 
     for ($i = 0; $i -lt $categories.Count; $i++) {
         $category = $categories[$i]
-        $count = (Get-DatabaseApps -Category $category).Count
+        $count = @(Get-DatabaseApps -Category $category).Count
         Write-Host "  $($i + 1). $(Get-LocalizedString -Key 'gui.apps.category_count' -Parameters @{ Name = $category; Count = $count })" -ForegroundColor White
     }
 
@@ -708,7 +735,7 @@ function Show-ApplicationsByCategory {
     if ($choice -eq '0') { return }
 
     $selectedCategory = $categories[$choice - 1]
-    $apps = Get-DatabaseApps -Category $selectedCategory | Sort-Object -Property Name
+    $apps = @(Get-DatabaseApps -Category $selectedCategory | Sort-Object -Property Name)
 
     Show-Header -Title (Get-LocalizedString -Key 'gui.apps.category_header' -Parameters @{ Name = $selectedCategory; Count = $apps.Count })
 
@@ -739,14 +766,14 @@ function Show-ApplicationsByTag {
     Show-Header -Title (Get-LocalizedString -Key 'gui.apps.tag_title')
 
     # Get all unique tags
-    $tags = Get-DatabaseTagNames
+    $tags = @(Get-DatabaseTagNames)
 
     Write-Host (Get-LocalizedString -Key 'gui.apps.available_tags') -ForegroundColor Yellow
     Write-Host ""
 
     for ($i = 0; $i -lt $tags.Count; $i++) {
         $tag = $tags[$i]
-        $count = (Get-DatabaseApps -Tag $tag).Count
+        $count = @(Get-DatabaseApps -Tag $tag).Count
         Write-Host "  $($i + 1). $(Get-LocalizedString -Key 'gui.apps.tag_count' -Parameters @{ Name = $tag; Count = $count })" -ForegroundColor White
     }
 
@@ -760,7 +787,7 @@ function Show-ApplicationsByTag {
     if ($choice -eq '0') { return }
 
     $selectedTag = $tags[$choice - 1]
-    $apps = Get-DatabaseApps -Tag $selectedTag | Sort-Object -Property Name
+    $apps = @(Get-DatabaseApps -Tag $selectedTag | Sort-Object -Property Name)
 
     Show-Header -Title (Get-LocalizedString -Key 'gui.apps.tag_header' -Parameters @{ Name = $selectedTag; Count = $apps.Count })
 
@@ -795,7 +822,7 @@ function Show-ApplicationSearch {
 
     if ([string]::IsNullOrWhiteSpace($searchTerm)) { return }
 
-    $results = Search-DatabaseApps -SearchTerm $searchTerm
+    $results = @(Search-DatabaseApps -SearchTerm $searchTerm)
 
     Show-Header -Title (Get-LocalizedString -Key 'gui.apps.search_results' -Parameters @{ Term = $searchTerm; Count = $results.Count })
 
@@ -840,7 +867,7 @@ function Show-ApplicationDetails {
 
     # If not found, try search
     if (-not $app) {
-        $results = Search-DatabaseApps -SearchTerm $inputValue
+        $results = @(Search-DatabaseApps -SearchTerm $inputValue)
         if ($results.Count -eq 1) {
             $app = $results[0]
         }
@@ -891,9 +918,10 @@ function Show-ApplicationDetails {
         Write-Host $app.Sources.DirectUrl -ForegroundColor White
     }
 
-    if ($app.Tags -and $app.Tags.Count -gt 0) {
+    $tags = @($app.Tags | Where-Object { $_ })
+    if ($tags.Count -gt 0) {
         Write-Host "`n$(Get-LocalizedString -Key 'gui.apps.label_tags')         " -NoNewline -ForegroundColor Yellow
-        Write-Host ($app.Tags -join ', ') -ForegroundColor White
+        Write-Host ($tags -join ', ') -ForegroundColor White
     }
 
     if ($app.Homepage) {
@@ -929,18 +957,27 @@ function Show-ProfileBrowser {
     Show-Header -Title (Get-LocalizedString -Key 'gui.profiles.browse_title')
 
     $profilesPath = Join-Path $script:RepositoryRoot 'Profiles'
-    $profiles = Get-ChildItem -Path $profilesPath -Filter '*.json' | Where-Object { $_.Name -notlike '*legacy*' }
+    $profiles = @(Get-ChildItem -Path $profilesPath -Filter '*.json' | Where-Object { $_.Name -notlike '*legacy*' })
 
     Write-Host (Get-LocalizedString -Key 'gui.profiles.available') -ForegroundColor Yellow
     Write-Host ""
 
     for ($i = 0; $i -lt $profiles.Count; $i++) {
         $deploymentProfile = $profiles[$i]
-        $profileData = Read-ProfileText -Path $deploymentProfile.FullName | ConvertFrom-Json
+        try {
+            $profileData = Read-ProfileText -Path $deploymentProfile.FullName | ConvertFrom-Json
+        }
+        catch {
+            Write-Host "  $($i + 1). $($deploymentProfile.BaseName): $($_.Exception.Message)" -ForegroundColor Red
+            continue
+        }
 
-        Write-Host "  $($i + 1). $(Get-LocalizedString -Key 'gui.profiles.profile_info' -Parameters @{ Name = $profileData.Name; Version = $profileData.Version })" -ForegroundColor White
-        Write-Host "      $(Get-LocalizedString -Key 'gui.profiles.apps_count' -Parameters @{ Count = $profileData.Applications.Count })" -ForegroundColor Gray
-        Write-Host "      $(Get-LocalizedString -Key 'gui.profiles.desc_label' -Parameters @{ Description = $profileData.Description })" -ForegroundColor Gray
+        $version = Get-OptionalValue -InputObject $profileData -Name 'Version'
+        if (-not $version) { $version = Get-LocalizedString -Key 'common.unknown' }
+
+        Write-Host "  $($i + 1). $(Get-LocalizedString -Key 'gui.profiles.profile_info' -Parameters @{ Name = (Get-OptionalValue -InputObject $profileData -Name 'Name'); Version = $version })" -ForegroundColor White
+        Write-Host "      $(Get-LocalizedString -Key 'gui.profiles.apps_count' -Parameters @{ Count = @(Get-OptionalValue -InputObject $profileData -Name 'Applications').Where({ $_ }).Count })" -ForegroundColor Gray
+        Write-Host "      $(Get-LocalizedString -Key 'gui.profiles.desc_label' -Parameters @{ Description = (Get-OptionalValue -InputObject $profileData -Name 'Description') })" -ForegroundColor Gray
         Write-Host ""
     }
 
@@ -970,34 +1007,48 @@ function Show-ProfileDetails {
         [string]$ProfilePath
     )
 
-    $profileData = Read-ProfileText -Path $ProfilePath | ConvertFrom-Json
+    try {
+        $profileData = Read-ProfileText -Path $ProfilePath | ConvertFrom-Json
+    }
+    catch {
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Read-Host (Get-LocalizedString -Key 'gui.deploy.press_enter') | Out-Null
+        return
+    }
 
-    Show-Header -Title (Get-LocalizedString -Key 'gui.profiles.details_title' -Parameters @{ Name = $profileData.Name })
+    $name = Get-OptionalValue -InputObject $profileData -Name 'Name'
+    $version = Get-OptionalValue -InputObject $profileData -Name 'Version'
+    if (-not $version) { $version = Get-LocalizedString -Key 'common.unknown' }
+    $inherits = @(Get-OptionalValue -InputObject $profileData -Name 'Inherits').Where({ $_ })
+    $applications = @(Get-OptionalValue -InputObject $profileData -Name 'Applications').Where({ $_ })
+
+    Show-Header -Title (Get-LocalizedString -Key 'gui.profiles.details_title' -Parameters @{ Name = $name })
 
     Write-Host "$(Get-LocalizedString -Key 'gui.profiles.label_name')         " -NoNewline -ForegroundColor Yellow
-    Write-Host $profileData.Name -ForegroundColor White
+    Write-Host $name -ForegroundColor White
 
     Write-Host "$(Get-LocalizedString -Key 'gui.profiles.label_version')      " -NoNewline -ForegroundColor Yellow
-    Write-Host $profileData.Version -ForegroundColor White
+    Write-Host $version -ForegroundColor White
 
     Write-Host "$(Get-LocalizedString -Key 'gui.profiles.label_description')  " -NoNewline -ForegroundColor Yellow
-    Write-Host $profileData.Description -ForegroundColor White
+    Write-Host (Get-OptionalValue -InputObject $profileData -Name 'Description') -ForegroundColor White
 
-    if ($profileData.Inherits -and $profileData.Inherits.Count -gt 0) {
+    if ($inherits.Count -gt 0) {
         Write-Host "$(Get-LocalizedString -Key 'gui.profiles.label_inherits')     " -NoNewline -ForegroundColor Yellow
-        Write-Host ($profileData.Inherits -join ', ') -ForegroundColor White
+        Write-Host ($inherits -join ', ') -ForegroundColor White
     }
 
     Write-Host "`n$(Get-LocalizedString -Key 'gui.profiles.label_applications') " -NoNewline -ForegroundColor Yellow
-    Write-Host (Get-LocalizedString -Key 'gui.profiles.apps_summary' -Parameters @{ Count = $profileData.Applications.Count }) -ForegroundColor White
+    Write-Host (Get-LocalizedString -Key 'gui.profiles.apps_summary' -Parameters @{ Count = $applications.Count }) -ForegroundColor White
     Write-Host ""
 
-    foreach ($app in $profileData.Applications) {
+    foreach ($app in $applications) {
         if ($app -is [string]) {
             Write-Host "  - $app" -ForegroundColor Gray
         }
         else {
-            $appId = if ($app.AppId) { $app.AppId } else { $app.Name }
+            $appId = Get-OptionalValue -InputObject $app -Name 'AppId'
+            if (-not $appId) { $appId = Get-OptionalValue -InputObject $app -Name 'Name' }
             Write-Host "  - $appId" -ForegroundColor Gray
         }
     }
@@ -1030,7 +1081,14 @@ function Show-ProfileCreator {
 
     # Profile name
     Write-Host (Get-LocalizedString -Key 'gui.creator.enter_name') -ForegroundColor Yellow
-    $profileName = Read-Choice -Prompt (Get-LocalizedString -Key 'gui.creator.name_prompt')
+    do {
+        $profileName = "$(Read-Choice -Prompt (Get-LocalizedString -Key 'gui.creator.name_prompt'))".Trim()
+        $nameIsValid = $profileName -match $script:ProfileNamePattern -and $profileName.Length -le $script:MaxProfileNameLength
+        if (-not $nameIsValid) {
+            $reason = if ($profileName.Length -gt $script:MaxProfileNameLength) { 'profile.validation.name_too_long' } else { 'profile.validation.invalid_name' }
+            Write-Host (Get-LocalizedString -Key $reason -Parameters @{ Name = $profileName }) -ForegroundColor Red
+        }
+    } until ($nameIsValid)
 
     # Profile description
     Write-Host "`n$(Get-LocalizedString -Key 'gui.creator.enter_desc')" -ForegroundColor Yellow
@@ -1043,9 +1101,10 @@ function Show-ProfileCreator {
     $inherits = @()
     if ($inheritChoice -eq 'Y' -or $inheritChoice -eq 'y') {
         $profilesPath = Join-Path $script:RepositoryRoot 'Profiles'
-        $profiles = Get-ChildItem -Path $profilesPath -Filter '*.json' | Where-Object { $_.Name -notlike '*legacy*' }
+        $profiles = @(Get-ChildItem -Path $profilesPath -Filter '*.json' | Where-Object { $_.Name -notlike '*legacy*' })
 
         Write-Host "`n$(Get-LocalizedString -Key 'gui.creator.available_inherit')" -ForegroundColor Yellow
+        Write-Host "  0. $(Get-LocalizedString -Key 'common.none')" -ForegroundColor Gray
         for ($i = 0; $i -lt $profiles.Count; $i++) {
             Write-Host "  $($i + 1). $($profiles[$i].BaseName)" -ForegroundColor White
         }
@@ -1053,7 +1112,10 @@ function Show-ProfileCreator {
         $validChoices = 1..$profiles.Count | ForEach-Object { $_.ToString() }
         $inheritIdx = Read-Choice -Prompt "$(Get-LocalizedString -Key 'gui.creator.select_inherit') [1-$($profiles.Count)]" -ValidChoices $validChoices
 
-        $inherits = @($profiles[$inheritIdx - 1].BaseName)
+        # 0 means no parent: as an index it would pick the last profile
+        if ($inheritIdx -ne '0') {
+            $inherits = @($profiles[$inheritIdx - 1].BaseName)
+        }
     }
 
     # Application selection
@@ -1156,7 +1218,7 @@ function Select-ApplicationsFromDatabase {
 
         switch ($choice) {
             '1' {
-                $categories = Get-DatabaseCategories | Sort-Object
+                $categories = @(Get-DatabaseCategories | Sort-Object)
                 Write-Host "`n$(Get-LocalizedString -Key 'gui.creator.categories_label')" -ForegroundColor Yellow
                 Write-Host "  0. $(Get-LocalizedString -Key 'gui.creator.cancel')" -ForegroundColor Gray
                 for ($i = 0; $i -lt $categories.Count; $i++) {
@@ -1170,7 +1232,7 @@ function Select-ApplicationsFromDatabase {
                 }
             }
             '2' {
-                $tags = Get-DatabaseTagNames
+                $tags = @(Get-DatabaseTagNames)
                 Write-Host "`n$(Get-LocalizedString -Key 'gui.creator.tags_label')" -ForegroundColor Yellow
                 Write-Host "  0. $(Get-LocalizedString -Key 'gui.creator.cancel')" -ForegroundColor Gray
                 for ($i = 0; $i -lt $tags.Count; $i++) {
@@ -1202,21 +1264,19 @@ function Select-ApplicationsFromDatabase {
             '5' {
                 Show-Header -Title (Get-LocalizedString -Key 'gui.creator.selected_apps_title' -Parameters @{ Count = $selected.Count })
                 $selected | ForEach-Object { Write-Host "  - $_" -ForegroundColor White }
-                Read-Host "`n$(Get-LocalizedString -Key 'gui.deploy.press_enter')"
+                Read-Host "`n$(Get-LocalizedString -Key 'gui.deploy.press_enter')" | Out-Null
             }
             '6' {
                 Write-Host "`n$(Get-LocalizedString -Key 'gui.creator.appid_remove')" -ForegroundColor Yellow
                 $removeId = Read-Host (Get-LocalizedString -Key 'gui.creator.appid_label')
                 $selected = $selected | Where-Object { $_ -ne $removeId }
             }
-            '0' { break }
+            '0' { return $selected }
         }
 
         # Remove duplicates
-        $selected = $selected | Select-Object -Unique
+        $selected = @($selected | Select-Object -Unique)
     }
-
-    return $selected
 }
 
 # ============================================================================
@@ -1394,7 +1454,7 @@ function Show-LogsDirectory {
     Write-Host ""
 
     if (Test-Path $logsPath) {
-        $logs = Get-ChildItem -Path $logsPath -Filter '*.log' | Sort-Object -Property LastWriteTime -Descending
+        $logs = @(Get-ChildItem -Path $logsPath -Filter '*.log' | Sort-Object -Property LastWriteTime -Descending)
 
         if ($logs.Count -gt 0) {
             Write-Host (Get-LocalizedString -Key 'gui.logs.recent') -ForegroundColor Yellow
