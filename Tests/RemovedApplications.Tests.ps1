@@ -267,12 +267,17 @@ Describe 'A profile that names an application the catalogue does not have' {
         InModuleScope ProfileManager {
             $database = (Get-Command -Name Get-RemovedApplication).Module
             $previous = & $database { $script:DatabasePath }
+            # The failed load writes a real error, which would end the call in a session that
+            # stops on errors (CI). Module functions read the preference from the global scope.
+            $preference = $global:ErrorActionPreference
             try {
+                $global:ErrorActionPreference = 'Continue'
                 & $database { $script:DatabasePath = 'Z:\absent\applications.json'; $script:DatabaseCache = $null }
                 Get-RemovedApplication -AppId 'FileZilla' | Should -BeNullOrEmpty
                 Resolve-ApplicationReference -AppReference 'FileZilla' 2>$null 3>$null | Should -BeNullOrEmpty
             }
             finally {
+                $global:ErrorActionPreference = $preference
                 & $database { param($path) $script:DatabasePath = $path; $script:DatabaseCache = $null } $previous
             }
         }
