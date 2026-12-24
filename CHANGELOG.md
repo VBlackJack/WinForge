@@ -6,6 +6,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122403] - 2026-12-24
+
 ### Added
 
 - A schedule made with an earlier version can be updated: in **Settings**, **Schedule**, the **Attention** column names it, and **Update** makes it go on with the current version, with the same profile, days and time. Before, it had to be removed and created again after each update. From PowerShell: `Update-ScheduledDeployment -Id <id>`. A schedule older than December 23, 2026 is not protected: it still has to be created again ([details](Docs/USER_GUIDE.md#scheduled-deployments)).

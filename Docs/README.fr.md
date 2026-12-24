@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Version actuelle du framework : `2026122402`.
+Version actuelle du framework : `2026122403`.
 
 ## Documentation utilisateur
 

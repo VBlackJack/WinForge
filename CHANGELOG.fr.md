@@ -6,6 +6,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+## [2026122403] - 2026-12-24
+
 ### Ajouté
 
 - Une planification créée avec une version antérieure peut être mise à jour : dans **Paramètres**, **Planifier**, la colonne **Attention** la signale, et **Mettre à jour** la fait continuer avec la version actuelle, avec le même profil, les mêmes jours et la même heure. Avant, il fallait la supprimer et la recréer après chaque mise à jour. Depuis PowerShell : `Update-ScheduledDeployment -Id <id>`. Une planification antérieure au 23 décembre 2026 n'est pas protégée : il faut toujours la recréer ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
