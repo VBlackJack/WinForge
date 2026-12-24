@@ -6,6 +6,19 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122403] - 2026-12-24
+
+### Added
+
+- A schedule made with an earlier version can be updated: in **Settings**, **Schedule**, the **Attention** column names it, and **Update** makes it go on with the current version, with the same profile, days and time. Before, it had to be removed and created again after each update. From PowerShell: `Update-ScheduledDeployment -Id <id>`. A schedule made with a version older than v2026122301 is not protected: it still has to be created again ([details](Docs/USER_GUIDE.md#scheduled-deployments)).
+- When you choose the profile of a new schedule, WinForge names its applications that a schedule cannot install. Before, you found out after the run.
+
+### Fixed
+
+- In **Settings**, **Schedule**, the profile that you chose stays chosen after you create, run or remove a schedule, or refresh the list. Before, the box went back to the first profile, and the next click on **Schedule** could plan the wrong one.
+- After an update of WinForge in a new folder, the list of schedules showed the schedules of the previous version as one-time ones, without their days.
+- When WinForge downloads Chocolatey or PowerShell 7 itself, it also gives up after two minutes without data. When a download stops halfway, Windows PowerShell still takes five minutes, and PowerShell 7.0 to 7.3 can still wait.
+
 ## [2026122402] - 2026-12-24
 
 ### Fixed

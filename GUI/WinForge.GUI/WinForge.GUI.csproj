@@ -8,10 +8,10 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>WinForge.GUI</RootNamespace>
     <AssemblyName>WinForge.GUI</AssemblyName>
-    <AssemblyVersion>1.0.1224.2</AssemblyVersion>
-    <FileVersion>1.0.1224.2</FileVersion>
-    <Version>1.0.1224.2</Version>
-    <InformationalVersion>2026122402</InformationalVersion>
+    <AssemblyVersion>1.0.1224.3</AssemblyVersion>
+    <FileVersion>1.0.1224.3</FileVersion>
+    <Version>1.0.1224.3</Version>
+    <InformationalVersion>2026122403</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>WinForge.ico</ApplicationIcon>
     <RequiresThemeForgeProject>true</RequiresThemeForgeProject>

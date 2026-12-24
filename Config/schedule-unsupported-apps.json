@@ -1,0 +1,40 @@
+{
+  "measuredOn": "2026-12-23",
+  "applications": [
+    {
+      "reason": "WinGet offers it for one account only.",
+      "ids": [
+        "ProtonDrive",
+        "GoogleAntigravity",
+        "GoogleAntigravityIDE",
+        "Ollama",
+        "Msty",
+        "Poe"
+      ]
+    },
+    {
+      "reason": "Delivered as a ZIP file, which WinGet cannot extract for SYSTEM.",
+      "ids": [
+        "MicrosoftAIShell",
+        "FullEventLogView",
+        "HashMyFiles",
+        "LastActivityView",
+        "NetworkInterfacesView",
+        "SearchMyFiles",
+        "ShellExView",
+        "TurnedOnTimesView",
+        "UninstallView",
+        "USBDeview",
+        "WhatIsHang",
+        "WifiInfoView",
+        "WirelessNetworkWatcher"
+      ]
+    },
+    {
+      "reason": "Needs another application delivered as a ZIP file.",
+      "ids": [
+        "OpenAICodex"
+      ]
+    }
+  ]
+}

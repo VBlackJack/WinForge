@@ -90,9 +90,10 @@ if (-not (Get-Command -Name Assert-FileChecksum -ErrorAction SilentlyContinue)) 
     }
 }
 
-# Import InstallationMethods for shared Authenticode signature validation
+# Import InstallationMethods for shared Authenticode signature validation and download limits
 $script:InstallationMethodsPath = Join-Path $script:ModuleRoot 'InstallationMethods.psm1'
-if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command -Name Test-InstallerSignature -ErrorAction SilentlyContinue) -or
+    -not (Get-Command -Name Get-DownloadSilenceParameter -ErrorAction SilentlyContinue)) {
     if (Test-Path -Path $script:InstallationMethodsPath) {
         Import-Module -Name $script:InstallationMethodsPath -Force
     }
@@ -663,7 +664,8 @@ function Install-Chocolatey {
             # Use Invoke-WebRequest instead of deprecated WebClient for better security
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             $ProgressPreference = 'SilentlyContinue'  # Disable progress bar for faster download
-            Invoke-WebRequest -Uri $chocoUrl -OutFile $chocoNupkg -UseBasicParsing -TimeoutSec (Get-DownloadTimeout) -ErrorAction Stop
+            $downloadLimits = Get-DownloadSilenceParameter -TimeoutSeconds (Get-DownloadTimeout)
+            Invoke-WebRequest -Uri $chocoUrl -OutFile $chocoNupkg -UseBasicParsing -ErrorAction Stop @downloadLimits
 
             # Extract nupkg (it's just a ZIP file)
             Write-Status -Message (Get-LogString -Key 'prerequisites.chocolatey.extracting') -Level 'Info'
@@ -890,7 +892,8 @@ function Install-PowerShell7 {
 
         # The progress bar of Windows PowerShell makes the download many times longer
         $ProgressPreference = 'SilentlyContinue'
-        Invoke-WebRequest -Uri $downloadUrl -OutFile $tempPath -UseBasicParsing -TimeoutSec (Get-DownloadTimeout)
+        $downloadLimits = Get-DownloadSilenceParameter -TimeoutSeconds (Get-DownloadTimeout)
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $tempPath -UseBasicParsing @downloadLimits
 
         # SHA256 checksum validation
         if ($expectedHash -and $expectedHash -ne 'SKIP_VALIDATION') {

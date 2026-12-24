@@ -529,6 +529,10 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="2*"/>
                                     </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
 
                                     <TextBlock Text="{loc:Loc ScheduledDeployment_Profile}"
                                                FontSize="{StaticResource FontSizeBody}"
@@ -537,6 +541,19 @@
                                               ItemsSource="{Binding AvailableProfiles}"
                                               SelectedItem="{Binding NewScheduledProfile}"
                                               AutomationProperties.Name="{loc:Loc ScheduledDeployment_Profile}"/>
+
+                                    <!-- What a schedule of this profile cannot install: it does not block -->
+                                    <TextBlock x:Name="ScheduleWarningText"
+                                               Grid.Row="1" Grid.Column="1"
+                                               Text="{Binding ScheduleWarning, NotifyOnTargetUpdated=True}"
+                                               TargetUpdated="LiveText_TargetUpdated"
+                                               IsVisibleChanged="LiveText_IsVisibleChanged"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               FontSize="{StaticResource FontSizeCaption}"
+                                               Foreground="{DynamicResource WarningTextBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0"
+                                               Visibility="{Binding ScheduleWarning, Converter={StaticResource NullableToVisibilityConverter}}"/>
                                 </Grid>
 
                                 <!-- Trigger Type -->
@@ -618,6 +635,7 @@
                                     </StackPanel>
 
                                     <ui:Button Grid.Column="1"
+                                            x:Name="ScheduleRefreshButton"
                                             Command="{Binding LoadScheduledDeploymentsCommand}"
                                             Style="{StaticResource IconButton}"
                                             ToolTip="{loc:Loc ScheduledDeployment_Refresh}"
@@ -652,7 +670,8 @@
                                            Visibility="{Binding ScheduledDeployments.Count, Converter={StaticResource ZeroToVisibilityConverter}}"/>
 
                                 <!-- Deployments DataGrid -->
-                                <DataGrid ItemsSource="{Binding ScheduledDeployments}"
+                                <DataGrid x:Name="ScheduleList"
+                                          ItemsSource="{Binding ScheduledDeployments}"
                                   AutomationProperties.Name="{loc:Loc A11y_Settings_ScheduledDeployments}"
                                           SelectedItem="{Binding SelectedScheduledDeployment}"
                                           AutoGenerateColumns="False"
@@ -689,7 +708,8 @@
                                 </DataGrid>
 
                                 <!-- Action Buttons -->
-                                <StackPanel Orientation="Horizontal"
+                                <StackPanel x:Name="ScheduleActions"
+                                            Orientation="Horizontal"
                                             HorizontalAlignment="Right"
                                             Margin="0,16,0,0"
                                             Visibility="{Binding ScheduledDeployments.Count, Converter={StaticResource NonZeroToVisibilityConverter}}">
@@ -700,6 +720,16 @@
                                         <StackPanel Orientation="Horizontal">
                                             <ui:SymbolIcon Symbol="Play24" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <TextBlock Text="{loc:Loc ScheduledDeployment_RunNow}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </ui:Button>
+                                    <ui:Button x:Name="ScheduleUpdateButton"
+                                            Command="{Binding UpdateScheduledDeploymentCommand}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Margin="0,0,8,0"
+                                            AutomationProperties.Name="{loc:Loc ScheduledDeployment_Update}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="ArrowSync24" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{loc:Loc ScheduledDeployment_Update}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </ui:Button>
                                     <ui:Button Command="{Binding RemoveScheduledDeploymentCommand}"
@@ -836,6 +866,10 @@
                             <Setter Property="Symbol" Value="ErrorCircle24"/>
                             <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}"/>
                             <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsStatusWarning}" Value="True">
+                                    <Setter Property="Symbol" Value="Warning24"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsStatusSuccess}" Value="True">
                                     <Setter Property="Symbol" Value="CheckmarkCircle24"/>
                                     <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}"/>

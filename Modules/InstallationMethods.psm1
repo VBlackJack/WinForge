@@ -1086,6 +1086,31 @@ function Test-InstallerSignature {
     return $false
 }
 
+function Get-DownloadSilenceParameter {
+    <#
+    .SYNOPSIS
+        Returns the Invoke-WebRequest parameters that give a silent download up.
+    .PARAMETER TimeoutSeconds
+        The time budget of the download. The wait for an answer never exceeds it.
+    .OUTPUTS
+        [hashtable] Parameters to splat on Invoke-WebRequest.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [int]$TimeoutSeconds
+    )
+
+    # Here -TimeoutSec bounds only the wait for the answer to start, not a body that keeps coming.
+    $parameters = @{ TimeoutSec = [Math]::Min($TimeoutSeconds, $script:DownloadSilenceTimeoutSeconds) }
+    # It does not end a body that stops halfway. PowerShell before 7.4 lacks the parameter that does.
+    if ((Get-Command -Name Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+        $parameters['OperationTimeoutSeconds'] = $script:DownloadSilenceTimeoutSeconds
+    }
+    return $parameters
+}
+
 function Invoke-FileDownloadWithProgress {
     <#
     .SYNOPSIS
@@ -1158,15 +1183,9 @@ function Invoke-FileDownloadWithProgress {
             'Accept-Language' = 'en-US,en;q=0.5'
         }
 
-        # Here -TimeoutSec bounds only the wait for the answer to start, not a body that keeps coming.
-        $answerTimeoutSeconds = [Math]::Min($TimeoutSeconds, $script:DownloadSilenceTimeoutSeconds)
-        # It does not end a body that stops halfway. PowerShell before 7.4 lacks the parameter that does.
-        $silenceParameters = @{}
-        if ((Get-Command -Name Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
-            $silenceParameters['OperationTimeoutSeconds'] = $script:DownloadSilenceTimeoutSeconds
-        }
+        $silenceParameters = Get-DownloadSilenceParameter -TimeoutSeconds $TimeoutSeconds
 
-        $response = Invoke-WebRequest -Uri $Url -OutFile $OutputPath -Headers $headers -UseBasicParsing -TimeoutSec $answerTimeoutSeconds -ErrorAction Stop -PassThru @silenceParameters
+        $response = Invoke-WebRequest -Uri $Url -OutFile $OutputPath -Headers $headers -UseBasicParsing -ErrorAction Stop -PassThru @silenceParameters
 
         if ($response.StatusCode -ge 400) {
             Write-Output "[WARNING] $(Get-LogString -Key 'download.method.http_error' -Parameters @{ StatusCode = $response.StatusCode })"
@@ -2593,6 +2612,7 @@ Export-ModuleMember -Function @(
     'Test-InstallerSignature',
     'Invoke-FileDownloadWithProgress',
     'Format-FileSize',
+    'Get-DownloadSilenceParameter',
     # Package manager methods
     'Install-ViaWinget',
     'Install-ViaChocolatey',

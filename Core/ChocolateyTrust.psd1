@@ -18,7 +18,7 @@
 
 @{
     RootModule = 'ChocolateyTrust.psm1'
-    ModuleVersion = '1.0.1224.2'
+    ModuleVersion = '1.0.1224.3'
     GUID = '95080b5e-00ea-4ea6-b2bf-c21035441f87'
     Author = 'Julien Bombled'
     CompanyName = 'WinForge'
@@ -35,7 +35,7 @@
             Tags = @('WinForge', 'Core', 'Security', 'Chocolatey')
             LicenseUri = 'https://www.apache.org/licenses/LICENSE-2.0'
             ProjectUri = 'https://github.com/VBlackJack/WinForge'
-            ReleaseNotes = 'WinForge v2026122402'
+            ReleaseNotes = 'WinForge v2026122403'
         }
     }
 }

@@ -1148,4 +1148,14 @@ public class Resources
     public static string Command_NotRun_Characters => ResourceManager.GetString("Command_NotRun_Characters", resourceCulture);
     public static string Command_NotRun_Relative => ResourceManager.GetString("Command_NotRun_Relative", resourceCulture);
     public static string Command_NotVerified => ResourceManager.GetString("Command_NotVerified", resourceCulture);
+    public static string ScheduledDeployment_Update => ResourceManager.GetString("ScheduledDeployment_Update", resourceCulture);
+    public static string ScheduledDeployment_UsesOldEngine => ResourceManager.GetString("ScheduledDeployment_UsesOldEngine", resourceCulture);
+    public static string ScheduledDeployment_ConfirmUpdateTitle => ResourceManager.GetString("ScheduledDeployment_ConfirmUpdateTitle", resourceCulture);
+    public static string ScheduledDeployment_ConfirmUpdate => ResourceManager.GetString("ScheduledDeployment_ConfirmUpdate", resourceCulture);
+    public static string ScheduledDeployment_Updated => ResourceManager.GetString("ScheduledDeployment_Updated", resourceCulture);
+    public static string ScheduledDeployment_UpdateError => ResourceManager.GetString("ScheduledDeployment_UpdateError", resourceCulture);
+    public static string ScheduledDeployment_Warning_Single => ResourceManager.GetString("ScheduledDeployment_Warning_Single", resourceCulture);
+    public static string ScheduledDeployment_Warning_Multiple => ResourceManager.GetString("ScheduledDeployment_Warning_Multiple", resourceCulture);
+    public static string ScheduledDeployment_Warning_More => ResourceManager.GetString("ScheduledDeployment_Warning_More", resourceCulture);
+    public static string ScheduledDeployment_MissingPowerShellPast => ResourceManager.GetString("ScheduledDeployment_MissingPowerShellPast", resourceCulture);
 }

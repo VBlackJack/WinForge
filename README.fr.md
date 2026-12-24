@@ -6,14 +6,14 @@
 
 WinForge réunit l'installation, les mises à jour et les profils réutilisables dans une interface de bureau. Partez d'un profil prêt à l'emploi ou sélectionnez uniquement les applications utiles, puis suivez les opérations et leurs journaux.
 
-Version **2026122402** · Windows 10/11 · Français et anglais · Apache 2.0
+Version **2026122403** · Windows 10/11 · Français et anglais · Apache 2.0
 
 ## Télécharger et démarrer
 
 Il faut Windows 10 21H2 ou ultérieur en 64 bits, ou Windows 11, un compte administrateur et une connexion Internet.
 
 1. Ouvrez la [dernière release](https://github.com/VBlackJack/WinForge/releases/latest).
-2. Dans **Assets**, téléchargez `WinForge_v2026122402.zip` et son fichier `.zip.sha256`. Si la dernière release porte un autre numéro, prenez le ZIP et le `.zip.sha256` de cette release. Ne prenez pas les archives **Source code** de GitHub.
+2. Dans **Assets**, téléchargez `WinForge_v2026122403.zip` et son fichier `.zip.sha256`. Si la dernière release porte un autre numéro, prenez le ZIP et le `.zip.sha256` de cette release. Ne prenez pas les archives **Source code** de GitHub.
 3. [Vérifiez le téléchargement](#vérifier-le-téléchargement).
 4. Extrayez tout le ZIP dans un nouveau dossier que seuls les administrateurs peuvent modifier, par exemple `C:\Program Files\WinForge` ([pourquoi](Docs/USER_GUIDE.fr.md#limites-de-sécurité)).
 5. Ouvrez ce dossier et double-cliquez sur **WinForge.cmd**. Conservez les fichiers fournis ensemble.
@@ -84,7 +84,7 @@ Les paramètres et les profils sont dans `%LOCALAPPDATA%\WinForge` : la nouvelle
 
 - **Catalogue** : les applications ajoutées ou modifiées restent dans l'ancien dossier. Le catalogue sélectionne une seule application à la fois : dans l'ancienne version, exportez une par une les applications que vous avez ajoutées (**Exporter**, **Exporter la sélection**), chacune dans son propre fichier, puis utilisez **Importer** sur chaque fichier dans la nouvelle version et choisissez **Ignorer les doublons**. Pour une application fournie que vous avez modifiée, refaites la modification dans la nouvelle version : **Remplacer les existantes** ramène toute l'ancienne entrée, avec son téléchargement, son empreinte et sa détection.
 - **Profils** : WinForge continue d'utiliser les copies des profils fournis faites à son premier démarrage. Pour obtenir les nouveaux, fermez WinForge et déplacez `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` et `Enterprise.json` hors de `%LOCALAPPDATA%\WinForge\Profiles`. Refaites ensuite vos modifications avec **Mettre à jour le profil**. Copiez les profils que vous avez placés vous-même dans le dossier `Profiles` de l'ancienne version vers le même dossier de la nouvelle. Un profil donné par son chemin complet en ligne de commande a besoin de ses parents à côté de lui : copiez dans son dossier les nouveaux profils fournis dont il hérite.
-- **Déploiements planifiés** : dans l'ancienne version, **Paramètres**, onglet **Planifier**, notez le profil, le type, le jour et l'heure de chaque planification (et la date d'une planification unique), car la nouvelle version affiche chacune comme une planification unique. Puis supprimez-les et recréez-les dans la nouvelle version.
+- **Déploiements planifiés** : une fois vos propres applications importées, dans la nouvelle version, **Paramètres**, onglet **Planifier**, sélectionnez chaque planification qui utilise une ancienne version et cliquez sur **Mettre à jour**. Si la colonne **Attention** indique "Planification ancienne non protégée", supprimez-la et recréez-la.
 
 Consultez le [journal des changements](CHANGELOG.fr.md) pour les changements qui touchent votre usage.
 
@@ -93,8 +93,8 @@ Consultez le [journal des changements](CHANGELOG.fr.md) pour les changements qui
 Ouvrez PowerShell dans le dossier contenant les deux fichiers téléchargés, puis exécutez :
 
 ```powershell
-$expected = ((Get-Content .\WinForge_v2026122402.zip.sha256 -Raw).Trim() -split '\s+')[0]
-$actual = (Get-FileHash .\WinForge_v2026122402.zip -Algorithm SHA256).Hash
+$expected = ((Get-Content .\WinForge_v2026122403.zip.sha256 -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash .\WinForge_v2026122403.zip -Algorithm SHA256).Hash
 if ($actual -and $expected -eq $actual) { 'OK' } else { 'CHECKSUM MISMATCH' }
 ```
 

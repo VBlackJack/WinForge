@@ -6,14 +6,14 @@
 
 WinForge brings application installation, updates and reusable profiles into one desktop interface. Start with a ready-made profile or select just the applications you need, then follow each operation through its progress and logs.
 
-Version **2026122402** · Windows 10/11 · English and French · Apache 2.0
+Version **2026122403** · Windows 10/11 · English and French · Apache 2.0
 
 ## Download and start
 
 You need 64-bit Windows 10 21H2 or later, or Windows 11, an administrator account and an Internet connection.
 
 1. Open the [latest release](https://github.com/VBlackJack/WinForge/releases/latest).
-2. Under **Assets**, download `WinForge_v2026122402.zip` and its `.zip.sha256` file. If the latest release has another number, take the ZIP and the `.zip.sha256` of that release. Do not take GitHub's **Source code** archives.
+2. Under **Assets**, download `WinForge_v2026122403.zip` and its `.zip.sha256` file. If the latest release has another number, take the ZIP and the `.zip.sha256` of that release. Do not take GitHub's **Source code** archives.
 3. [Verify the download](#verify-your-download).
 4. Extract the entire ZIP into a new folder that only administrators can change, for example `C:\Program Files\WinForge` ([why](Docs/USER_GUIDE.md#security-limits)).
 5. Open that folder and double-click **WinForge.cmd**. Keep the included files together.
@@ -84,7 +84,7 @@ Settings and profiles are stored in `%LOCALAPPDATA%\WinForge`, so the new versio
 
 - **App Catalog**: applications you added or changed stay in the old folder. App Catalog selects one application at a time: in the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
 - **Profiles**: WinForge keeps using the copies of the supplied profiles made at its first start. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` and `Enterprise.json` out of `%LOCALAPPDATA%\WinForge\Profiles`. Make your own changes again afterwards with **Update profile**. Copy the profiles that you placed yourself in the `Profiles` folder of the old version to the same folder of the new one. A profile given by its full path on the command line needs its parents beside it: copy the new shipped ones it inherits from into its folder.
-- **Scheduled deployments**: in the old version, **Settings**, **Schedule** tab, note the profile, type, day and time of each schedule (and the date of a one-time one), because the new version shows each of them as a one-time schedule. Then delete them and create them again in the new version.
+- **Scheduled deployments**: once your own applications are imported, in the new version, **Settings**, **Schedule** tab, select each schedule that uses an older version and click **Update**. If the **Attention** column says "Old, unprotected schedule", remove it and create it again.
 
 Read the [changelog](CHANGELOG.md) for changes affecting your workflow.
 
@@ -93,8 +93,8 @@ Read the [changelog](CHANGELOG.md) for changes affecting your workflow.
 Open PowerShell in the folder containing both downloaded files and run:
 
 ```powershell
-$expected = ((Get-Content .\WinForge_v2026122402.zip.sha256 -Raw).Trim() -split '\s+')[0]
-$actual = (Get-FileHash .\WinForge_v2026122402.zip -Algorithm SHA256).Hash
+$expected = ((Get-Content .\WinForge_v2026122403.zip.sha256 -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash .\WinForge_v2026122403.zip -Algorithm SHA256).Hash
 if ($actual -and $expected -eq $actual) { 'OK' } else { 'CHECKSUM MISMATCH' }
 ```
 

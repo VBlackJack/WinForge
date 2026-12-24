@@ -70,6 +70,7 @@ Get-ScheduledDeployment 6>$null | ForEach-Object {{
         LastRunResult = $_.LastRunResult
         NeedsRecreation = [bool]$_.NeedsRecreation
         RecreationReason = [string]$_.RecreationReason
+        EngineOutdated = [bool]$_.EngineOutdated
         DaysOfWeek = @($_.Options.DaysOfWeek | Where-Object {{ $_ }})
     }}
 }} | ConvertTo-Json -Compress
@@ -113,6 +114,11 @@ $deployment = New-ScheduledDeployment -ProfileName '{escapedProfile}' -ProfileDi
 }} | ConvertTo-Json -Compress
 ", cancellationToken);
 
+        return ReadId(result);
+    }
+
+    private static string? ReadId(string result)
+    {
         if (string.IsNullOrWhiteSpace(result))
         {
             return null;
@@ -140,6 +146,34 @@ Remove-ScheduledDeployment -Id '{escapedId}' -Force
         return RunAsync($@"
 Start-ScheduledDeployment -Id '{escapedId}'
 ", cancellationToken);
+    }
+
+    public async Task<ScheduleUpdateResult> UpdateScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default)
+    {
+        string escapedId = PowerShellValidation.EscapeSingleQuoted(id);
+        string result = await RunAsync($@"
+$deployment = Update-ScheduledDeployment -Id '{escapedId}' 6>$null
+@{{
+    Success = $true
+    Id = $deployment.Id
+    Warning = [string]$deployment.UpdateWarning
+}} | ConvertTo-Json -Compress
+", cancellationToken);
+
+        return new ScheduleUpdateResult(ReadId(result), ReadWarning(result));
+    }
+
+    private static string ReadWarning(string result)
+    {
+        if (string.IsNullOrWhiteSpace(result))
+        {
+            return string.Empty;
+        }
+
+        using JsonDocument document = JsonDocument.Parse(result);
+        return document.RootElement.TryGetProperty("Warning", out JsonElement warning)
+            ? warning.GetString() ?? string.Empty
+            : string.Empty;
     }
 
     /// <summary>
@@ -227,6 +261,7 @@ try {{
             LastRunResult = json.LastRunResult,
             NeedsRecreation = json.NeedsRecreation,
             RecreationReason = json.RecreationReason ?? string.Empty,
+            EngineOutdated = json.EngineOutdated,
             DaysOfWeek = triggerType == ScheduledTriggerType.Weekly ? ParseDays(json.DaysOfWeek) : []
         };
     }
@@ -255,6 +290,7 @@ try {{
         public string? LastRunResult { get; set; }
         public bool NeedsRecreation { get; set; }
         public string? RecreationReason { get; set; }
+        public bool EngineOutdated { get; set; }
         public List<string>? DaysOfWeek { get; set; }
     }
 }

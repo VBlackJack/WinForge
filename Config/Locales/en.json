@@ -1972,6 +1972,7 @@
     "enabled": "Scheduled deployment enabled: {Id}",
     "disabled": "Scheduled deployment disabled: {Id}",
     "started": "Scheduled deployment started: {Id}",
+    "updated": "Scheduled deployment {Id} updated: it is now {NewId}",
     "noDeployments": "No scheduled deployments found",
     "nextRun": "Next run: {Time}",
     "lastRun": "Last run: {Time}",
@@ -2020,11 +2021,28 @@
       "taskRunning": "The scheduled deployment {Id} is running: remove it once the run is over.",
       "readFailed": "Failed to read the scheduled deployment task {Name}: {Error}"
     },
+    "update": {
+      "notFound": "Scheduled deployment {Id} was not found.",
+      "legacyFolder": "Scheduled deployment {Id} was made by an earlier version and cannot be updated: remove it and create it again.",
+      "running": "Scheduled deployment {Id} is running: update it once the run is over.",
+      "unprotected": "Scheduled deployment {Id} runs from a folder that is not protected and cannot be updated: remove it and create it again.",
+      "upToDate": "Scheduled deployment {Id} has no older version of WinForge to replace: there is nothing to update.",
+      "changed": "The task of scheduled deployment {Id} was changed outside WinForge: remove it and create it again.",
+      "applicationsMissing": "Scheduled deployment {Id} installs applications that this version of WinForge does not have: {Applications}. Add them to the catalogue first, or remove the schedule and create it again.",
+      "profileRefused": "The profile {Profile} of scheduled deployment {Id} is refused by this version of WinForge: {Reason} The schedule was kept. Correct the profile, then remove the schedule and create it again.",
+      "pastTime": "Scheduled deployment {Id} was set for a time that has passed: remove it and create it again.",
+      "tooClose": "Scheduled deployment {Id} starts in less than {Minutes} minutes: try again after it.",
+      "ranMeanwhile": "Scheduled deployment {Id} ran while it was being updated, and was kept: try again once the run is over.",
+      "failed": "Could not update scheduled deployment {Id}, which was kept: {Error}"
+    },
     "description": {
       "summary": "WinForge scheduled deployment: Profile '{Profile}', Created by {User} on {Date}",
       "pinnedVersion": "This schedule keeps WinForge version {Version}, the one it was created with."
     },
     "warning": {
+      "restoreFailed": "Could not enable scheduled deployment {Id} again: {Error}. Enable it yourself.",
+      "newNotRemoved": "Could not remove the unfinished schedule {Id}: {Error}. Remove it yourself.",
+      "oldNotRemoved": "Scheduled deployment {NewId} replaces {Id}, which is disabled but could not be removed completely: {Error}",
       "needsRecreation": "Scheduled deployment {Id} runs from a folder that is not protected. Remove it and create it again.",
       "cleanupFailed": "Could not delete the files of deployment {Id}: {Error}"
     }

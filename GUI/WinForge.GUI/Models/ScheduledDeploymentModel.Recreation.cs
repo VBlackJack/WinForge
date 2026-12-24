@@ -31,11 +31,27 @@ public partial class ScheduledDeploymentModel
     public string RecreationReason { get; init; } = string.Empty;
 
     /// <summary>
+    /// The schedule runs the engine of an older version of WinForge.
+    /// </summary>
+    public bool EngineOutdated { get; init; }
+
+    /// <summary>
+    /// Whether the engine accepts to update the schedule. It refuses an unprotected one, and
+    /// a one-time schedule whose date has passed.
+    /// </summary>
+    public bool CanUpdate => !IsPastOneTime
+        && (NeedsRecreation ? RecreationReason == MissingProgramReason : EngineOutdated);
+
+    private bool IsPastOneTime => TriggerType == ScheduledTriggerType.OneTime && ScheduledTime < DateTime.Now;
+
+    /// <summary>
     /// What to do about it; empty for a sound schedule.
     /// </summary>
     public string RecreationNotice => !NeedsRecreation
-        ? string.Empty
-        : RecreationReason == MissingProgramReason
-            ? Resources.Resources.ScheduledDeployment_MissingPowerShell
-            : Resources.Resources.ScheduledDeployment_NeedsRecreation;
+        ? (CanUpdate ? Resources.Resources.ScheduledDeployment_UsesOldEngine : string.Empty)
+        : RecreationReason != MissingProgramReason
+            ? Resources.Resources.ScheduledDeployment_NeedsRecreation
+            : CanUpdate
+                ? Resources.Resources.ScheduledDeployment_MissingPowerShell
+                : Resources.Resources.ScheduledDeployment_MissingPowerShellPast;
 }

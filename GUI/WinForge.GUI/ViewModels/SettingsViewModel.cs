@@ -123,6 +123,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool _isStatusSuccess;
 
     /// <summary>
+    /// Whether the status message tells of something done, with something left to see to.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isStatusWarning;
+
+    /// <summary>
     /// WinForge version string.
     /// </summary>
     [ObservableProperty]
@@ -183,6 +189,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// Currently selected scheduled deployment.
     /// </summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(UpdateScheduledDeploymentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RunScheduledDeploymentNowCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveScheduledDeploymentCommand))]
     private ScheduledDeploymentModel? _selectedScheduledDeployment;
 
     /// <summary>
@@ -793,7 +802,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
     }
 
-    partial void OnStatusMessageChanged(string? value) => IsStatusSuccess = false;
+    partial void OnStatusMessageChanged(string? value)
+    {
+        IsStatusSuccess = false;
+        IsStatusWarning = false;
+    }
 
     private void ShowSuccess(string message)
     {
@@ -812,8 +825,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     partial void OnScheduledTimeErrorChanged(string? oldValue, string? newValue) => ForgetRefusal(oldValue);
 
-    partial void OnNewScheduledProfileChanged(string? value) =>
+    partial void OnNewScheduledProfileChanged(string? value)
+    {
         ForgetRefusal(Resources.Resources.ScheduledDeployment_SelectProfile);
+        ScheduleWarningTask = RefreshScheduleWarningAsync(value);
+    }
 
     /// <summary>
     /// Saves current settings to disk.
@@ -1073,19 +1089,42 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
             // Load available profiles
             List<string> profiles = await _powerShellBridge.GetAvailableProfilesAsync();
-            AvailableProfiles.Clear();
-            foreach (string profile in profiles)
+            // Emptying the list empties the box of the form: it is touched only when it differs
+            if (!AvailableProfiles.SequenceEqual(profiles))
             {
-                AvailableProfiles.Add(profile);
+                string? chosen = NewScheduledProfile;
+                AvailableProfiles.Clear();
+                foreach (string profile in profiles)
+                {
+                    AvailableProfiles.Add(profile);
+                }
+
+                NewScheduledProfile = chosen is not null && profiles.Contains(chosen) ? chosen : null;
             }
 
             if (AvailableProfiles.Count > 0 && NewScheduledProfile == null)
             {
                 NewScheduledProfile = AvailableProfiles[0];
             }
+            else
+            {
+                // The profile may have been edited since it was chosen
+                ScheduleWarningTask = RefreshScheduleWarningAsync(NewScheduledProfile);
+            }
 
+            IReadOnlyList<ScheduledDeploymentModel> deployments;
+            try
+            {
+                deployments = await _scheduledDeploymentService.GetScheduledDeploymentsAsync();
+            }
+            catch
+            {
+                ScheduledDeployments.Clear();
+                throw;
+            }
+
+            // Nothing is awaited from here on: two loads that overlap cannot double the rows
             ScheduledDeployments.Clear();
-            IReadOnlyList<ScheduledDeploymentModel> deployments = await _scheduledDeploymentService.GetScheduledDeploymentsAsync();
             foreach (ScheduledDeploymentModel deployment in deployments)
             {
                 ScheduledDeployments.Add(deployment);
@@ -1147,14 +1186,27 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Removes the selected scheduled deployment.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanActOnSchedule))]
     private async Task RemoveScheduledDeploymentAsync()
     {
-        if (SelectedScheduledDeployment == null)
+        if (IsScheduleActionRunning || SelectedScheduledDeployment is not { } selected)
         {
             return;
         }
 
+        IsScheduleActionRunning = true;
+        try
+        {
+            await ConfirmAndRemoveAsync(selected.Id);
+        }
+        finally
+        {
+            IsScheduleActionRunning = false;
+        }
+    }
+
+    private async Task ConfirmAndRemoveAsync(string id)
+    {
         bool confirmed = await _dialogService.ShowConfirmAsync(
             Resources.Resources.ScheduledDeployment_ConfirmRemoveTitle,
             Resources.Resources.ScheduledDeployment_ConfirmRemove,
@@ -1170,7 +1222,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
         try
         {
-            await _scheduledDeploymentService.RemoveScheduledDeploymentAsync(SelectedScheduledDeployment.Id);
+            await _scheduledDeploymentService.RemoveScheduledDeploymentAsync(id);
             ShowSuccess(Resources.Resources.ScheduledDeployment_Removed);
             await LoadScheduledDeploymentsAsync();
         }
@@ -1183,25 +1235,31 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Runs the selected scheduled deployment immediately.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanActOnSchedule))]
     private async Task RunScheduledDeploymentNowAsync()
     {
-        if (SelectedScheduledDeployment == null)
+        if (IsScheduleActionRunning || SelectedScheduledDeployment is not { } selected)
         {
             return;
         }
 
+        IsScheduleActionRunning = true;
         StatusMessage = null;
 
         try
         {
-            await _scheduledDeploymentService.StartScheduledDeploymentAsync(SelectedScheduledDeployment.Id);
+            await _scheduledDeploymentService.StartScheduledDeploymentAsync(selected.Id);
             ShowSuccess(Resources.Resources.ScheduledDeployment_Started);
             await LoadScheduledDeploymentsAsync();
+            SelectSchedule(selected.Id);
         }
         catch (Exception ex)
         {
             StatusMessage = $"{Resources.Resources.ScheduledDeployment_StartError}: {ex.Message}";
+        }
+        finally
+        {
+            IsScheduleActionRunning = false;
         }
     }
 

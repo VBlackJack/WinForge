@@ -213,3 +213,64 @@ Describe 'The limits given to curl and BITS' {
         }
     }
 }
+
+Describe 'The limits of the prerequisite downloads' {
+    BeforeAll {
+        Remove-Module -Name InstallationMethods -Force -ErrorAction SilentlyContinue
+        Import-Module (Join-Path $script:Root 'Modules\InstallationMethods.psm1') -Force -ErrorAction Stop
+        Import-Module (Join-Path $script:Root 'Modules\Prerequisites.psm1') -Force -ErrorAction Stop
+    }
+
+    BeforeEach {
+        $script:Limits = $null
+        Mock Write-Status {} -ModuleName Prerequisites
+        Mock Set-ExecutionPolicy {} -ModuleName Prerequisites
+        Mock Test-CommandAvailable { $false } -ModuleName Prerequisites
+        Mock Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } } -ModuleName Prerequisites
+        Mock Test-PowerShell7InProgramFiles { $false } -ModuleName Prerequisites
+        Mock Invoke-ExternalProcess { $false } -ModuleName Prerequisites
+        Mock Get-ChocolateyInstallFolder { Join-Path $TestDrive 'chocolatey' } -ModuleName Prerequisites
+        Mock Assert-ChocolateyDirectoryTrusted {} -ModuleName Prerequisites
+        Mock New-ProtectedStagingDirectory { (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))).FullName } -ModuleName Prerequisites
+        Mock Remove-ProtectedStagingDirectory {} -ModuleName Prerequisites
+        Mock Get-DownloadTimeout { 600 } -ModuleName Prerequisites
+        Mock Get-DownloadSources {
+            [pscustomobject]@{ prerequisites = [pscustomobject]@{
+                    chocolatey = [pscustomobject]@{ downloadUrl = 'https://example.invalid/choco'; expectedPublisher = 'none' }
+                    powershell7 = [pscustomobject]@{ downloadUrl = 'https://example.invalid/ps.msi'; sha256 = 'SKIP_VALIDATION' } } }
+        } -ModuleName Prerequisites
+        Mock Invoke-WebRequest {
+            # PowerShell 7.4 renamed -TimeoutSec and kept the old name as an alias
+            $wait = if (Test-Path Variable:ConnectionTimeoutSeconds) { $ConnectionTimeoutSeconds } else { $TimeoutSec }
+            $script:Limits = @{ TimeoutSec = $wait; Operation = $OperationTimeoutSeconds }
+            throw 'no download in tests'
+        } -ModuleName Prerequisites
+        $script:Run = {
+            param($Name)
+            if ($Name -eq 'Chocolatey') { try { $null = Install-Chocolatey -Force } catch { Write-Verbose $_.Exception.Message } }
+            else { $null = Install-PowerShell7 -Force }
+        }
+    }
+
+    It 'bound the download of <_>' -ForEach @('Chocolatey', 'PowerShell 7') {
+        & $script:Run $_
+
+        $script:Limits.TimeoutSec | Should -Be 120
+        if ((Get-Command -Name Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+            $script:Limits.Operation | Should -Be 120
+        }
+    }
+
+    It 'bound the download of <_> on a PowerShell without the operation timeout' -ForEach @('Chocolatey', 'PowerShell 7') {
+        Mock Get-Command { [pscustomobject]@{ Parameters = @{} } } -ModuleName InstallationMethods -ParameterFilter { $Name -eq 'Invoke-WebRequest' }
+
+        & $script:Run $_
+
+        $script:Limits.TimeoutSec | Should -Be 120
+        $script:Limits.Operation | Should -BeNullOrEmpty
+    }
+
+    It 'never waits for an answer longer than the budget of the download' {
+        (Get-DownloadSilenceParameter -TimeoutSeconds 30).TimeoutSec | Should -Be 30
+    }
+}

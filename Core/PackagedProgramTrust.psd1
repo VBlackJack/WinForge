@@ -18,7 +18,7 @@
 
 @{
     RootModule = 'PackagedProgramTrust.psm1'
-    ModuleVersion = '1.0.1224.2'
+    ModuleVersion = '1.0.1224.3'
     GUID = 'af76fcb2-036d-4b90-bc02-761b10458513'
     Author = 'Julien Bombled'
     CompanyName = 'WinForge'
@@ -35,7 +35,7 @@
             Tags = @('WinForge', 'Core', 'Security', 'WinGet')
             LicenseUri = 'https://www.apache.org/licenses/LICENSE-2.0'
             ProjectUri = 'https://github.com/VBlackJack/WinForge'
-            ReleaseNotes = 'WinForge v2026122402'
+            ReleaseNotes = 'WinForge v2026122403'
         }
     }
 }

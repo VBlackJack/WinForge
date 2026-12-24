@@ -1972,6 +1972,7 @@
     "enabled": "Déploiement planifié activé : {Id}",
     "disabled": "Déploiement planifié désactivé : {Id}",
     "started": "Déploiement planifié démarré : {Id}",
+    "updated": "Déploiement planifié {Id} mis à jour : il porte maintenant l'identifiant {NewId}",
     "noDeployments": "Aucun déploiement planifié trouvé",
     "nextRun": "Prochaine exécution : {Time}",
     "lastRun": "Dernière exécution : {Time}",
@@ -2020,11 +2021,28 @@
       "taskRunning": "Le déploiement planifié {Id} est en cours d'exécution : le supprimer une fois l'exécution terminée.",
       "readFailed": "Impossible de lire la tâche de déploiement planifié {Name} : {Error}"
     },
+    "update": {
+      "notFound": "Le déploiement planifié {Id} est introuvable.",
+      "legacyFolder": "Le déploiement planifié {Id} a été créé par une version antérieure et ne peut pas être mis à jour : supprimez-le puis créez-le à nouveau.",
+      "running": "Le déploiement planifié {Id} est en cours d'exécution : mettez-le à jour une fois l'exécution terminée.",
+      "unprotected": "Le déploiement planifié {Id} s'exécute depuis un dossier non protégé et ne peut pas être mis à jour : supprimez-le puis créez-le à nouveau.",
+      "upToDate": "Le déploiement planifié {Id} n'utilise pas de version plus ancienne de WinForge : il n'y a rien à mettre à jour.",
+      "changed": "La tâche du déploiement planifié {Id} a été modifiée en dehors de WinForge : supprimez-le puis créez-le à nouveau.",
+      "applicationsMissing": "Le déploiement planifié {Id} installe des applications que cette version de WinForge n'a pas : {Applications}. Ajoutez-les d'abord au catalogue, ou supprimez la planification et créez-la à nouveau.",
+      "profileRefused": "Le profil {Profile} du déploiement planifié {Id} est refusé par cette version de WinForge : {Reason} La planification a été conservée. Corrigez le profil, puis supprimez la planification et créez-la à nouveau.",
+      "pastTime": "Le déploiement planifié {Id} était prévu à une heure passée : supprimez-le puis créez-le à nouveau.",
+      "tooClose": "Le déploiement planifié {Id} démarre dans moins de {Minutes} minutes : réessayez après.",
+      "ranMeanwhile": "Le déploiement planifié {Id} s'est exécuté pendant sa mise à jour et a été conservé : réessayez une fois l'exécution terminée.",
+      "failed": "Impossible de mettre à jour le déploiement planifié {Id}, qui a été conservé : {Error}"
+    },
     "description": {
       "summary": "Déploiement planifié WinForge : profil '{Profile}', créé par {User} le {Date}",
       "pinnedVersion": "Cette planification conserve la version {Version} de WinForge, celle avec laquelle elle a été créée."
     },
     "warning": {
+      "restoreFailed": "Impossible de réactiver le déploiement planifié {Id} : {Error}. Activez-le vous-même.",
+      "newNotRemoved": "Impossible de supprimer la planification inachevée {Id} : {Error}. Supprimez-la vous-même.",
+      "oldNotRemoved": "Le déploiement planifié {NewId} remplace {Id}, qui est désactivé mais n'a pas pu être supprimé entièrement : {Error}",
       "needsRecreation": "Le déploiement planifié {Id} s'exécute depuis un dossier non protégé. Supprimez-le puis créez-le à nouveau.",
       "cleanupFailed": "Impossible de supprimer les fichiers du déploiement {Id} : {Error}"
     }
