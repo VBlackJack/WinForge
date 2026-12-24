@@ -223,12 +223,13 @@ Un déploiement planifié installe les applications du profil et, comme la ligne
 
 Une planification peut installer les applications proposées seulement par WinGet, pour tous les utilisateurs du PC. WinGet est utilisé après Chocolatey et le téléchargement direct. Microsoft ne prend pas en charge la ligne de commande WinGet pour le compte SYSTEM : WinForge l'utilise parce qu'elle a été essayée sur Windows 11 ARM64 et Windows Server 2025, et une application qu'elle ne peut pas installer est signalée en échec. Windows 11 x64 et Windows 10 n'ont pas été mesurés.
 
-Sur les 45 applications qui n'ont que WinGet ou le Microsoft Store, SYSTEM en a installé 15 sur les deux systèmes, Brave et PdfCraft sur Windows Server 2025 (mesuré le 2026-12-24 ; pas essayé sur Windows 11 ARM64), ainsi que Windows Terminal Preview sur Windows 11 ARM64 seulement (mesuré le 2026-12-23). Visual C++ 2015-2022 x86 et Windows Terminal étaient déjà là sur les deux, et SYSTEM les a vus. Les 25 autres restent exclues :
+Sur les 58 applications qui n'ont que WinGet ou le Microsoft Store, SYSTEM en a installé 15 sur les deux systèmes, Brave, PdfCraft, NAPS2, Joplin, Shotcut, Subtitle Edit, Krita, darktable, Bulk Crap Uninstaller, Cryptomator, Bruno et VSCodium sur Windows Server 2025 (mesuré le 2026-12-24 ; pas essayé sur Windows 11 ARM64), ainsi que Windows Terminal Preview sur Windows 11 ARM64 seulement (mesuré le 2026-12-23). Visual C++ 2015-2022 x86 et Windows Terminal étaient déjà là sur les deux, et SYSTEM les a vus. Les 28 autres restent exclues :
 
-- Microsoft Store seulement (5) : Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter, Microsoft PC Manager.
-- Proposées pour un seul compte (6) : Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe.
-- Livrées en fichier ZIP, que WinGet ne sait pas extraire pour SYSTEM (13) : AI Shell et 12 outils NirSoft (FullEventLogView, HashMyFiles, LastActivityView, NetworkInterfacesView, SearchMyFiles, ShellExView, TurnedOnTimesView, UninstallView, USBDeview, WhatIsHang, WifiInfoView, Wireless Network Watcher).
+- Microsoft Store seulement (4) : Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter.
+- Proposées pour un seul compte (10) : Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe, Flow Launcher, Jan, Vibe, QuickLook.
+- Livrées en fichier ZIP, que WinGet ne sait pas extraire pour SYSTEM (12) : 12 outils NirSoft (FullEventLogView, HashMyFiles, LastActivityView, NetworkInterfacesView, SearchMyFiles, ShellExView, TurnedOnTimesView, UninstallView, USBDeview, WhatIsHang, WifiInfoView, Wireless Network Watcher).
 - Codex CLI, qui a besoin d'une autre application livrée en fichier ZIP.
+- Handy, qui a besoin du runtime Vulkan, que WinGet ne propose pas pour tous les utilisateurs.
 
 Une planification les signale en échec dans le journal, avec la raison, sauf si Windows les a déjà. L'exécution continue et se termine avec le code 1. Certaines applications se terminent à la prochaine ouverture de session de chaque compte : les paquets Windows, et GitHub Desktop, qui s'installe alors.
 

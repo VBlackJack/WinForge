@@ -66,7 +66,7 @@ By name, the PowerShell scripts find only the profiles of the `Profiles` folder 
 
 ## What to expect
 
-- The catalog contains **204 applications**. Sources and installation support vary by application; the entire catalog is not certified.
+- The catalog contains **210 applications**. Sources and installation support vary by application; the entire catalog is not certified.
 - Installation and runtime validation are different. Virtualization applications are outside the runtime coverage of our disposable VM tests. Validate them on suitable physical hardware or a supported nested-virtualization setup.
 - The desktop application installs what you select and does not change Windows settings.
 - `Deploy-Win11Environment.ps1`, used on the command line and by scheduled deployments, first installs the missing tools and default runtimes (Chocolatey, PowerShell 7, .NET Desktop Runtime 10, Visual C++, Java 21), then the applications of the profile. `-SkipPrerequisites` skips that first step on the command line. A schedule also installs applications that only WinGet offers, with some limits ([details](Docs/USER_GUIDE.md#scheduled-deployments)). Windows settings and the Start menu change only with `-ApplySystemConfig`; `-TestMode` lists the changes and makes none. See the [command-line options](Docs/USER_GUIDE.md#command-line-options).

@@ -66,7 +66,7 @@ Par leur nom, les scripts PowerShell ne trouvent que les profils du dossier `Pro
 
 ## Ce qu'il faut savoir
 
-- Le catalogue contient **204 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
+- Le catalogue contient **210 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
 - Installation et validation du fonctionnement sont distinctes. Le fonctionnement des applications de virtualisation est hors du périmètre des essais dans notre VM jetable. Il doit être vérifié sur du matériel physique adapté ou une configuration de virtualisation imbriquée prise en charge.
 - L'application de bureau installe ce que vous sélectionnez et ne modifie pas les réglages Windows.
 - `Deploy-Win11Environment.ps1`, utilisé en ligne de commande et par les déploiements planifiés, installe d'abord les outils et les runtimes par défaut qui manquent (Chocolatey, PowerShell 7, .NET Desktop Runtime 10, Visual C++, Java 21), puis les applications du profil. En ligne de commande, `-SkipPrerequisites` saute cette première étape. Une planification installe aussi les applications proposées seulement par WinGet, avec quelques limites ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)). Les réglages Windows et le menu Démarrer ne changent qu'avec `-ApplySystemConfig` ; `-TestMode` liste les modifications et n'en fait aucune. Voir les [options en ligne de commande](Docs/USER_GUIDE.fr.md#options-en-ligne-de-commande).

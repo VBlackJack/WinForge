@@ -10,12 +10,15 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 - Nouveau profil fourni **Diagnostic** : HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control et Recuva. Il n'hérite d'aucun autre profil.
 - Le catalogue contient PdfCraft, un lecteur et éditeur de PDF open source. C'est une version précoce (alpha).
+- 15 autres applications open source au catalogue, par WinGet : NAPS2, Joplin, Handy, Vibe, Shotcut, Subtitle Edit, Krita, darktable, Bulk Crap Uninstaller, Flow Launcher, QuickLook, Cryptomator, Jan, Bruno et VSCodium. Une planification ne peut pas installer Handy, Vibe, Flow Launcher, QuickLook et Jan, et le signale.
 
 ### Modifié
 
 - Le profil **Base** est maintenant le minimum après une installation de Windows, 10 applications au lieu de 30 : Visual C++ (x64 et x86), .NET Desktop Runtime 10, 7-Zip, VLC, PdfCraft, Firefox, Brave, Notepad++ et PowerToys. Chrome, Paint.NET et ShareX passent dans **Office**, Chrome et Windows Sandbox dans **Enterprise**, et MPC-HC, FastStone Image Viewer, Everything, KeePassXC, WinAero Tweaker, Windows Terminal Preview, WizTree, LockHunter et Windows Sandbox dans **Personnel**. Assistance rapide, Windows Terminal, Malwarebytes et Autoruns ne sont plus dans aucun profil fourni, et restent au catalogue.
 - L'application garde les copies des profils fournis faites à son premier démarrage : une mise à jour ne les change donc pas. Pour obtenir les nouveaux, fermez WinForge et déplacez les cinq anciens fichiers ensemble hors de `%LOCALAPPDATA%\WinForge\Profiles`. La ligne de commande utilise les nouveaux tout de suite. Un profil à vous qui hérite de **Base** installe alors la liste courte.
 - Une annulation ne désinstalle jamais un runtime partagé (Visual C++, .NET Desktop Runtime, Java JRE) : d'autres programmes peuvent s'en servir entre-temps. Elle le garde, le signale, et retire le reste.
+- Neuf applications quittent le catalogue. Azure Data Studio, Hyper, AI Shell, Process Hacker et YubiKey Manager ne sont plus développés, ImgBurn et FileZilla ajoutent des offres à leur installateur, .NET Framework 4.8 est déjà dans Windows 11, et Microsoft PC Manager répète des réglages de Windows. Une application déjà installée reste sur le PC, mais WinForge ne l'affiche plus, ne la met plus à jour et ne la désinstalle plus : passez par les paramètres de Windows.
+- Un profil à vous, une sélection ou une planification qui cite l'une des neuf le signale, avec la raison et l'application à utiliser à la place, s'il y en a une. WinForge ne remplace rien de lui-même, et installe le reste. Une planification déjà créée continue avec sa propre liste, jusqu'à ce que vous la recréiez.
 
 ### Corrigé
 
@@ -23,6 +26,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - La fenêtre d'enregistrement refuse un nouveau nom de profil qui commence ou finit par un point, ou qui se termine par `.json`, et dit pourquoi. Les profils déjà enregistrés sous un tel nom restent disponibles.
 - Un profil nommé "x.json" n'est plus confondu avec le profil "x".
 - Une planification installe Brave pour tous les utilisateurs. Avant, Chocolatey l'installait pour le compte SYSTEM seulement : la planification annonçait une réussite, et personne ne pouvait le lancer.
+- Appliquer un profil nomme ses applications absentes du catalogue. Avant, l'application les ignorait sans rien dire.
+- Une mise à jour ou une désinstallation interrompue peut reprendre quand une de ses applications a quitté le catalogue : WinForge la passe, la nomme, et fait les autres.
+- La disposition du menu Démarrer ne prend plus une application pour une autre parce que son nom contient l'autre, comme KeePass et KeePassXC.
+- La page hors ligne `Tools/ProfileCreator.html` n'exécute plus le code caché dans un profil importé, nomme les applications qu'elle ignore, et accepte leurs identifiants en majuscules ou en minuscules.
 
 ## [2026122403] - 2026-12-24
 
