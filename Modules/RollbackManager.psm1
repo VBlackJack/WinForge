@@ -408,6 +408,7 @@ function Invoke-RollbackWithConfirmation {
             Success = $false
             Message = Get-LogString 'rollbackManager.noApps.toRollback'
             AppsRolledBack = 0
+            AppsKept = @()
             Errors = @()
         }
     }
@@ -415,9 +416,11 @@ function Invoke-RollbackWithConfirmation {
     # Show summary
     Write-Host ""
     Write-Host (Get-LogString -Key 'rollback.summary_title') -ForegroundColor Cyan
-    Write-Host (Get-LogString -Key 'rollback.summary_apps_count' -Parameters @{ Count = $summary.TotalApps }) -ForegroundColor Yellow
+    $removable = @($summary.Applications | Where-Object { $_.CanRollback }).Count
+    Write-Host (Get-LogString -Key 'rollback.summary_apps_count' -Parameters @{ Count = $removable }) -ForegroundColor Yellow
     foreach ($app in $summary.Applications) {
-        Write-Host (Get-LogString -Key 'rollback.summary_app_item' -Parameters @{ AppName = $app.AppName; Method = $app.Method }) -ForegroundColor Gray
+        $itemKey = if ($app.Kept) { 'rollback.summary_app_kept' } else { 'rollback.summary_app_item' }
+        Write-Host (Get-LogString -Key $itemKey -Parameters @{ AppName = $app.AppName; Method = $app.Method }) -ForegroundColor Gray
     }
     Write-Host ""
 
@@ -462,6 +465,7 @@ function Invoke-RollbackWithConfirmation {
             Success = $false
             Message = Get-LogString 'rollbackManager.cancelled'
             AppsRolledBack = 0
+            AppsKept = @()
             Errors = @()
         }
     }
@@ -472,6 +476,7 @@ function Invoke-RollbackWithConfirmation {
         Success = $true
         Message = Get-LogString 'rollbackManager.completed'
         AppsRolledBack = 0
+        AppsKept = @()
         Errors = @()
     }
 
@@ -487,9 +492,12 @@ function Invoke-RollbackWithConfirmation {
             $result.Success = [bool]$receipt.Success
             $result.AppsRolledBack = @($receipt.RolledBack).Count
             $result.Errors = @($receipt.Failed)
+            $result.AppsKept = @($receipt.Kept)
             if (-not $result.Success) {
                 $result.Message = Get-LogString -Key 'rollbackManager.failed' -Parameters @{ Error = ($result.Errors -join ', ') }
             }
+            $keptMessages = @($result.AppsKept | ForEach-Object { Get-LogString -Key 'rollback.kept_runtime' -Parameters @{ AppName = $_ } })
+            $result.Message = (@($result.Message) + $keptMessages) -join ' '
         } else {
             $result.Success = $false
             $result.Message = Get-LogString 'rollbackManager.functionNotAvailable'
@@ -507,6 +515,20 @@ function Invoke-RollbackWithConfirmation {
 }
 
 # === REPORTING FUNCTIONS ===
+
+function Test-KeptRollbackRecord {
+    # A catalogue that cannot be loaded must not stop a rollback: nothing is kept then
+    param([string]$Name, [string]$Method, [string]$Identifier)
+    try {
+        if (-not (Get-Command -Name Test-SharedRuntimeApplication -ErrorAction SilentlyContinue)) {
+            Import-Module -Name (Join-Path $script:ModuleRoot 'ApplicationDatabase.psm1') -ErrorAction Stop
+        }
+        return Test-SharedRuntimeApplication -Name $Name -Method $Method -Identifier $Identifier
+    } catch {
+        Write-Verbose (Get-LogString -Key 'database.load.failed' -Parameters @{ Error = $_.Exception.Message })
+        return $false
+    }
+}
 
 function Get-RollbackSummary {
     <#
@@ -541,12 +563,15 @@ function Get-RollbackSummary {
     $apps = @()
     if ($rollbackState -and $rollbackState.InstalledApps) {
         foreach ($app in $rollbackState.InstalledApps) {
+            $packageId = if ($app -is [hashtable] -and $app.ContainsKey('Identifier')) { $app.Identifier } elseif ($app.PSObject.Properties['Identifier']) { $app.Identifier } else { $app.PackageId }
+            $kept = Test-KeptRollbackRecord -Name $app.AppName -Method $app.Method -Identifier $packageId
             $apps += [PSCustomObject]@{
                 AppName = $app.AppName
                 Method = $app.Method
-                PackageId = if ($app -is [hashtable] -and $app.ContainsKey('Identifier')) { $app.Identifier } elseif ($app.PSObject.Properties['Identifier']) { $app.Identifier } else { $app.PackageId }
+                PackageId = $packageId
                 InstalledAt = $app.InstalledAt
-                CanRollback = Test-RollbackCapability -AppName $app.AppName -Method $app.Method
+                CanRollback = (Test-RollbackCapability -AppName $app.AppName -Method $app.Method) -and -not $kept
+                Kept = $kept
             }
         }
     }

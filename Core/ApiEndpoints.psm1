@@ -697,6 +697,7 @@ function Start-RollbackHandler {
                     success = $result.Success
                     message = $result.Message
                     appsRolledBack = $result.AppsRolledBack
+                    appsKept = @(if ($result.PSObject.Properties['AppsKept']) { $result.AppsKept })
                     errors = $result.Errors
                 }
             } catch {

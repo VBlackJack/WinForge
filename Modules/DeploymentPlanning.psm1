@@ -18,6 +18,21 @@ function Get-PlanProperty {
     return $Default
 }
 
+function Test-KeptSharedRuntime {
+    # The saved decision holds first, then the catalogue. A catalogue that cannot be loaded changes nothing.
+    param($Item, [string]$AppId)
+    if ((Get-PlanProperty $Item 'Rollback') -eq 'KeptSharedRuntime') { return $true }
+    try {
+        if (-not (Get-Command -Name Test-SharedRuntimeApplication -ErrorAction SilentlyContinue)) {
+            Import-Module (Join-Path $PSScriptRoot 'ApplicationDatabase.psm1') -ErrorAction Stop
+        }
+        return Test-SharedRuntimeApplication -AppId $AppId
+    } catch {
+        Write-Verbose "Shared runtime catalogue unavailable: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Get-DeploymentSourceEvidence {
     <# .SYNOPSIS Returns evidence for an exact source identity, without upgrading legacy verification claims. #>
     [CmdletBinding()]
@@ -78,6 +93,8 @@ function New-DeploymentPlan {
             if (-not $present -and $sources[0].Availability -eq 'Unavailable') { $action = 'Unavailable' }
         }
         $first = if ($custom) { [string]$custom } elseif ($sources.Count) { $sources[0].Source } else { $null }
+        $rollback = if ($present) { 'NotSupportedForExistingApplication' } elseif ($first -in @('Winget','Chocolatey')) { 'UninstallIfInstalledBySupportedSource' } else { 'Manual' }
+        if (-not $present -and (Test-KeptSharedRuntime -AppId $id)) { $rollback = 'KeptSharedRuntime' }
         [pscustomobject]@{
             AppId = $id
             Name = $application.Name
@@ -90,7 +107,7 @@ function New-DeploymentPlan {
             Sources = $sources
             Elevation = if ($action -in @('Skip','Unavailable','Manual')) { 'None' } else { 'MayBeRequired' }
             Reboot = if ($custom -in @('WindowsFeature','WindowsCapability')) { 'Possible' } else { 'Unknown' }
-            Rollback = if ($present) { 'NotSupportedForExistingApplication' } elseif ($first -in @('Winget','Chocolatey')) { 'UninstallIfInstalledBySupportedSource' } else { 'Manual' }
+            Rollback = $rollback
             Definition = $application | ConvertTo-Json -Depth 30 | ConvertFrom-Json
         }
     })
@@ -181,10 +198,12 @@ function Get-DeploymentRecovery {
         $result = if ($latest.Count) { $latest[0] } else { $null }
         $status = if ($result) { if ($result.Status -eq 'Running') { 'Interrupted' } else { $result.Status } } else { 'Pending' }
         $canUndo = $result -and $status -eq 'Succeeded' -and $result.WasInstalled -eq $false -and $result.Method -in @('Winget','Chocolatey') -and $result.Identifier
+        $kept = [bool]($canUndo -and (Test-KeptSharedRuntime -Item $item -AppId $item.AppId))
         [pscustomobject]@{
             AppId=$item.AppId; Name=$item.Name; Status=$status
             Retry=$status -in @('Pending','Failed','Interrupted')
-            CanRollback=[bool]$canUndo
+            CanRollback=[bool]$canUndo -and -not $kept
+            Kept=$kept
             Method=Get-PlanProperty $result 'Method'
             Identifier=Get-PlanProperty $result 'Identifier'
             InstalledVersion=Get-PlanProperty $result 'InstalledVersion'
@@ -271,7 +290,18 @@ function Undo-DeploymentPlan {
         if ($plan.Machine -ne $env:COMPUTERNAME -or $plan.User -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw 'Rollback belongs to another machine or account.' }
         Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'Core/Core.psm1') -ErrorAction Stop
         Import-Module (Join-Path $PSScriptRoot 'ApplicationDetection.psm1') -ErrorAction Stop
-        foreach ($entry in @(Get-DeploymentRecovery -Plan $plan | Where-Object CanRollback)) {
+        foreach ($entry in @(Get-DeploymentRecovery -Plan $plan | Where-Object { $_.CanRollback -or $_.Kept })) {
+            if ($entry.Kept) {
+                # The status stays Succeeded: the application is still installed by this deployment
+                Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'Core/Localization.psm1') -ErrorAction Stop
+                $message = Get-LogString -Key 'rollback.kept_runtime' -Parameters @{ AppName = $entry.Name }
+                Write-Status -Message $message -Level 'Info'
+                if (-not $WhatIfPreference) {
+                    @($plan.Results | Where-Object { $_.AppId -eq $entry.AppId } | Select-Object -Last 1)[0].Message = $message
+                    Save-DeploymentPlan -Plan $plan -Path $target
+                }
+                continue
+            }
             if ($entry.Identifier -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') { throw 'Unsafe rollback package identifier.' }
             if (-not $PSCmdlet.ShouldProcess("$($entry.Method):$($entry.Identifier)", 'Uninstall newly installed package')) { continue }
             $result = @($plan.Results | Where-Object { $_.AppId -eq $entry.AppId } | Select-Object -Last 1)[0]

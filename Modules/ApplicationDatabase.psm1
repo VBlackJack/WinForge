@@ -82,6 +82,9 @@ $script:MaximumPriority = 255
 # Entries installed this way enable a Windows feature and have no package source
 $script:WindowsFeatureInstallMethod = 'WindowsFeature'
 
+# Catalogue tag of a runtime that other programs of the PC may use: a rollback keeps it
+$script:SharedRuntimeTag = 'runtime-base'
+
 # Optional fields an edit may set or clear
 $script:ClearableOptionalProperties = @('InstallArguments', 'PreferredUpdateSource')
 
@@ -279,6 +282,69 @@ function Get-ApplicationById {
     $app | Add-Member -NotePropertyName "AppId" -NotePropertyValue $AppId -Force
 
     return $app
+}
+
+<#
+.SYNOPSIS
+    Tells whether an application is a shared runtime, which a rollback keeps
+.DESCRIPTION
+    Looks the application up in the catalogue by its ID. A rollback record carries no ID,
+    so it is matched by name, or by the package identifier of its installation method.
+    A catalogue that cannot be read answers false.
+.PARAMETER AppId
+    Catalogue identifier of the application
+.PARAMETER Name
+    Application name, as recorded for a rollback
+.PARAMETER Method
+    Installation method of the recorded package
+.PARAMETER Identifier
+    Package identifier for that method
+.EXAMPLE
+    Test-SharedRuntimeApplication -AppId 'VCRedist'
+#>
+function Test-SharedRuntimeApplication {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter()]
+        [string]$AppId,
+
+        [Parameter()]
+        [string]$Name,
+
+        [Parameter()]
+        [string]$Method,
+
+        [Parameter()]
+        [string]$Identifier
+    )
+
+    try {
+        # An unreadable catalogue must not stop the rollback
+        $database = Get-ApplicationDatabase -ErrorAction SilentlyContinue
+        if ($null -eq $database) {
+            return $false
+        }
+
+        # An ID names its entry: no need to scan the others
+        $entries = if ($AppId) { $database.Applications.PSObject.Properties[$AppId] } else { $database.Applications.PSObject.Properties }
+        foreach ($entry in @($entries | Where-Object { $null -ne $_ })) {
+            if (@(Get-ObjectPropertyValue -InputObject $entry.Value -PropertyName 'Tags') -notcontains $script:SharedRuntimeTag) {
+                continue
+            }
+            if ($AppId -or ($Name -and (Get-ObjectPropertyValue -InputObject $entry.Value -PropertyName 'Name') -eq $Name)) {
+                return $true
+            }
+            $sources = Get-ObjectPropertyValue -InputObject $entry.Value -PropertyName 'Sources'
+            if ($Method -and $Identifier -and $sources -and
+                (Get-ObjectPropertyValue -InputObject $sources -PropertyName $Method) -eq $Identifier) {
+                return $true
+            }
+        }
+    } catch {
+        Write-Verbose (Get-LogString 'database.load.failed' @{ Error = $_.Exception.Message })
+    }
+    return $false
 }
 
 <#
@@ -2048,6 +2114,7 @@ function Export-ApplicationsToFile {
 Export-ModuleMember -Function @(
     'Get-ApplicationDatabase',
     'Get-ApplicationById',
+    'Test-SharedRuntimeApplication',
     'Get-AllApplications',
     'Search-Applications',
     'ConvertTo-ProfileApplication',
