@@ -428,7 +428,7 @@
       "validating_profile": "Validation du profil : {Name}",
       "complete": "Validation des profils terminée : {Valid}/{Total} valides",
       "failed": "Échec de la validation du profil : {Error}",
-      "invalid_name": "Nom de profil invalide '{Name}' : utiliser lettres, chiffres, espaces, traits d'union et soulignés.",
+      "invalid_name": "Nom de profil invalide '{Name}' : utiliser lettres, chiffres, espaces, traits d'union et soulignés ; un point est admis entre deux de ces caractères.",
       "name_too_long": "Le nom du profil est trop long (64 caractères au plus).",
       "path_traversal": "Le profil '{Name}' désigne un emplacement hors du dossier des profils.",
       "schema_failed": "Le profil {Path} ne respecte pas le schéma : {Errors}",

@@ -294,6 +294,22 @@ Describe 'ApiEndpoints Module' {
             }
         }
 
+        It 'Should deploy a profile whose name has a dot' {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'dotted') -Force).FullName
+            Set-Content -LiteralPath (Join-Path $folder 'Dev 1.2.json') -Value '{ "Name": "Dev 1.2", "Applications": [] }'
+            $previous = InModuleScope ApiEndpoints { $script:ProfilesPath }
+            InModuleScope ApiEndpoints -Parameters @{ Folder = $folder } { param($Folder) $script:ProfilesPath = $Folder }
+            try {
+                $result = Start-DeploymentHandler -Context @{ Body = @{ profile = 'Dev 1.2' } }
+            }
+            finally {
+                InModuleScope ApiEndpoints -Parameters @{ Folder = $previous } { param($Folder) $script:ProfilesPath = $Folder }
+            }
+
+            $result.success | Should -BeTrue
+            $result.profile | Should -BeExactly 'Dev 1.2'
+        }
+
         It 'Should reject deployment when already running' {
             Update-DeploymentState -Status 'Running'
             $context = @{ Body = @{ profile = 'Base' } }

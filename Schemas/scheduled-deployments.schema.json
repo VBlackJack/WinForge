@@ -108,8 +108,8 @@
         "profileName": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "maxLength": 64,
+          "pattern": "^(?! )(?![\\s\\S]* (?![\\s\\S]))[\\p{L}\\p{N}_ -]+(\\.[\\p{L}\\p{N}_ -]+)*(?![\\s\\S])",
           "description": "Name of the deployment profile to use"
         },
         "triggerType": {

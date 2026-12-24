@@ -428,7 +428,7 @@
       "validating_profile": "Validating profile: {Name}",
       "complete": "Profile validation complete: {Valid}/{Total} valid",
       "failed": "Failed to validate profile: {Error}",
-      "invalid_name": "Invalid profile name '{Name}': use letters, digits, spaces, hyphens and underscores.",
+      "invalid_name": "Invalid profile name '{Name}': use letters, digits, spaces, hyphens and underscores; a dot is allowed between two of these characters.",
       "name_too_long": "The profile name is too long (64 characters at most).",
       "path_traversal": "Profile '{Name}' points outside the profiles folder.",
       "schema_failed": "Profile {Path} does not match the schema: {Errors}",

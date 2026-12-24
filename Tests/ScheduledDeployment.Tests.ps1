@@ -592,6 +592,37 @@ Describe 'ScheduledDeployment protected engine copy' {
             Should -Throw -ErrorId 'ParameterArgumentValidationError*'
     }
 
+    It 'schedules "Dev 1.2" and lists it under that name' {
+        '{"Name":"Dev 1.2","Applications":[]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Dev 1.2.json')
+        $script:Description = $null
+        Mock Register-ScheduledTask { $script:Description = $Description } -ModuleName ScheduledDeployment
+
+        $deployment = New-ScheduledDeployment -ProfileName 'Dev 1.2' -ProfileDirectories @(Join-Path $script:SourceRoot 'Profiles') -ScheduledTime (Get-Date).AddHours(1)
+
+        $deployment.ProfileName | Should -BeExactly 'Dev 1.2'
+        Mock Get-ScheduledTask {
+            if ($TaskPath -ne '\WinForge\') { return }
+            [pscustomobject]@{ TaskName = 'WinForge_Deployment_abcd1234'; State = 'Ready'; Description = $script:Description; Triggers = @() }
+        } -ModuleName ScheduledDeployment
+        @(Get-ScheduledDeployment)[0].ProfileName | Should -BeExactly 'Dev 1.2'
+    }
+
+    It 'copies Base under its file name when asked for "Base.json", and its run finds it' {
+        '{"Name":"Base","Version":"1.0.0","Applications":["VSCode"]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Base.json')
+        '{"Name":"Heir","Version":"1.0.0","Applications":["Git"],"Inherits":["Base.json"]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Heir.json')
+        $source = Join-Path $script:SourceRoot 'Profiles'
+
+        $child = New-ScheduledDeployment -ProfileName Heir -ProfileDirectories @($source) -ScheduledTime (Get-Date).AddHours(1)
+        $root = New-ScheduledDeployment -ProfileName 'Base.json' -ProfileDirectories @($source) -ScheduledTime (Get-Date).AddHours(1)
+
+        $copy = Join-Path $script:SnapshotRoot $child.Id
+        Join-Path $copy 'Base.json' | Should -Exist
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ProfileManager.psm1') -Force
+        @((Get-DeploymentProfile -ProfileName (Join-Path $copy 'Heir.json') -ProfilesDirectory $copy).Applications).Count | Should -Be 2
+        $root.ProfileName | Should -BeExactly 'Base'
+        Join-Path (Join-Path $script:SnapshotRoot $root.Id) 'Base.json' | Should -Exist
+    }
+
     It 'deletes nothing when the <_> folder is not trusted' -ForEach @('root', 'parent') {
         $deployment = & $script:NewSchedule
         $directory = Join-Path $script:SnapshotRoot $deployment.Id
@@ -1148,6 +1179,16 @@ Describe 'ScheduledDeployment update' {
             (script:Get-FakeTask $old).Actions[0].Execute = 'C:\gone.exe'
 
             (Update-ScheduledDeployment -Id $old.Id).Id | Should -Not -Be $old.Id
+        }
+
+        It 'updates a schedule of the profile "Dev 1.2"' {
+            '{"Name":"Dev 1.2","Applications":["AppA"]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Dev 1.2.json')
+            $old = script:New-OldSchedule -ProfileName 'Dev 1.2'
+
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            $new.ProfileName | Should -BeExactly 'Dev 1.2'
+            (script:Get-FakeTask $new).Actions[0].Arguments | Should -BeLike "*$($new.Id)\Dev 1.2.json`"*"
         }
 
         It 'keeps a disabled schedule disabled' {
