@@ -42,7 +42,7 @@ Les clients envoient la clé dans `X-API-Key`. `/api/deploy` et `/api/rollback` 
 | `GET /api/cache/stats` | Statistiques du cache |
 | `GET /api/csrf-token` | Jeton CSRF pour la clé courante |
 | `POST /api/deploy` | Démarrage d'un déploiement |
-| `POST /api/rollback` | Liste de ce qui peut être restauré, sans rien retirer. Avec le corps `{"force":true}`, désinstalle les applications listées qui ont été installées avec WinGet ou Chocolatey. Les autres restent sur le PC et sont signalées en erreur |
+| `POST /api/rollback` | Liste de ce qui peut être restauré, sans rien retirer. Avec le corps `{"force":true}`, désinstalle les applications listées qui ont été installées avec WinGet ou Chocolatey. Les autres restent sur le PC et sont signalées en erreur. Les runtimes partagés (Visual C++, .NET Desktop Runtime, Java JRE) sont toujours gardés, listés dans `appsKept`, et ne sont pas des erreurs |
 
 ## Sécurité par défaut
 

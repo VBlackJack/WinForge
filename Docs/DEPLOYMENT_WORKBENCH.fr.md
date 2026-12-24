@@ -67,7 +67,8 @@ Un logiciel découvert après interruption n'est pas attribué au journal pour u
 retour arrière automatique.
 
 Le retour arrière désinstalle uniquement les nouveaux paquets Winget ou Chocolatey
-identifiés par les succès de ce plan. Les logiciels préexistants sont préservés.
+identifiés par les succès de ce plan. Les logiciels préexistants sont préservés, ainsi que les runtimes partagés (Visual C++,
+.NET Desktop Runtime, Java JRE), dont d'autres programmes peuvent se servir entre-temps.
 Les autres méthodes nécessitent une reprise manuelle. Une désinstallation échouée
 conserve son reçu pour une nouvelle tentative. Les anciennes versions et paramètres
 Windows ne sont pas restaurés. Les reçus GUI et les plans PowerShell ont des schémas

@@ -64,7 +64,8 @@ interrupted entry; retry reconciles the current installation before proceeding.
 An installation discovered after interruption is not claimed as rollback-owned.
 
 Rollback removes only new Winget or Chocolatey packages identified in that plan's
-successful receipts. Existing software is preserved. Unsupported installation
+successful receipts. Existing software is preserved, and so are shared runtimes (Visual C++, .NET
+Desktop Runtime, Java JRE), which other programs may use by then. Unsupported installation
 methods require manual recovery. A failed uninstall retains its receipt for retry.
 Rollback does not restore old versions or reverse Windows configuration changes.
 GUI batch receipts and workbench plans have different schemas: open each through

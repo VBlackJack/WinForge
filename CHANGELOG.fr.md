@@ -6,11 +6,23 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Ajouté
+
+- Nouveau profil fourni **Diagnostic** : HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control et Recuva. Il n'hérite d'aucun autre profil.
+- Le catalogue contient PdfCraft, un lecteur et éditeur de PDF open source. C'est une version précoce (alpha).
+
+### Modifié
+
+- Le profil **Base** est maintenant le minimum après une installation de Windows, 10 applications au lieu de 30 : Visual C++ (x64 et x86), .NET Desktop Runtime 10, 7-Zip, VLC, PdfCraft, Firefox, Brave, Notepad++ et PowerToys. Chrome, Paint.NET et ShareX passent dans **Office**, Chrome et Windows Sandbox dans **Enterprise**, et MPC-HC, FastStone Image Viewer, Everything, KeePassXC, WinAero Tweaker, Windows Terminal Preview, WizTree, LockHunter et Windows Sandbox dans **Personnel**. Assistance rapide, Windows Terminal, Malwarebytes et Autoruns ne sont plus dans aucun profil fourni, et restent au catalogue.
+- L'application garde les copies des profils fournis faites à son premier démarrage : une mise à jour ne les change donc pas. Pour obtenir les nouveaux, fermez WinForge et déplacez les cinq anciens fichiers ensemble hors de `%LOCALAPPDATA%\WinForge\Profiles`. La ligne de commande utilise les nouveaux tout de suite. Un profil à vous qui hérite de **Base** installe alors la liste courte.
+- Une annulation ne désinstalle jamais un runtime partagé (Visual C++, .NET Desktop Runtime, Java JRE) : d'autres programmes peuvent s'en servir entre-temps. Elle le garde, le signale, et retire le reste.
+
 ### Corrigé
 
 - Un nom de profil avec un point, comme "Dev 1.2", fonctionne partout : en ligne de commande, dans le menu console, dans les planifications et dans l'API. Avant, l'application enregistrait un tel profil et le reste le refusait. L'API accepte aussi les espaces et les lettres accentuées.
 - La fenêtre d'enregistrement refuse un nouveau nom de profil qui commence ou finit par un point, ou qui se termine par `.json`, et dit pourquoi. Les profils déjà enregistrés sous un tel nom restent disponibles.
 - Un profil nommé "x.json" n'est plus confondu avec le profil "x".
+- Une planification installe Brave pour tous les utilisateurs. Avant, Chocolatey l'installait pour le compte SYSTEM seulement : la planification annonçait une réussite, et personne ne pouvait le lancer.
 
 ## [2026122403] - 2026-12-24
 

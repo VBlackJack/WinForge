@@ -25,19 +25,20 @@ Le déploiement en ligne de commande installe sans question Chocolatey, PowerShe
 
 ## Profils
 
-- `Base` : applications et utilitaires essentiels.
+- `Base` : le minimum après une installation de Windows : runtimes Visual C++ et .NET Desktop, 7-Zip, VLC, PdfCraft, Firefox, Brave, Notepad++ et PowerToys. VLC contient ses propres codecs : aucun pack de codecs n'est installé. PdfCraft est une version précoce (alpha) : il lit, annote, remplit et réorganise les PDF, mais ses auteurs indiquent que modifier un texte déjà présent dans un PDF n'est pas encore fiable.
 - `Office` : environnement de productivité.
 - `Gaming` : jeux et outils de communication.
 - `Personnel` : environnement de développement. Il s'appuie sur `Gaming` : il installe donc aussi les plateformes de jeux et Discord.
 - `Enterprise` : outils de sécurité et d'administration. Ses réglages de confidentialité et de pare-feu ne s'appliquent qu'avec `-ApplySystemConfig`.
   Il n'applique aucune stratégie de durcissement, de mot de passe, d'audit ni de conformité.
+- `Diagnostic` : outils pour le matériel, les disques, le réseau et la récupération de fichiers. Il n'hérite d'aucun autre profil.
 
 Les profils peuvent hériter d'autres profils. Par exemple, `Gaming` s'appuie sur `Office`, et `Office` sur `Base`.
 
 Les réglages système sont fusionnés clé par clé : un profil enfant ne remplace que
 les clés qu'il déclare, et les listes comme `DnsServers` sont remplacées en entier.
 
-À son premier démarrage, l'application copie les profils fournis dans `%LOCALAPPDATA%\WinForge\Profiles`, puis utilise ces copies. Une mise à jour de WinForge ne les remplace pas. Pour obtenir la nouvelle version d'un profil fourni, fermer WinForge puis déplacer son fichier (par exemple `Base.json`) hors de ce dossier : la version fournie est de nouveau utilisée. Les modifications faites dans ce profil restent dans le fichier déplacé.
+À son premier démarrage, l'application copie les profils fournis dans `%LOCALAPPDATA%\WinForge\Profiles`, puis utilise ces copies. Une mise à jour de WinForge ne les remplace pas. Pour obtenir les nouvelles versions des profils fournis, fermer WinForge puis déplacer `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` et `Enterprise.json` hors de ce dossier : les versions fournies sont de nouveau utilisées. Les déplacer ensemble : ils se partagent les applications, et une application sortie de `Base` peut se trouver maintenant dans `Office`. Les modifications faites dans ces profils restent dans les fichiers déplacés. Votre propre profil qui hérite de `Base` installe alors la liste courte : y ajouter les applications qui vous manquent.
 
 ### Options en ligne de commande
 
@@ -222,7 +223,7 @@ Un déploiement planifié installe les applications du profil et, comme la ligne
 
 Une planification peut installer les applications proposées seulement par WinGet, pour tous les utilisateurs du PC. WinGet est utilisé après Chocolatey et le téléchargement direct. Microsoft ne prend pas en charge la ligne de commande WinGet pour le compte SYSTEM : WinForge l'utilise parce qu'elle a été essayée sur Windows 11 ARM64 et Windows Server 2025, et une application qu'elle ne peut pas installer est signalée en échec. Windows 11 x64 et Windows 10 n'ont pas été mesurés.
 
-Sur les 43 applications qui n'ont que WinGet ou le Microsoft Store, SYSTEM en a installé 15 sur les deux systèmes, ainsi que Windows Terminal Preview sur Windows 11 ARM64 seulement (mesuré le 2026-12-23). Visual C++ 2015-2022 x86 et Windows Terminal étaient déjà là sur les deux, et SYSTEM les a vus. Les 25 autres restent exclues :
+Sur les 45 applications qui n'ont que WinGet ou le Microsoft Store, SYSTEM en a installé 15 sur les deux systèmes, Brave et PdfCraft sur Windows Server 2025 (mesuré le 2026-12-24 ; pas essayé sur Windows 11 ARM64), ainsi que Windows Terminal Preview sur Windows 11 ARM64 seulement (mesuré le 2026-12-23). Visual C++ 2015-2022 x86 et Windows Terminal étaient déjà là sur les deux, et SYSTEM les a vus. Les 25 autres restent exclues :
 
 - Microsoft Store seulement (5) : Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter, Microsoft PC Manager.
 - Proposées pour un seul compte (6) : Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe.
@@ -233,7 +234,14 @@ Une planification les signale en échec dans le journal, avec la raison, sauf si
 
 Pour cela, le PC doit avoir App Installer (WinGet) 1.26.510 ou plus récent, qui arrive après une première ouverture de session Windows, et Visual C++ x64, que la planification installe avant les applications. En général, SYSTEM ne voit pas une application installée pour un seul compte, application du Store comprise, sauf si Windows la fournit à tous les comptes. La planification essaie alors de l'installer pour tous les utilisateurs. Si elle y arrive, la copie du compte reste en place. Sinon, l'application est signalée en échec, à chaque exécution. La colonne **Sources** du catalogue indique les sources de chaque application.
 
-Dans le profil Base, dont héritent les autres profils fournis, une planification installe PowerToys et System Informer. Windows Terminal Preview n'a été installé que sur Windows 11 ARM64, pas sur Windows Server 2025. Windows 11 a déjà Windows Terminal et Quick Assist, et la planification les voit. WiFi Analyzer vient du Store seulement et est signalée en échec sur un PC physique ; dans une machine virtuelle Hyper-V ou VMware, ou dans Windows Sandbox, elle est ignorée. Quick Assist est signalée en échec quand Windows ne l'a pas. Installez-les depuis l'application ou la ligne de commande, et planifiez votre propre profil sans elles, pour que l'exécution ne se termine pas avec le code 1.
+Une planification installe tout le profil `Base` (mesuré sur Windows Server 2025 le 2026-12-24). Les autres profils fournis ont des applications qu'elle peut ne pas installer :
+
+- WhatsApp Desktop, dans `Office`, donc aussi dans `Gaming` et `Personnel`.
+- Proton Drive, dans `Personnel`, ainsi que Windows Terminal Preview, installé sur Windows 11 ARM64 seulement, pas sur Windows Server 2025.
+- Windows Sandbox, dans `Personnel` et `Enterprise` : Windows Famille ne l'a pas.
+- WiFi Analyzer, dans `Diagnostic` : elle vient du Store seulement et est signalée en échec sur un PC physique. Dans une machine virtuelle Hyper-V ou VMware, ou dans Windows Sandbox, elle est ignorée.
+
+Installez-les depuis l'application ou la ligne de commande, et planifiez votre propre profil sans elles, pour que l'exécution ne se termine pas avec le code 1.
 
 Après une mise à jour de WinForge, la colonne **Attention** indique "Utilise une ancienne version de WinForge : cliquez sur Mettre à jour." Sélectionnez la planification et cliquez sur **Mettre à jour**. Elle garde son profil, son jour et son heure, et continue avec cette version. Une planification désactivée le reste. Le profil est celui conservé avec la planification : pour utiliser un profil modifié depuis, supprimez la planification et recréez-la. Si une exécution manquée est en attente, elle est abandonnée.
 
@@ -249,7 +257,7 @@ Les nouvelles sauvegardes de la disposition du menu Démarrer sont écrites dans
 
 Les nouvelles installations réussies sont enregistrées dès leur fin, y compris en parallèle. Les applications détectées avant l'installation sont exclues, même en cas de réinstallation forcée. Le journal persiste entre les processus et reste disponible jusqu'au rollback des entrées ou à son effacement explicite.
 
-Le rollback automatique prend en charge Winget et Chocolatey. Les autres méthodes restent listées pour une récupération manuelle. Un échec partiel conserve les entrées en échec pour une tentative ultérieure et indique le nombre réellement désinstallé. Un fichier de reprise illisible ou impossible à écrire provoque une erreur ; conserver le fichier et résoudre le problème de stockage avant de réessayer.
+Le rollback automatique prend en charge Winget et Chocolatey. Il ne désinstalle jamais un runtime partagé (Visual C++, .NET Desktop Runtime, Java JRE) : d'autres programmes peuvent s'en servir entre-temps. Il le garde, le signale, et retire le reste. Les autres méthodes restent listées pour une récupération manuelle. Un échec partiel conserve les entrées en échec pour une tentative ultérieure et indique le nombre réellement désinstallé. Un fichier de reprise illisible ou impossible à écrire provoque une erreur ; conserver le fichier et résoudre le problème de stockage avant de réessayer.
 
 L'application n'a pas de bouton de rollback. Sur la page **Applications**, sélectionner les applications devenues inutiles, puis cliquer sur **Désinstaller la sélection**. Un plan appliqué avec l'[atelier PowerShell](DEPLOYMENT_WORKBENCH.fr.md) peut être annulé seul, après confirmation.
 
@@ -261,7 +269,7 @@ Import-Module .\Modules\StateManager.psm1
 (Get-RollbackState).InstalledApps | ForEach-Object { [pscustomobject]$_ } | Format-Table AppName, Method, InstalledAt
 ```
 
-La liste couvre toutes les installations enregistrées jusqu'ici pour ce compte, pas seulement la dernière. Celles d'un déploiement planifié sont dans le journal de SYSTEM. La commande suivante désinstalle toutes les entrées Winget et Chocolatey sans demander de confirmation ; les autres restent dans la liste et sont signalées en échec :
+La liste couvre toutes les installations enregistrées jusqu'ici pour ce compte, pas seulement la dernière. Celles d'un déploiement planifié sont dans le journal de SYSTEM. La commande suivante désinstalle toutes les entrées Winget et Chocolatey sans demander de confirmation, sauf les runtimes partagés, qui restent sur le PC et sortent de la liste ; les autres restent dans la liste et sont signalées en échec :
 
 ```powershell
 Import-Module .\Modules\InstallationOrchestrator.psm1

@@ -39,12 +39,13 @@ WinForge starts on a new PC without any runtime already installed. On the **Prer
 The command-line deployment installs Chocolatey, PowerShell 7, the default runtimes and Java without asking. Started in Windows PowerShell, it then continues in PowerShell 7 when it is in `C:\Program Files\PowerShell\7`. Add `-SkipPrerequisites` to install none of them. It no longer installs .NET 6, 8 or 9: add `DotNetDesktopRuntime8` to a profile to get .NET 8, whose support ended on 2026-11-10.
 
 ## Profiles
-- `Base`: Core apps and utilities.
+- `Base`: The minimum after a fresh Windows: Visual C++ and .NET Desktop runtimes, 7-Zip, VLC, PdfCraft, Firefox, Brave, Notepad++ and PowerToys. VLC has its own codecs: no codec pack is installed. PdfCraft is an early (alpha) version: it reads, annotates, fills in and reorganizes PDF files, but its authors say that editing text already in a PDF is not reliable yet.
 - `Office`: Productivity-focused setup.
 - `Gaming`: Games and communication tools.
 - `Personnel`: Developer-oriented stack. It builds on `Gaming`, so it also installs the game platforms and Discord.
 - `Enterprise`: Security and IT management tools. Its privacy and firewall settings apply only with `-ApplySystemConfig`.
   It does not apply hardening, password, audit or compliance policies.
+- `Diagnostic`: Hardware, disk, network and recovery tools. It inherits no other profile.
 
 Profiles can inherit from other profiles. For example, `Gaming` builds on
 `Office`, and `Office` builds on `Base`.
@@ -52,7 +53,7 @@ Profiles can inherit from other profiles. For example, `Gaming` builds on
 System settings are merged key by key: a child profile overrides only the keys it
 declares, and lists such as `DnsServers` are replaced as a whole.
 
-At its first start, the application copies the packaged profiles to `%LOCALAPPDATA%\WinForge\Profiles` and then uses these copies. An update of WinForge does not replace them. To get the new version of a packaged profile, close WinForge, then move its file (for example `Base.json`) out of that folder: the packaged version is used again. Any change you made to that profile is in the file you moved.
+At its first start, the application copies the packaged profiles to `%LOCALAPPDATA%\WinForge\Profiles` and then uses these copies. An update of WinForge does not replace them. To get the new versions of the packaged profiles, close WinForge, then move `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` and `Enterprise.json` out of that folder: the packaged versions are used again. Move them together: they share their applications, and an application that left `Base` may now be in `Office`. Any change you made to these profiles is in the files you moved. Your own profile that inherits `Base` then installs the shorter list: add the applications you miss to it.
 
 ### Command-Line Options
 
@@ -230,7 +231,7 @@ A scheduled deployment installs the applications of the profile and, like the co
 
 A schedule can install applications that only WinGet offers, for all users of the PC. WinGet is used after Chocolatey and direct download. Microsoft does not support the WinGet command line for the SYSTEM account: WinForge uses it because it was tried on Windows 11 ARM64 and Windows Server 2025, and an application it cannot install is reported as failed. Windows 11 x64 and Windows 10 were not measured.
 
-Of the 43 applications that have only WinGet or the Microsoft Store, SYSTEM installed 15 on both systems, and Windows Terminal Preview on Windows 11 ARM64 only (measured on 2026-12-23). Visual C++ 2015-2022 x86 and Windows Terminal were already there on both, and SYSTEM saw them. The other 25 stay out:
+Of the 45 applications that have only WinGet or the Microsoft Store, SYSTEM installed 15 on both systems, Brave and PdfCraft on Windows Server 2025 (measured on 2026-12-24; not tried on Windows 11 ARM64), and Windows Terminal Preview on Windows 11 ARM64 only (measured on 2026-12-23). Visual C++ 2015-2022 x86 and Windows Terminal were already there on both, and SYSTEM saw them. The other 25 stay out:
 
 - Microsoft Store only (5): Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter, Microsoft PC Manager.
 - Offered for one account only (6): Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe.
@@ -241,7 +242,14 @@ A schedule reports them as failed in the log, with the reason, unless Windows al
 
 For this, the PC needs App Installer (WinGet) 1.26.510 or later, which arrives after a first sign-in to Windows, and Visual C++ x64, which the schedule installs before the applications. SYSTEM usually does not see an application installed for one account only, a Store application included, unless Windows provides it to all accounts. The schedule then tries to install it for all users. When that works, the copy of the account stays. When it does not, the application is reported as failed, at each run. The **Sources** column of App Catalog shows the sources of each application.
 
-In the Base profile, which the other shipped profiles inherit, a schedule installs PowerToys and System Informer. Windows Terminal Preview was installed on Windows 11 ARM64 only, not on Windows Server 2025. Windows 11 already has Windows Terminal and Quick Assist, and the schedule sees them. WiFi Analyzer comes only from the Store and is reported as failed on a physical PC; in a Hyper-V or VMware virtual machine or in Windows Sandbox, it is skipped. Quick Assist is reported as failed when Windows does not have it. Install them from the application or the command line, and schedule your own profile without them, so that the run does not end with code 1.
+A schedule installs the whole `Base` profile (measured on Windows Server 2025 on 2026-12-24). The other supplied profiles have applications that it may not install:
+
+- WhatsApp Desktop, in `Office`, so also in `Gaming` and `Personnel`.
+- Proton Drive, in `Personnel`, and Windows Terminal Preview, installed on Windows 11 ARM64 only, not on Windows Server 2025.
+- Windows Sandbox, in `Personnel` and `Enterprise`: Windows Home does not have it.
+- WiFi Analyzer, in `Diagnostic`: it comes only from the Store and is reported as failed on a physical PC. In a Hyper-V or VMware virtual machine or in Windows Sandbox, it is skipped.
+
+Install them from the application or the command line, and schedule your own profile without them, so that the run does not end with code 1.
 
 After you update WinForge, the **Attention** column says "Uses an older version of WinForge: click Update." Select the schedule and click **Update**. It keeps its profile, day and time and goes on with this version. A disabled schedule stays disabled. The profile is the one kept with the schedule: to use a profile changed since, remove the schedule and create it again. If a run was missed and is waiting, it is dropped.
 
@@ -257,7 +265,7 @@ New Start menu layout backups are written to `%LOCALAPPDATA%\WinForge\Backups\St
 
 New successful installations are recorded as they finish, including parallel installations. Applications detected before installation are excluded, even when a forced reinstall is requested. The journal persists across worker processes and remains available until entries are rolled back or explicitly cleared.
 
-Automatic rollback supports Winget and Chocolatey. Other installation methods remain listed for manual recovery. A partial failure keeps the failed entries for a later attempt and reports the number actually removed. An unreadable or unwritable recovery file raises an error; preserve the file and resolve the storage problem before retrying.
+Automatic rollback supports Winget and Chocolatey. A rollback never uninstalls a shared runtime (Visual C++, .NET Desktop Runtime, Java JRE): other programs may use it by then. It keeps it, says so, and removes the rest. Other installation methods remain listed for manual recovery. A partial failure keeps the failed entries for a later attempt and reports the number actually removed. An unreadable or unwritable recovery file raises an error; preserve the file and resolve the storage problem before retrying.
 
 The application has no rollback button. On the **Applications** page, select the applications you no longer want, then click **Uninstall Selected**. A plan applied with the [PowerShell workbench](DEPLOYMENT_WORKBENCH.md) can be rolled back alone, after a confirmation.
 
@@ -269,7 +277,7 @@ Import-Module .\Modules\StateManager.psm1
 (Get-RollbackState).InstalledApps | ForEach-Object { [pscustomobject]$_ } | Format-Table AppName, Method, InstalledAt
 ```
 
-The list covers all the installations recorded so far for this account, not only the last one. Those of a scheduled deployment are in the journal of SYSTEM. The next command uninstalls every Winget and Chocolatey entry without asking; the other entries stay in the list and are reported as failed:
+The list covers all the installations recorded so far for this account, not only the last one. Those of a scheduled deployment are in the journal of SYSTEM. The next command uninstalls every Winget and Chocolatey entry without asking, except the shared runtimes, which stay on the PC and leave the list; the other entries stay in the list and are reported as failed:
 
 ```powershell
 Import-Module .\Modules\InstallationOrchestrator.psm1
