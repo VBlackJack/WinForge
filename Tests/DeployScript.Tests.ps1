@@ -727,3 +727,70 @@ function ConvertTo-Hashtable { param($InputObject) $InputObject }'
         $run.Log | Should -Not -Match 'StubProfile'
     }
 }
+
+Describe 'Parallel installation log' {
+    BeforeAll {
+        # The branch of the script itself, run with a stubbed parallel engine
+        $block = $script:Ast.Find({ param($node)
+                $node -is [System.Management.Automation.Language.IfStatementAst] -and
+                $node.Clauses[0].Item1.Extent.Text -eq '$Parallel' -and
+                $node.Extent.Text -match 'Install-ApplicationsParallel' }, $true)
+        $script:ParallelBlock = [scriptblock]::Create($block.Extent.Text)
+
+        function Install-ApplicationsParallel { param($Applications, [switch]$Force, $MaxParallel) $script:ParallelResults }
+
+        function Invoke-ParallelFixture {
+            param([object[]]$Results, [object[]]$Applications = @())
+            $script:ParallelResults = $Results
+            $script:DeploymentStats = New-Stats
+            $script:LogLines = [System.Collections.Generic.List[string]]::new()
+            $Parallel = $true
+            $Force = $false
+            $MaxParallelJobs = 2
+            $applications = $Applications
+            . $script:ParallelBlock
+            $script:LogLines -join "`n"
+        }
+    }
+
+    BeforeEach {
+        Mock Write-Log { $script:LogLines.Add("[$Level] $Message") }
+        Mock Write-Host { }
+    }
+
+    It 'Logs the name and the reason of a failed application' {
+        $log = Invoke-ParallelFixture -Results @{ ApplicationName = 'Alpha'; Success = $false; Message = 'no source answered' } `
+            -Applications ([pscustomobject]@{ Name = 'Alpha'; Required = $true })
+
+        $log | Should -Match '\[Error\] .*Failed: Alpha - no source answered'
+        $log | Should -Match '\[Warning\] .*Required: 1'
+        $script:DeploymentStats.Failed | Should -Be 1
+    }
+
+    It 'Logs a failure without a message or without a name' {
+        Set-StrictMode -Version Latest
+        $log = Invoke-ParallelFixture -Results @{ ApplicationName = 'Beta'; Success = $false }, @{ Success = $false }
+
+        $log | Should -Match '\[Error\] .*Failed: Beta - Unknown'
+        $log | Should -Match '\[Error\] .*Failed: Unknown - Unknown'
+        $script:DeploymentStats.Failed | Should -Be 2
+    }
+
+    It 'Logs an update that is unavailable as a warning' {
+        $log = Invoke-ParallelFixture -Results @{ ApplicationName = 'Gamma'; Success = $false; UpdateUnavailable = $true; Message = 'no package manager' }
+
+        $log | Should -Match '\[Warning\] .*Gamma: no package manager'
+        $log | Should -Not -Match '\[Error\]'
+    }
+
+    It 'Logs the applications that did not fail' {
+        $log = Invoke-ParallelFixture -Results @{ ApplicationName = 'Delta'; Success = $true },
+            @{ ApplicationName = 'Epsilon'; Success = $true; AlreadyInstalled = $true },
+            @{ ApplicationName = 'Zeta'; Success = $false; Skipped = $true }
+
+        $log | Should -Match '\[Success\] .*Completed: Delta'
+        $log | Should -Match '\[Success\] .*Epsilon is already installed'
+        $log | Should -Match '\[Warning\] .*\[SKIP\] .*Zeta'
+        $log | Should -Not -Match '\[Error\]'
+    }
+}

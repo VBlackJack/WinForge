@@ -956,9 +956,40 @@ if (-not $TestMode) {
         # Parallel installation
         $installResults = Install-ApplicationsParallel -Applications $applications -Force:$Force -MaxParallel $MaxParallelJobs
 
-        # Process installation results
+        # Process installation results. The workers have no log file: what they
+        # say stays on the console, so each outcome is written to the log here.
         foreach ($result in @($installResults)) {
-            Add-DeploymentResult -Result $result -Stats $script:DeploymentStats | Out-Null
+            $appName = Get-ResultValue -InputObject $result -Name 'ApplicationName'
+            if (-not $appName) {
+                $appName = Get-LocalizedString -Key 'common.unknown'
+            }
+            $message = Get-ResultValue -InputObject $result -Name 'Message'
+            if (-not $message) {
+                $message = Get-LocalizedString -Key 'common.unknown'
+            }
+
+            switch (Add-DeploymentResult -Result $result -Stats $script:DeploymentStats) {
+                'Skipped' {
+                    Write-Log -Message "  [SKIP] $(Get-LocalizedString -Key 'install.skipping_environment' -Parameters @{ AppName = $appName; Environment = (Get-SystemEnvironmentType) })" -Level 'Warning'
+                }
+                'UpdateUnavailable' {
+                    Write-Log -Message "  [WARN] ${appName}: $message" -Level 'Warning'
+                }
+                'AlreadyInstalled' {
+                    Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.already_installed' -Parameters @{ AppName = $appName })" -Level 'Success'
+                }
+                'InstalledSuccessfully' {
+                    Write-Log -Message "  [OK] $(Get-LocalizedString -Key 'install.completed' -Parameters @{ AppName = $appName })" -Level 'Success'
+                }
+                'Failed' {
+                    Write-Log -Message "  [FAIL] $(Get-LocalizedString -Key 'install.failed' -Parameters @{ AppName = $appName; Message = $message })" -Level 'Error'
+
+                    $app = $applications | Where-Object { (Get-ResultValue -InputObject $_ -Name 'Name') -eq $appName } | Select-Object -First 1
+                    if (Get-ResultValue -InputObject $app -Name 'Required') {
+                        Write-Log -Message "  [WARN] $(Get-LocalizedString -Key 'profile.applications.required' -Parameters @{ Count = 1 })" -Level 'Warning'
+                    }
+                }
+            }
         }
 
     } else {
