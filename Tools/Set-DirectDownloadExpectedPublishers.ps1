@@ -76,8 +76,7 @@ $Script:PublisherMappings = [ordered]@{
 }
 
 $Script:DormantAppIds = @(
-    'ABDownloadManager',
-    'FileZilla'
+    'ABDownloadManager'
 )
 
 function Resolve-DatabaseFilePath {

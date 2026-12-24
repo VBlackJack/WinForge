@@ -1,0 +1,45 @@
+{
+  "applications": {
+    "AzureDataStudio": {
+      "name": "Azure Data Studio",
+      "reason": "discontinued",
+      "replacement": "VSCode"
+    },
+    "Hyper": {
+      "name": "Hyper",
+      "reason": "discontinued",
+      "replacement": "WindowsTerminal"
+    },
+    "MicrosoftAIShell": {
+      "name": "AI Shell",
+      "reason": "discontinued"
+    },
+    "ProcessHacker": {
+      "name": "Process Hacker",
+      "reason": "discontinued",
+      "replacement": "SystemInformer"
+    },
+    "YubiKeyManager": {
+      "name": "YubiKey Manager",
+      "reason": "discontinued",
+      "replacement": "YubicoAuthenticator"
+    },
+    "ImgBurn": {
+      "name": "ImgBurn",
+      "reason": "installer_offers"
+    },
+    "FileZilla": {
+      "name": "FileZilla",
+      "reason": "installer_offers",
+      "replacement": "WinSCP"
+    },
+    "DotNetFramework48": {
+      "name": ".NET Framework 4.8.1",
+      "reason": "not_needed"
+    },
+    "MicrosoftPCManager": {
+      "name": "Microsoft PC Manager",
+      "reason": "not_needed"
+    }
+  }
+}

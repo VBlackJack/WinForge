@@ -3662,4 +3662,47 @@ Cette action est irréversible.</value>
   <data name="ScheduledDeployment_LastRun_Error" xml:space="preserve">
     <value>Erreur ({0})</value>
   </data>
+  <data name="RemovedApp_Sentence" xml:space="preserve">
+    <value>{0} : WinForge ne le propose plus.</value>
+  </data>
+  <data name="RemovedApp_SentenceWithReason" xml:space="preserve">
+    <value>{0} : WinForge ne le propose plus, {1}.</value>
+  </data>
+  <data name="RemovedApp_Replacement" xml:space="preserve">
+    <value>{0} Remplacement : {1}.</value>
+  </data>
+  <data name="RemovedApp_Unknown" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
+  <data name="RemovedApp_Reason_Discontinued" xml:space="preserve">
+    <value>car il n'est plus développé</value>
+  </data>
+  <data name="RemovedApp_Reason_InstallerOffers" xml:space="preserve">
+    <value>car son programme d'installation propose d'autres logiciels</value>
+  </data>
+  <data name="RemovedApp_Reason_NotNeeded" xml:space="preserve">
+    <value>car les versions actuelles de Windows n'en ont pas besoin</value>
+  </data>
+  <data name="RemovedApp_More" xml:space="preserve">
+    <value>{0}
+et {1} autre(s)</value>
+  </data>
+  <data name="RemovedApp_Notice_Profile" xml:space="preserve">
+    <value>Le profil '{0}' cite des applications qui n'ont pas pu être sélectionnées :</value>
+  </data>
+  <data name="RemovedApp_Notice_Schedule" xml:space="preserve">
+    <value>Une planification ne peut pas installer ces applications du profil :</value>
+  </data>
+  <data name="RemovedApp_Notice_Resume" xml:space="preserve">
+    <value>Ignorées par l'opération reprise :</value>
+  </data>
+  <data name="RemovedApp_Notice_ResumeNothing" xml:space="preserve">
+    <value>Il ne reste rien à faire dans l'opération interrompue. Ignorées :</value>
+  </data>
+  <data name="RemovedApp_Notice_Import" xml:space="preserve">
+    <value>Non importées :</value>
+  </data>
+  <data name="RemovedApp_Notice_BatchKept" xml:space="preserve">
+    <value>L'opération interrompue est conservée pour les applications non identifiées. Elle sera proposée de nouveau.</value>
+  </data>
 </root>

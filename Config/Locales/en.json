@@ -420,6 +420,7 @@
       "optional": "Optional: {Count}",
       "db_not_available": "Application database not available: '{AppId}' cannot be resolved.",
       "not_found_in_db": "Application '{AppId}' was not found in the database.",
+      "removed": "{Name} is no longer offered by WinForge: {Description}.",
       "unknown_format": "An application entry has an unknown format and is ignored."
     },
     "validation": {
@@ -1967,6 +1968,14 @@
       "Critical": "Critical"
     }
   },
+  "removedApplications": {
+    "reason": {
+      "discontinued": "its publisher no longer maintains it",
+      "installer_offers": "its installer offers other software",
+      "not_needed": "Windows 11 does not need it"
+    },
+    "withReplacement": "{Reason}; replacement: {Replacement}"
+  },
   "scheduledDeployment": {
     "title": "Scheduled Deployments",
     "created": "Scheduled deployment created: {Id}",
@@ -2031,6 +2040,7 @@
       "upToDate": "Scheduled deployment {Id} has no older version of WinForge to replace: there is nothing to update.",
       "changed": "The task of scheduled deployment {Id} was changed outside WinForge: remove it and create it again.",
       "applicationsMissing": "Scheduled deployment {Id} installs applications that this version of WinForge does not have: {Applications}. Add them to the catalogue first, or remove the schedule and create it again.",
+      "applicationsRemoved": "Scheduled deployment {Id} installs applications that WinForge no longer offers: {Applications}. If you remove the schedule and create it again, they will no longer be installed.",
       "profileRefused": "The profile {Profile} of scheduled deployment {Id} is refused by this version of WinForge: {Reason} The schedule was kept. Correct the profile, then remove the schedule and create it again.",
       "pastTime": "Scheduled deployment {Id} was set for a time that has passed: remove it and create it again.",
       "tooClose": "Scheduled deployment {Id} starts in less than {Minutes} minutes: try again after it.",

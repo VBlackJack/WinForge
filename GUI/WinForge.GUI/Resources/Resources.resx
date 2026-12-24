@@ -4695,4 +4695,47 @@ This action cannot be undone.</value>
   <data name="ScheduledDeployment_LastRun_Error" xml:space="preserve">
     <value>Error ({0})</value>
   </data>
+  <data name="RemovedApp_Sentence" xml:space="preserve">
+    <value>{0}: WinForge no longer offers it.</value>
+  </data>
+  <data name="RemovedApp_SentenceWithReason" xml:space="preserve">
+    <value>{0}: WinForge no longer offers it, {1}.</value>
+  </data>
+  <data name="RemovedApp_Replacement" xml:space="preserve">
+    <value>{0} Replacement: {1}.</value>
+  </data>
+  <data name="RemovedApp_Unknown" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="RemovedApp_Reason_Discontinued" xml:space="preserve">
+    <value>because it is no longer developed</value>
+  </data>
+  <data name="RemovedApp_Reason_InstallerOffers" xml:space="preserve">
+    <value>because its installer offers other software</value>
+  </data>
+  <data name="RemovedApp_Reason_NotNeeded" xml:space="preserve">
+    <value>because current Windows does not need it</value>
+  </data>
+  <data name="RemovedApp_More" xml:space="preserve">
+    <value>{0}
+and {1} more</value>
+  </data>
+  <data name="RemovedApp_Notice_Profile" xml:space="preserve">
+    <value>Profile '{0}' names applications that could not be selected:</value>
+  </data>
+  <data name="RemovedApp_Notice_Schedule" xml:space="preserve">
+    <value>A schedule cannot install these applications of the profile:</value>
+  </data>
+  <data name="RemovedApp_Notice_Resume" xml:space="preserve">
+    <value>Skipped by the resumed operation:</value>
+  </data>
+  <data name="RemovedApp_Notice_ResumeNothing" xml:space="preserve">
+    <value>Nothing is left to do in the interrupted operation. Skipped:</value>
+  </data>
+  <data name="RemovedApp_Notice_Import" xml:space="preserve">
+    <value>Not imported:</value>
+  </data>
+  <data name="RemovedApp_Notice_BatchKept" xml:space="preserve">
+    <value>The interrupted operation is kept for the applications that could not be identified. It will be offered again.</value>
+  </data>
 </root>

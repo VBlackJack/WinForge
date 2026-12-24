@@ -180,6 +180,10 @@ public partial class AppsViewModel
             .Select(app => app.AppId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         int missingCount = importedIds.Count(id => !matchedIds.Contains(id));
+        string? missing = await DescribeMissingAsync(importedIds);
+        string missingNames = missing is null
+            ? string.Empty
+            : Environment.NewLine + Resources.Resources.RemovedApp_Notice_Import + Environment.NewLine + missing;
         int currentCount = CountCurrentState(target);
         bool replace = true;
 
@@ -192,7 +196,7 @@ public partial class AppsViewModel
                     GetImportMessage(target),
                     matchedApps.Count,
                     missingCount,
-                    currentCount),
+                    currentCount) + missingNames,
                 GetLocalizedString("Apps_Import_Replace", "Replace"),
                 GetLocalizedString("Apps_Import_Merge", "Merge"),
                 Resources.Resources.Common_Cancel);
@@ -226,6 +230,7 @@ public partial class AppsViewModel
             matchedApps.Count,
             missingCount,
             CountCurrentState(target));
+        CatalogueNotice = missingNames.TrimStart();
         StatusMessage = summary;
         _toastService?.Show(summary, missingCount > 0 ? ToastLevel.Warning : ToastLevel.Success);
     }

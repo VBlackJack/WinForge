@@ -1038,6 +1038,12 @@
             alert('✅ Application ajoutée avec succès !');
         }
 
+        // Profiles come from files: nothing of theirs may be read as markup
+        function escapeHtml(value) {
+            const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+            return String(value).replace(/[&<>"']/g, character => entities[character]);
+        }
+
         function updateCustomAppsList() {
             const listSection = document.getElementById('customAppsListSection');
             const list = document.getElementById('customAppsList');
@@ -1056,14 +1062,14 @@
                 if (app.winget) sources.push(`Winget: ${app.winget}`);
                 if (app.choco) sources.push(`Choco: ${app.choco}`);
                 if (app.store) sources.push(`Store: ${app.store}`);
-                if (app.url) sources.push(`URL: ${app.url.substring(0, 50)}...`);
+                if (app.url) sources.push(`URL: ${String(app.url).substring(0, 50)}...`);
 
                 return `
                     <div class="app-item">
                         <div>
-                            <strong>${app.name}</strong> <span style="color: #667eea;">[${app.category}]</span><br>
-                            <small style="color: #6c757d;">${sources.join(' | ')}</small>
-                            ${app.args ? `<br><small style="color: #28a745;">Args: ${app.args}</small>` : ''}
+                            <strong>${escapeHtml(app.name)}</strong> <span style="color: #667eea;">[${escapeHtml(app.category)}]</span><br>
+                            <small style="color: #6c757d;">${escapeHtml(sources.join(' | '))}</small>
+                            ${app.args ? `<br><small style="color: #28a745;">Args: ${escapeHtml(app.args)}</small>` : ''}
                         </div>
                         <button class="btn btn-danger" onclick="removeCustomApp(${index})">🗑️ Supprimer</button>
                     </div>
@@ -1078,6 +1084,34 @@
                 customApps.splice(index, 1);
                 updateCustomAppsList();
             }
+        }
+
+        // Why WinForge removed an application, as written in removed-applications.json
+        const removedReasons = {
+            discontinued: "son éditeur ne la maintient plus",
+            installer_offers: "son installateur propose d'autres logiciels",
+            not_needed: "Windows 11 n'en a pas besoin"
+        };
+
+        // The engine matches AppIds without regard to case
+        function findId(map, appId) {
+            const wanted = String(appId).toLowerCase();
+            return Object.keys(map).find(id => id.toLowerCase() === wanted) || null;
+        }
+
+        // One line about an application of an imported profile that the catalogue does not have
+        function describeIgnoredApp(appId) {
+            const list = typeof WINFORGE_REMOVED !== 'undefined' ? WINFORGE_REMOVED.applications : {};
+            const removedId = findId(list, appId);
+            const removed = removedId ? list[removedId] : null;
+            if (!removed) return `- ${appId}`;
+
+            let line = `- ${removed.name} : ${removedReasons[removed.reason] || 'retirée de WinForge'}`;
+            if (removed.replacement) {
+                const replacement = appDatabase[removed.replacement];
+                line += `. Remplacement : ${replacement ? replacement.Name : removed.replacement}`;
+            }
+            return line;
         }
 
         // Load existing profile
@@ -1106,12 +1140,16 @@
                     document.querySelectorAll('#step3 input[type="checkbox"]').forEach(cb => cb.checked = false);
 
                     // Then check the apps from the profile
+                    const ignoredApps = [];
                     if (profile.Applications && Array.isArray(profile.Applications)) {
                         profile.Applications.forEach(app => {
                             // v2.4.0 format: just AppId strings
-                            if (typeof app === 'string') {
-                                const checkbox = document.getElementById(`app_${app}`);
+                            if (typeof app === 'string' || (app && app.AppId)) {
+                                const appId = typeof app === 'string' ? app : app.AppId;
+                                const catalogueId = findId(appDatabase, appId);
+                                const checkbox = catalogueId && document.getElementById(`app_${catalogueId}`);
                                 if (checkbox) checkbox.checked = true;
+                                else ignoredApps.push(appId);
                             }
                             // Old format or custom apps: objects with full definition
                             else if (typeof app === 'object' && app.Name) {
@@ -1154,7 +1192,9 @@
                     updateStats();
                     showStep(1);
 
-                    alert(`✅ Profil "${profile.Name}" chargé avec succès!\n\nVous pouvez maintenant le modifier et le sauvegarder.`);
+                    const ignoredText = ignoredApps.length === 0 ? '' :
+                        `\n\nApplications ignorées, absentes du catalogue :\n${ignoredApps.map(describeIgnoredApp).join('\n')}`;
+                    alert(`✅ Profil "${profile.Name}" chargé avec succès!${ignoredText}\n\nVous pouvez maintenant le modifier et le sauvegarder.`);
 
                 } catch (error) {
                     console.error('❌ Error loading profile:', error);

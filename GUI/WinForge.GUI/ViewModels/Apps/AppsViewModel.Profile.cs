@@ -105,8 +105,12 @@ public partial class AppsViewModel
             return;
         }
 
-        ApplyProfileSelectionAsync().SafeFireAndForget();
+        ProfileApplicationTask = ApplyProfileSelectionAsync();
+        ProfileApplicationTask.SafeFireAndForget();
     }
+
+    /// <summary>The last application of a profile, for the tests.</summary>
+    internal Task ProfileApplicationTask { get; private set; } = Task.CompletedTask;
 
     partial void OnSelectedProfileSelectorItemChanged(ProfileSelectorItem? value)
     {
@@ -341,6 +345,7 @@ public partial class AppsViewModel
         {
             _lastAppliedProfile = null;
             _lastAppliedProfileSelectionSnapshot = null;
+            CatalogueNotice = string.Empty;
             ClearProfileTiers();
             ApplyFilter();
             return;
@@ -428,6 +433,19 @@ public partial class AppsViewModel
             StoreLastAppliedProfileSelectionSnapshot();
             ApplyFilter();
             UpdateSelectedCount();
+
+            // The rows above are all a profile can select: what has none is named.
+            CatalogueNotice = string.Empty;
+            string? missing = await DescribeMissingAsync(profileAppIds);
+            if (missing != null && string.Equals(selectedProfile, SelectedProfile, StringComparison.Ordinal))
+            {
+                ShowCatalogueNotice(
+                    string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        Resources.Resources.RemovedApp_Notice_Profile,
+                        selectedProfile),
+                    missing);
+            }
         }
         catch (ProfileException ex)
         {

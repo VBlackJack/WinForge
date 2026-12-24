@@ -1686,8 +1686,8 @@ function Show-AddApplicationMenu {
 
         # Update applications-data.js for ProfileCreator.html
         $jsPath = Join-Path $script:RepositoryRoot 'Tools\applications-data.js'
-        $appsJson = $db.Applications | ConvertTo-Json -Depth 10 -Compress
-        "const WINFORGE_APPS = $appsJson;" | Set-Content -Path $jsPath -Encoding UTF8
+        $generator = Join-Path $script:ModuleRoot '..\Tools\Update-WizardCatalogue.ps1'
+        & $generator -DatabasePath $dbPath -OutputPath $jsPath -RemovedPath (Join-Path $script:RepositoryRoot 'Config\removed-applications.json')
 
         Write-Host ""
         Write-Host (Get-LocalizedString -Key 'gui.add_app.success' -Parameters @{ Name = $appName }) -ForegroundColor Green

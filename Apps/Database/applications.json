@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "DatabaseVersion": "3.7.4",
   "LastUpdated": "2026-12-24",
-  "TotalApplications": 204,
+  "TotalApplications": 210,
   "PriorityRanges": {
     "Description": "Priority ranges for application installation order",
     "Ranges": {
@@ -609,53 +609,6 @@
       "LastVerified": "2025-10-03",
       "Verified": true,
       "Homepage": "https://crystalmark.info/en/software/crystaldiskinfo/"
-    },
-    "ProcessHacker": {
-      "Name": "Process Hacker",
-      "Category": "Diagnostic",
-      "Description": "Advanced process viewer and system monitor",
-      "Sources": {
-        "Winget": null,
-        "Chocolatey": "processhacker",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Process_Hacker2_is1",
-        "AlternatePaths": [
-          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Process_Hacker2_is1",
-          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Process_Hacker2_is1"
-        ],
-        "VersionKey": "DisplayVersion"
-      },
-      "DefaultPriority": 17,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "diagnostic",
-        "process",
-        "monitoring"
-      ],
-      "LastVerified": "2025-10-03",
-      "Verified": true,
-      "Homepage": "https://processhacker.sourceforge.io/",
-      "SourceEvidence": {
-        "Chocolatey": {
-          "Identifier": "processhacker",
-          "Availability": "Available",
-          "CheckedAt": "2026-09-07T12:26:34Z",
-          "PackageFoundAt": "2026-09-07T12:26:34Z",
-          "DownloadVerifiedAt": null,
-          "InstallationTestedAt": null,
-          "Environment": {
-            "WingetAvailable": true,
-            "ChocolateyAvailable": true
-          },
-          "Reason": "found"
-        }
-      },
-      "KnownIssues": "Discontinued: replaced by System Informer."
     },
     "Autoruns": {
       "Name": "Autoruns",
@@ -1462,35 +1415,6 @@
       "Verified": true,
       "Notes": "Detection requires a .NET 10 SDK; other SDK versions can coexist. Winget may fail if any SDK is already present.",
       "Homepage": "https://dotnet.microsoft.com/"
-    },
-    "YubiKeyManager": {
-      "Name": "YubiKey Manager",
-      "Category": "Security",
-      "Description": "Configure YubiKey hardware tokens",
-      "Sources": {
-        "Winget": "Yubico.YubikeyManager",
-        "Chocolatey": "yubikey-manager",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles%\\Yubico\\YubiKey Manager\\ykman-gui.exe"
-      },
-      "DefaultPriority": 103,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [
-        "WindowsSandbox"
-      ],
-      "Tags": [
-        "security",
-        "2fa",
-        "hardware"
-      ],
-      "LastVerified": "2025-10-03",
-      "Verified": true,
-      "Homepage": "https://www.yubico.com/support/download/yubikey-manager/",
-      "KnownIssues": "Discontinued: the upstream repository is archived. Use Yubico Authenticator instead."
     },
     "SandboxiePlus": {
       "Name": "Sandboxie Plus",
@@ -2829,32 +2753,6 @@
       "Verified": true,
       "Homepage": "https://open-shell.github.io/Open-Shell-Menu/"
     },
-    "ImgBurn": {
-      "Name": "ImgBurn",
-      "Category": "Utility",
-      "Description": "Lightweight CD/DVD/Blu-ray burning application",
-      "Sources": {
-        "Winget": "LIGHTNINGUK.ImgBurn",
-        "Chocolatey": "imgburn",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "%ProgramFiles(x86)%\\ImgBurn\\ImgBurn.exe"
-      },
-      "DefaultPriority": 160,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "utility",
-        "burning",
-        "disc"
-      ],
-      "LastVerified": "2026-01-15",
-      "Verified": true,
-      "Homepage": "https://www.imgburn.com/"
-    },
     "RealVNC": {
       "Name": "RealVNC Viewer",
       "Category": "Support",
@@ -2992,38 +2890,6 @@
       "Verified": true,
       "Notes": "Usually preinstalled on Windows 11",
       "Homepage": "https://www.microsoft.com/microsoft-365/onedrive"
-    },
-    "FileZilla": {
-      "Name": "FileZilla",
-      "Category": "Network",
-      "Description": "Free FTP solution",
-      "Sources": {
-        "Winget": null,
-        "Chocolatey": "filezilla",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FileZilla Client",
-        "AlternatePaths": [
-          "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FileZilla Client",
-          "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\FileZilla Client"
-        ],
-        "VersionKey": "DisplayVersion"
-      },
-      "DefaultPriority": 95,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "network",
-        "ftp",
-        "sftp",
-        "open-source"
-      ],
-      "LastVerified": "2026-06-02",
-      "Verified": true,
-      "Homepage": "https://filezilla-project.org/"
     },
     "WinMerge": {
       "Name": "WinMerge",
@@ -3316,37 +3182,6 @@
       "LastVerified": "2026-05-29",
       "Verified": true,
       "Homepage": "https://lmstudio.ai/"
-    },
-    "MicrosoftAIShell": {
-      "Name": "AI Shell",
-      "Category": "AI",
-      "Description": "Microsoft command-line AI assistant shell",
-      "Sources": {
-        "Winget": "Microsoft.AIShell",
-        "Chocolatey": null,
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "Command",
-        "Command": "aish --version",
-        "VersionRegex": "(\\d+\\.\\d+\\.\\d+)"
-      },
-      "DefaultPriority": 104,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "ai",
-        "cli",
-        "llm",
-        "microsoft",
-        "openai",
-        "shell"
-      ],
-      "LastVerified": "2026-05-29",
-      "Verified": true,
-      "Homepage": "https://github.com/PowerShell/AIShell",
-      "KnownIssues": "Discontinued: the upstream repository is archived. Kept for existing installations."
     },
     "Msty": {
       "Name": "Msty",
@@ -4780,33 +4615,6 @@
       "Verified": true,
       "Homepage": "https://tabby.sh/"
     },
-    "Hyper": {
-      "Name": "Hyper",
-      "Category": "Development",
-      "Description": "Electron-based terminal",
-      "Sources": {
-        "Winget": "Vercel.Hyper",
-        "Chocolatey": "hyper",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\hyper\\Hyper.exe"
-      },
-      "DefaultPriority": 137,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "development",
-        "terminal",
-        "open-source"
-      ],
-      "LastVerified": "2026-01-15",
-      "Verified": true,
-      "Homepage": "https://hyper.is/",
-      "KnownIssues": "Discontinued: the upstream repository is archived. Kept for existing installations."
-    },
     "PowerShell7": {
       "Name": "PowerShell 7",
       "Category": "System",
@@ -4930,38 +4738,6 @@
       "Verified": true,
       "Homepage": "https://dotnet.microsoft.com/download/dotnet/9.0"
     },
-    "DotNetFramework48": {
-      "Name": ".NET Framework 4.8.1",
-      "Category": "System",
-      "Description": "Microsoft .NET Framework 4.8.1 - required for legacy applications",
-      "Sources": {
-        "Winget": "Microsoft.DotNet.Framework.DeveloperPack_4",
-        "Chocolatey": "dotnetfx",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "Registry",
-        "Path": "HKLM:\\SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full",
-        "RegistryValue": "Release",
-        "MinimumValue": 533320,
-        "VersionKey": "Version"
-      },
-      "DefaultPriority": 38,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "system",
-        "runtime",
-        "microsoft",
-        "dotnet",
-        "legacy",
-        "prerequisite"
-      ],
-      "LastVerified": "2026-01-16",
-      "Verified": true,
-      "Homepage": "https://dotnet.microsoft.com/download/dotnet-framework"
-    },
     "WindowsAppSDK21": {
       "Name": "Windows App SDK Runtime 2.1",
       "Category": "System",
@@ -5054,33 +4830,6 @@
       "Verified": true,
       "Homepage": "https://github.com/builtbybel/FluentCleaner",
       "KnownIssues": "Portable ZIP from GitHub (unsigned, no Winget/Chocolatey). DirectUrl is pinned to release 26.06.04 and validated with ExpectedSHA256 because Authenticode does not apply to ZIP archives."
-    },
-    "MicrosoftPCManager": {
-      "Name": "Microsoft PC Manager",
-      "Category": "Utility",
-      "Description": "Microsoft's official one-click PC optimization, storage cleanup and health tool",
-      "Sources": {
-        "Winget": null,
-        "Chocolatey": null,
-        "Store": "9PM860492SZD",
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "StoreApp",
-        "PackageName": "Microsoft.MicrosoftPCManager"
-      },
-      "DefaultPriority": 74,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "utility",
-        "cleaner",
-        "microsoft",
-        "optimization"
-      ],
-      "LastVerified": "2026-06-07",
-      "Verified": true,
-      "Homepage": "https://pcmanager.microsoft.com/"
     },
     "Textify": {
       "Name": "Textify",
@@ -5488,64 +5237,6 @@
       "LastVerified": "2026-01-21",
       "Verified": true,
       "Homepage": "https://docs.microsoft.com/cli/azure/"
-    },
-    "AzureDataStudio": {
-      "Name": "Azure Data Studio",
-      "Category": "Development",
-      "Description": "Cross-platform database tool for SQL Server, Azure SQL and PostgreSQL",
-      "Sources": {
-        "Winget": "Microsoft.Azure.DataStudio",
-        "Chocolatey": "azure-data-studio",
-        "Store": null,
-        "DirectUrl": null
-      },
-      "Detection": {
-        "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Azure Data Studio\\azuredatastudio.exe"
-      },
-      "DefaultPriority": 46,
-      "DefaultRequired": false,
-      "EnvironmentRestrictions": [],
-      "Tags": [
-        "development",
-        "database",
-        "azure",
-        "sql",
-        "microsoft",
-        "enterprise"
-      ],
-      "LastVerified": "2026-01-21",
-      "Verified": true,
-      "Homepage": "https://docs.microsoft.com/sql/azure-data-studio/",
-      "SourceEvidence": {
-        "Winget": {
-          "Identifier": "Microsoft.Azure.DataStudio",
-          "Availability": "Available",
-          "CheckedAt": "2026-09-07T12:26:47Z",
-          "PackageFoundAt": "2026-09-07T12:26:47Z",
-          "DownloadVerifiedAt": null,
-          "InstallationTestedAt": null,
-          "Environment": {
-            "WingetAvailable": true,
-            "ChocolateyAvailable": true
-          },
-          "Reason": "found"
-        },
-        "Chocolatey": {
-          "Identifier": "azure-data-studio",
-          "Availability": "Available",
-          "CheckedAt": "2026-09-07T12:26:49Z",
-          "PackageFoundAt": "2026-09-07T12:26:49Z",
-          "DownloadVerifiedAt": null,
-          "InstallationTestedAt": null,
-          "Environment": {
-            "WingetAvailable": true,
-            "ChocolateyAvailable": true
-          },
-          "Reason": "found"
-        }
-      },
-      "KnownIssues": "Discontinued: the upstream repository is archived. Kept for existing installations."
     },
     "RemoteDesktopManager": {
       "Name": "Remote Desktop Manager",
@@ -6017,13 +5708,454 @@
       "Verified": true,
       "Notes": "The MSIX package family published for ChatGPT is named OpenAI.Codex.",
       "Homepage": "https://chatgpt.com/"
+    },
+    "NAPS2": {
+      "Name": "NAPS2",
+      "Category": "Productivity",
+      "Description": "Document scanner with PDF export and text recognition",
+      "Sources": {
+        "Winget": "Cyanfish.NAPS2",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\NAPS2\\NAPS2.exe"
+      },
+      "DefaultPriority": 68,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "productivity",
+        "scanner",
+        "pdf",
+        "ocr",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://www.naps2.com/"
+    },
+    "Joplin": {
+      "Name": "Joplin",
+      "Category": "Productivity",
+      "Description": "Open source note-taking and to-do application",
+      "Sources": {
+        "Winget": "Joplin.Joplin",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Joplin\\Joplin.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\Joplin\\Joplin.exe"
+        ]
+      },
+      "DefaultPriority": 72,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "productivity",
+        "notes",
+        "markdown",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://joplinapp.org/"
+    },
+    "Handy": {
+      "Name": "Handy",
+      "Category": "AI",
+      "Description": "Offline speech-to-text dictation",
+      "Sources": {
+        "Winget": "cjpais.Handy",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%LOCALAPPDATA%\\Handy\\handy.exe"
+      },
+      "DefaultPriority": 108,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "ai",
+        "local-ai",
+        "accessibility",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose. A scheduled deployment cannot install it: the Vulkan runtime it depends on has no installer for all users.",
+      "Homepage": "https://handy.computer/"
+    },
+    "Vibe": {
+      "Name": "Vibe",
+      "Category": "AI",
+      "Description": "Offline transcription of audio and video files",
+      "Sources": {
+        "Winget": "Thewh1teagle.vibe",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "Registry",
+        "Path": "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\vibe",
+        "VersionKey": "DisplayVersion"
+      },
+      "DefaultPriority": 109,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "ai",
+        "local-ai",
+        "audio",
+        "video",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose. A scheduled deployment cannot install it: WinGet offers it for one account only.",
+      "Homepage": "https://thewh1teagle.github.io/vibe/"
+    },
+    "Shotcut": {
+      "Name": "Shotcut",
+      "Category": "Media",
+      "Description": "Open source video editor",
+      "Sources": {
+        "Winget": "Meltytech.Shotcut",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Shotcut\\shotcut.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\Shotcut\\shotcut.exe"
+        ]
+      },
+      "DefaultPriority": 110,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "media",
+        "video",
+        "editing",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://www.shotcut.org/"
+    },
+    "SubtitleEdit": {
+      "Name": "Subtitle Edit",
+      "Category": "Media",
+      "Description": "Subtitle editor and converter",
+      "Sources": {
+        "Winget": "Nikse.SubtitleEdit",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Subtitle Edit\\SubtitleEdit.exe"
+      },
+      "DefaultPriority": 111,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "media",
+        "video",
+        "editor",
+        "converter",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://www.nikse.dk/subtitleedit"
+    },
+    "Krita": {
+      "Name": "Krita",
+      "Category": "Media",
+      "Description": "Digital painting application",
+      "Sources": {
+        "Winget": "KDE.Krita",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Krita (x64)\\bin\\krita.exe"
+      },
+      "DefaultPriority": 112,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "media",
+        "image",
+        "painting",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://krita.org/"
+    },
+    "Darktable": {
+      "Name": "darktable",
+      "Category": "Media",
+      "Description": "Photo workflow and raw developer",
+      "Sources": {
+        "Winget": "darktable.darktable",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\darktable\\bin\\darktable.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\darktable\\bin\\darktable.exe"
+        ]
+      },
+      "DefaultPriority": 113,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "media",
+        "image",
+        "editing",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://www.darktable.org/"
+    },
+    "BulkCrapUninstaller": {
+      "Name": "Bulk Crap Uninstaller",
+      "Category": "Utility",
+      "Description": "Removes many applications and their leftovers at once",
+      "Sources": {
+        "Winget": "Klocman.BulkCrapUninstaller",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\BCUninstaller\\BCUninstaller.exe"
+      },
+      "DefaultPriority": 133,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "utility",
+        "uninstaller",
+        "cleanup",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://www.bcuninstaller.com/"
+    },
+    "FlowLauncher": {
+      "Name": "Flow Launcher",
+      "Category": "Utility",
+      "Description": "Keyboard launcher for applications and files",
+      "Sources": {
+        "Winget": "Flow-Launcher.Flow-Launcher",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%LOCALAPPDATA%\\FlowLauncher\\Flow.Launcher.exe"
+      },
+      "DefaultPriority": 134,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "utility",
+        "launcher",
+        "search",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose. A scheduled deployment cannot install it: WinGet offers it for one account only.",
+      "Homepage": "https://www.flowlauncher.com/"
+    },
+    "QuickLook": {
+      "Name": "QuickLook",
+      "Category": "Utility",
+      "Description": "File preview with the space bar",
+      "Sources": {
+        "Winget": "QL-Win.QuickLook",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%LOCALAPPDATA%\\Programs\\QuickLook\\QuickLook.exe"
+      },
+      "DefaultPriority": 136,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "utility",
+        "preview",
+        "viewer",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose. A scheduled deployment cannot install it: WinGet offers it for one account only.",
+      "Homepage": "https://github.com/QL-Win/QuickLook"
+    },
+    "Cryptomator": {
+      "Name": "Cryptomator",
+      "Category": "Security",
+      "Description": "Encrypts files stored in cloud folders",
+      "Sources": {
+        "Winget": "Cryptomator.Cryptomator",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Cryptomator\\Cryptomator.exe"
+      },
+      "DefaultPriority": 58,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "security",
+        "encrypted",
+        "cloud",
+        "privacy",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://cryptomator.org/"
+    },
+    "Jan": {
+      "Name": "Jan",
+      "Category": "AI",
+      "Description": "Desktop chat client for local AI models",
+      "Sources": {
+        "Winget": "Jan.Jan",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%LOCALAPPDATA%\\Programs\\Jan\\Jan-Desktop.exe"
+      },
+      "DefaultPriority": 107,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "ai",
+        "chatbot",
+        "llm",
+        "local-ai",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose. A scheduled deployment cannot install it: WinGet offers it for one account only.",
+      "Homepage": "https://jan.ai/"
+    },
+    "Bruno": {
+      "Name": "Bruno",
+      "Category": "Development",
+      "Description": "Open source API client",
+      "Sources": {
+        "Winget": "Bruno.Bruno",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\Bruno\\Bruno.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\Bruno\\Bruno.exe"
+        ]
+      },
+      "DefaultPriority": 119,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "development",
+        "api",
+        "testing",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://www.usebruno.com/"
+    },
+    "VSCodium": {
+      "Name": "VSCodium",
+      "Category": "Development",
+      "Description": "Community build of VS Code without Microsoft telemetry",
+      "Sources": {
+        "Winget": "VSCodium.VSCodium",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\VSCodium\\VSCodium.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\VSCodium\\VSCodium.exe"
+        ]
+      },
+      "DefaultPriority": 30,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "development",
+        "editor",
+        "privacy",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://vscodium.com/"
     }
   },
   "Categories": {
     "System": {
       "Description": "System utilities and tools",
       "DisplayName": "⚡ Système",
-      "Count": 12
+      "Count": 11
     },
     "Browser": {
       "Description": "Web browsers",
@@ -6033,12 +6165,12 @@
     "Media": {
       "Description": "Media players and viewers",
       "DisplayName": "🎬 Média",
-      "Count": 22
+      "Count": 26
     },
     "Utility": {
       "Description": "General utilities and tools",
       "DisplayName": "🛠️ Utilitaires",
-      "Count": 37
+      "Count": 38
     },
     "Support": {
       "Description": "Support and system tools",
@@ -6048,7 +6180,7 @@
     "Diagnostic": {
       "Description": "Diagnostic and monitoring tools",
       "DisplayName": "🔍 Diagnostic",
-      "Count": 15
+      "Count": 14
     },
     "Security": {
       "Description": "Security and privacy tools",
@@ -6058,7 +6190,7 @@
     "Network": {
       "Description": "Network tools and utilities",
       "DisplayName": "🌐 Réseau",
-      "Count": 11
+      "Count": 10
     },
     "Recovery": {
       "Description": "Data recovery tools",
@@ -6073,7 +6205,7 @@
     "Productivity": {
       "Description": "Productivity and office applications",
       "DisplayName": "📊 Productivité",
-      "Count": 14
+      "Count": 16
     },
     "Communication": {
       "Description": "Communication and messaging applications",
@@ -6098,7 +6230,7 @@
     "AI": {
       "Description": "AI assistants, agents, and local model tools",
       "DisplayName": "AI",
-      "Count": 13
+      "Count": 15
     },
     "Virtualization": {
       "Description": "Virtualization and sandboxing tools",

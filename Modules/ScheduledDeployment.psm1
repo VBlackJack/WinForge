@@ -97,6 +97,7 @@ $script:TriggersWithTime = @('OneTime', 'Daily', 'Weekly')
 $script:SystemSid = 'S-1-5-18'
 $script:ProfileExtension = '.json'
 $script:CatalogueRelativePath = 'Apps\Database\applications.json'
+$script:RemovedListRelativePath = 'Config\removed-applications.json'
 # A task replaced closer to its start than this could miss it, or run twice
 $script:UpdateStartMarginMinutes = 10
 # Script run by the task: it moves the temporary folder before anything of the engine loads
@@ -743,6 +744,42 @@ function Assert-ScheduledProfileRunnable {
     }
 }
 
+function Get-ScheduledMissingApplicationMessage {
+    <#
+    .SYNOPSIS
+        Says why an update is refused for applications the running catalogue does not have.
+    .DESCRIPTION
+        Those WinForge removed are named apart: creating the schedule again drops them.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][string[]]$AppIds
+    )
+
+    # Loaded on first use: only a refused update needs it
+    if (-not (Get-Command -Name Get-RemovedApplication -ErrorAction SilentlyContinue)) {
+        Import-Module -Name (Join-Path $script:ModuleRoot 'ApplicationDatabase.psm1') -ErrorAction Stop
+    }
+    $listPath = Join-Path $script:RepositoryRoot $script:RemovedListRelativePath
+    $unknown = @()
+    $removed = @()
+    foreach ($appId in $AppIds) {
+        $entry = Get-RemovedApplication -AppId $appId -Path $listPath
+        if ($entry) { $removed += "$($entry.Name) ($($entry.Description))" } else { $unknown += $appId }
+    }
+
+    $sentences = @()
+    if ($unknown.Count -gt 0) {
+        $sentences += Get-LogString -Key 'scheduledDeployment.update.applicationsMissing' -DefaultValue 'Scheduled deployment {Id} installs applications that this version of WinForge does not have: {Applications}. Add them to the catalogue first, or remove the schedule and create it again.' -Parameters @{ Id = $Id; Applications = $unknown -join ', ' }
+    }
+    if ($removed.Count -gt 0) {
+        $sentences += Get-LogString -Key 'scheduledDeployment.update.applicationsRemoved' -DefaultValue 'Scheduled deployment {Id} installs applications that WinForge no longer offers: {Applications}. If you remove the schedule and create it again, they will no longer be installed.' -Parameters @{ Id = $Id; Applications = $removed -join '; ' }
+    }
+    return $sentences -join ' '
+}
+
 function Get-ScheduledUpdatePlan {
     <#
     .SYNOPSIS
@@ -845,7 +882,7 @@ function Get-ScheduledUpdatePlan {
     $new = @(Get-ScheduledCatalogueId -Path (Join-Path $script:RepositoryRoot $script:CatalogueRelativePath))
     $missing = @(Get-ScheduledProfileApplicationId -Bundle $bundle | Where-Object { $old -contains $_ -and $new -notcontains $_ } | Sort-Object -Unique)
     if ($missing.Count -gt 0) {
-        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.applicationsMissing' -DefaultValue 'Scheduled deployment {Id} installs applications that this version of WinForge does not have: {Applications}. Add them to the catalogue first, or remove the schedule and create it again.' -Parameters @{ Id = $Id; Applications = $missing -join ', ' }))
+        throw [System.InvalidOperationException]::new((Get-ScheduledMissingApplicationMessage -Id $Id -AppIds $missing))
     }
 
     $now = Get-Date

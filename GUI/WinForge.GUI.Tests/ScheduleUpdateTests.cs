@@ -557,11 +557,11 @@ public sealed class ScheduleUpdateTests
     }
 
     [Fact]
-    public async Task List_AndTheStore_GiveTheTwentyFiveOfTheGuide()
+    public async Task List_AndTheStore_GiveTheTwentyEightOfTheGuide()
     {
         (List<ApplicationModel> catalogue, IReadOnlySet<string> listed) = await ShippedCatalogue();
 
-        Assert.Equal(25, catalogue.Count(app => ScheduleCoverage.IsOutOfReach(app, listed)));
+        Assert.Equal(28, catalogue.Count(app => ScheduleCoverage.IsOutOfReach(app, listed)));
     }
 
     [Theory]

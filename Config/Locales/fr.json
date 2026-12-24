@@ -420,6 +420,7 @@
       "optional": "Optionnelles : {Count}",
       "db_not_available": "Base d'applications indisponible : '{AppId}' ne peut pas être résolu.",
       "not_found_in_db": "Application '{AppId}' absente de la base.",
+      "removed": "WinForge ne propose plus {Name} : {Description}.",
       "unknown_format": "Une entrée d'application a un format inconnu et est ignorée."
     },
     "validation": {
@@ -1967,6 +1968,14 @@
       "Critical": "Critique"
     }
   },
+  "removedApplications": {
+    "reason": {
+      "discontinued": "son éditeur ne la maintient plus",
+      "installer_offers": "son installateur propose d'autres logiciels",
+      "not_needed": "Windows 11 n'en a pas besoin"
+    },
+    "withReplacement": "{Reason} ; remplacement : {Replacement}"
+  },
   "scheduledDeployment": {
     "title": "Déploiements planifiés",
     "created": "Déploiement planifié créé : {Id}",
@@ -2031,6 +2040,7 @@
       "upToDate": "Le déploiement planifié {Id} n'utilise pas de version plus ancienne de WinForge : il n'y a rien à mettre à jour.",
       "changed": "La tâche du déploiement planifié {Id} a été modifiée en dehors de WinForge : supprimez-le puis créez-le à nouveau.",
       "applicationsMissing": "Le déploiement planifié {Id} installe des applications que cette version de WinForge n'a pas : {Applications}. Ajoutez-les d'abord au catalogue, ou supprimez la planification et créez-la à nouveau.",
+      "applicationsRemoved": "Le déploiement planifié {Id} installe des applications que WinForge ne propose plus : {Applications}. Si vous supprimez la planification et la créez à nouveau, elles ne seront plus installées.",
       "profileRefused": "Le profil {Profile} du déploiement planifié {Id} est refusé par cette version de WinForge : {Reason} La planification a été conservée. Corrigez le profil, puis supprimez la planification et créez-la à nouveau.",
       "pastTime": "Le déploiement planifié {Id} était prévu à une heure passée : supprimez-le puis créez-le à nouveau.",
       "tooClose": "Le déploiement planifié {Id} démarre dans moins de {Minutes} minutes : réessayez après.",

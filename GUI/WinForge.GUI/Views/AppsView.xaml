@@ -333,6 +333,7 @@
                 CornerRadius="{StaticResource RadiusMedium}"
                 Padding="{StaticResource CardPadding}"
                 Margin="{StaticResource MarginNormalBottom}">
+            <StackPanel>
             <!-- Wraps so that the profile actions stay reachable in a narrow window. -->
             <WrapPanel x:Name="ProfileBar" Margin="0,0,0,-8">
 
@@ -443,6 +444,29 @@
                     </StackPanel>
                 </ui:Button>
             </WrapPanel>
+
+            <!-- Applications asked for that the catalogue no longer holds -->
+            <DockPanel Margin="0,12,0,0"
+                       Visibility="{Binding CatalogueNotice, Converter={StaticResource NullableToVisibilityConverter}}">
+                <ui:Button DockPanel.Dock="Right"
+                           Command="{Binding DismissCatalogueNoticeCommand}"
+                           Style="{StaticResource IconButton}"
+                           VerticalAlignment="Top"
+                           ToolTip="{loc:Loc Common_Dismiss}"
+                           AutomationProperties.Name="{loc:Loc Common_Dismiss}">
+                    <ui:SymbolIcon Symbol="Dismiss24"/>
+                </ui:Button>
+                <TextBlock x:Name="CatalogueNoticeText"
+                           Text="{Binding CatalogueNotice, NotifyOnTargetUpdated=True}"
+                           TargetUpdated="ErrorText_TargetUpdated"
+                           IsVisibleChanged="LiveRegion_IsVisibleChanged"
+                           AutomationProperties.LiveSetting="Polite"
+                           FontSize="{StaticResource FontSizeCaption}"
+                           Foreground="{DynamicResource WarningTextBrush}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"/>
+            </DockPanel>
+            </StackPanel>
         </Border>
 
         <!-- Filter Bar Card -->
