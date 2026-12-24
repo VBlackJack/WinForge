@@ -81,7 +81,7 @@ A deployment or rollback that the server declines, for example for an unknown pr
 
 Only `profile` and `testMode` are read by `/api/deploy`, and only `force` by `/api/rollback`. The schemas accept other fields, such as `selectedApps` or `appIds`, but they have no effect: the whole profile is installed, and a rollback is never limited to the applications you name.
 
-The API sees only the profiles of the `Profiles/` folder of WinForge. A profile saved in the application is in `%LOCALAPPDATA%\WinForge\Profiles`: copy it to `Profiles/` first, with the profiles it inherits from. A profile name may contain only unaccented letters, digits, `_` and `-`.
+The API sees only the profiles of the `Profiles/` folder of WinForge. A profile saved in the application is in `%LOCALAPPDATA%\WinForge\Profiles`: copy it to `Profiles/` first, with the profiles it inherits from. A profile name may contain letters, digits, spaces, `_` and `-`, and a dot between two of these characters.
 
 An API deployment installs applications only: those of the profile and the prerequisites that are missing. It changes no Windows setting, Start menu layout or startup entry. Without `"testMode":true`, the deployment is real.
 

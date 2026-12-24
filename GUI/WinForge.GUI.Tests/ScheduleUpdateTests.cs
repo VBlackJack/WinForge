@@ -364,6 +364,28 @@ public sealed class ScheduleUpdateTests
     }
 
     [Fact]
+    public async Task Warning_FollowsAParentWrittenWithItsExtension()
+    {
+        using TestWorkspace workspace = new();
+        RepositoryPathService paths = new(workspace.RepositoryRoot, [workspace.UserDataBasePath]);
+        Directory.CreateDirectory(paths.UserProfilesDirectory);
+        File.WriteAllText(Path.Join(paths.UserProfilesDirectory, "Base.json"), """{ "Applications": ["QuickAssist"] }""");
+        File.WriteAllText(Path.Join(paths.UserProfilesDirectory, "Child.json"), """{ "Inherits": ["Base.json"], "Applications": [] }""");
+        Services.Implementations.ProfileManagementServiceImpl profiles = new(
+            paths, Mock.Of<IPowerShellExecutionService>(), Mock.Of<IApplicationCacheService>(), Mock.Of<IVersionService>());
+        Mock<IPowerShellBridge> bridge = CatalogueBridge(App("QuickAssist", "Store"));
+        bridge.Setup(value => value.GetResolvedProfileAsync("Child")).Returns(() => profiles.GetResolvedProfileAsync("Child"));
+        SettingsViewModel page = Page(Mock.Of<IScheduledDeploymentService>(), bridge: bridge.Object);
+
+        page.NewScheduledProfile = "Child";
+        await page.ScheduleWarningTask;
+
+        Assert.Equal(
+            string.Format(CultureInfo.CurrentCulture, Loc.ScheduledDeployment_Warning_Single, "QuickAssist"),
+            page.ScheduleWarning);
+    }
+
+    [Fact]
     public async Task Warning_CountsTheApplicationsItDoesNotName()
     {
         string[] ids = Enumerable.Range(1, SettingsViewModel.MaxNamedOutOfReach + 3)

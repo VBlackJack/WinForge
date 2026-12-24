@@ -41,7 +41,7 @@ $script:AppDatabase = $null
 $script:DatabaseTagsCache = $null
 
 # The names the engine accepts when it loads a profile (see ProfileManager.psm1)
-$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+$'
+$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+(\.[\p{L}\p{N}_ -]+)*\z'
 $script:MaxProfileNameLength = 64
 
 # Load framework version dynamically

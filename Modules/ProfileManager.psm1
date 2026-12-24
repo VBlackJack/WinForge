@@ -197,9 +197,11 @@ function script:Get-CachedFrameworkVersion {
 # === PROFILE NAME RULES ===
 
 # Same rule as the scheduler: letters (accents included), digits, underscore,
-# space and dash. No dot and no path separator.
-$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+$'
+# space and dash, with a single dot allowed between two of them. No leading,
+# trailing or doubled dot, and no path separator.
+$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+(\.[\p{L}\p{N}_ -]+)*\z'
 $script:MaxProfileNameLength = 64
+$script:ProfileExtension = '.json'
 
 # === OPTIONAL PROPERTIES ===
 
@@ -283,14 +285,16 @@ function Get-ProfilePath {
         return $ProfileName
     }
 
-    # Strip .json extension if present for name validation
-    $nameToValidate = $ProfileName.Trim()
-    if ($nameToValidate.EndsWith('.json', [StringComparison]::OrdinalIgnoreCase)) {
-        $nameToValidate = $nameToValidate.Substring(0, $nameToValidate.Length - 5)
+    # A name may contain dots, so "x.json" is both a full name and "x" with its
+    # extension. The stripped form is validated first and decides the error.
+    $fullName = $ProfileName.Trim()
+    $nameToValidate = $fullName
+    if ($nameToValidate.EndsWith($script:ProfileExtension, [StringComparison]::OrdinalIgnoreCase)) {
+        $nameToValidate = $nameToValidate.Substring(0, $nameToValidate.Length - $script:ProfileExtension.Length)
     }
 
-    # Security: Validate profile name is safe (letters, digits, underscore, space, dash)
-    # This prevents path traversal attacks
+    # Security: Validate profile name is safe (letters, digits, underscore, space,
+    # dash, inner dot). This prevents path traversal attacks
     $nameToValidate = $nameToValidate.Trim()
     if ($nameToValidate -notmatch $script:ProfileNamePattern) {
         throw (Get-LogString -Key 'profile.validation.invalid_name' -Parameters @{ Name = $ProfileName })
@@ -306,20 +310,33 @@ function Get-ProfilePath {
         $ProfilesDirectory = Join-Path -Path $script:RepositoryRoot -ChildPath 'Profiles'
     }
 
+    # The exact <name>.json wins over the stripped name, when the full name is valid too
+    $candidates = @($nameToValidate)
+    if ($fullName -ne $nameToValidate -and $fullName -match $script:ProfileNamePattern) {
+        if ($fullName.Length -le $script:MaxProfileNameLength) {
+            $candidates = @($fullName, $nameToValidate)
+        }
+        elseif (Test-Path -Path (Join-Path -Path $ProfilesDirectory -ChildPath "$fullName$($script:ProfileExtension)") -PathType Leaf) {
+            # Never load the shorter name in place of a file that is there
+            throw (Get-LogString -Key 'profile.validation.name_too_long')
+        }
+    }
+
     # Security: Get canonical base path for validation
     $canonicalBase = [System.IO.Path]::GetFullPath($ProfilesDirectory)
 
-    # Try with .json extension
-    $profilePath = Join-Path -Path $ProfilesDirectory -ChildPath "$nameToValidate.json"
-    $canonicalPath = [System.IO.Path]::GetFullPath($profilePath)
+    foreach ($candidate in $candidates) {
+        $profilePath = Join-Path -Path $ProfilesDirectory -ChildPath "$candidate$($script:ProfileExtension)"
+        $canonicalPath = [System.IO.Path]::GetFullPath($profilePath)
 
-    # Security: Verify resolved path stays within profiles directory
-    if (-not $canonicalPath.StartsWith($canonicalBase, [StringComparison]::OrdinalIgnoreCase)) {
-        throw (Get-LogString -Key 'profile.validation.path_traversal' -Parameters @{ Name = $ProfileName })
-    }
+        # Security: Verify resolved path stays within profiles directory
+        if (-not $canonicalPath.StartsWith($canonicalBase, [StringComparison]::OrdinalIgnoreCase)) {
+            throw (Get-LogString -Key 'profile.validation.path_traversal' -Parameters @{ Name = $ProfileName })
+        }
 
-    if (Test-Path -Path $profilePath) {
-        return $profilePath
+        if (Test-Path -Path $profilePath -PathType Leaf) {
+            return $profilePath
+        }
     }
 
     throw (Get-LogString -Key 'profile.not_found' -Parameters @{ Name = "$ProfileName ($ProfilesDirectory)" })

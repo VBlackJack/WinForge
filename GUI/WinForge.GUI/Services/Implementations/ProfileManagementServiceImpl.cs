@@ -220,7 +220,8 @@ public class ProfileManagementServiceImpl : IProfileManagementService
                 profileObj["Applications"] = Array.Empty<string>();
             }
 
-            string? sourcePath = ResolveProfilePath(profileName);
+            // The exact file only: "x.json" is saved to x.json.json and takes nothing from x.json
+            string? sourcePath = FindProfileFile(profileName);
             ProfileJsonWriter.Write(profilePath, profileObj,
                 sourcePath == null ? null : ProfileTextReader.Read(sourcePath));
         });
@@ -250,8 +251,8 @@ public class ProfileManagementServiceImpl : IProfileManagementService
             Version = JsonHelper.GetJsonString(root, "Version") ?? "1.0.0"
         };
 
-        // Track inheritance chain
-        inheritanceChain.Add(profileName);
+        // Track inheritance chain by file name, so that Base and Base.json are one profile
+        inheritanceChain.Add(ProfileFileNames.FromPath(profilePath));
 
         // Handle inheritance
         List<string> allAppIds = new List<string>();
@@ -262,7 +263,7 @@ public class ProfileManagementServiceImpl : IProfileManagementService
             foreach (JsonElement parentName in inheritsElement.EnumerateArray())
             {
                 string? parentNameStr = parentName.GetString();
-                if (!string.IsNullOrEmpty(parentNameStr) && !inheritanceChain.Contains(parentNameStr))
+                if (!string.IsNullOrEmpty(parentNameStr) && !IsInChain(inheritanceChain, parentNameStr))
                 {
                     profile.InheritedFrom.Add(parentNameStr);
 
@@ -370,7 +371,19 @@ public class ProfileManagementServiceImpl : IProfileManagementService
             .ToList();
     }
 
-    private string? ResolveProfilePath(string profileName)
+    private bool IsInChain(List<string> inheritanceChain, string parentName)
+    {
+        string? parentPath = ResolveProfilePath(parentName);
+        string name = parentPath == null ? parentName : ProfileFileNames.FromPath(parentPath);
+        return inheritanceChain.Contains(name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private string? ResolveProfilePath(string profileName) =>
+        ProfileFileNames.Candidates(profileName)
+            .Select(FindProfileFile)
+            .FirstOrDefault(path => path != null);
+
+    private string? FindProfileFile(string profileName)
     {
         foreach (string profilesDir in GetProfileReadDirectories())
         {

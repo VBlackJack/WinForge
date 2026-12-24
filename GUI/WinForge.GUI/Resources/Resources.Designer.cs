@@ -436,6 +436,7 @@ public class Resources
     public static string Validation_AlreadyExists => ResourceManager.GetString("Validation_AlreadyExists", resourceCulture);
     public static string Validation_ProfileNameRequired => ResourceManager.GetString("Validation_ProfileNameRequired", resourceCulture);
     public static string Validation_ProfileNameInvalidChars => ResourceManager.GetString("Validation_ProfileNameInvalidChars", resourceCulture);
+    public static string Validation_ProfileNameDotOrJson => ResourceManager.GetString("Validation_ProfileNameDotOrJson", resourceCulture);
     public static string Validation_ProfileNameTooLong => ResourceManager.GetString("Validation_ProfileNameTooLong", resourceCulture);
     public static string Validation_ManualInstallCannotBeSuccess => ResourceManager.GetString("Validation_ManualInstallCannotBeSuccess", resourceCulture);
     public static string Validation_DryRunShouldSucceed => ResourceManager.GetString("Validation_DryRunShouldSucceed", resourceCulture);

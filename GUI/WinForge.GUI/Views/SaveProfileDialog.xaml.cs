@@ -29,6 +29,14 @@ public partial class SaveProfileDialog : UserControl
         InitializeComponent();
     }
 
+    private void LiveRegion_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true && sender is FrameworkElement element)
+        {
+            AppsView.QueueLiveRegion(element, bringIntoView: false);
+        }
+    }
+
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
         (DataContext as ViewModels.SaveProfileDialogViewModel)?.Close(false);

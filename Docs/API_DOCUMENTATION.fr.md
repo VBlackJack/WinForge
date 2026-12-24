@@ -62,7 +62,7 @@ Un déploiement ou une restauration que le serveur décline, par exemple pour un
 
 `/api/deploy` lit seulement `profile` et `testMode`, et `/api/rollback` seulement `force`. Les schémas acceptent d'autres champs, comme `selectedApps` ou `appIds`, mais ils n'ont aucun effet : tout le profil est installé, et une restauration n'est jamais limitée aux applications que vous nommez.
 
-L'API voit seulement les profils du dossier `Profiles/` de WinForge. Un profil enregistré dans l'application se trouve dans `%LOCALAPPDATA%\WinForge\Profiles` : copiez-le d'abord dans `Profiles/`, avec les profils dont il hérite. Un nom de profil ne peut contenir que des lettres sans accent, des chiffres, `_` et `-`.
+L'API voit seulement les profils du dossier `Profiles/` de WinForge. Un profil enregistré dans l'application se trouve dans `%LOCALAPPDATA%\WinForge\Profiles` : copiez-le d'abord dans `Profiles/`, avec les profils dont il hérite. Un nom de profil peut contenir des lettres, des chiffres, des espaces, `_` et `-`, et un point entre deux de ces caractères.
 
 Un déploiement lancé par l'API installe seulement des applications : celles du profil et les prérequis manquants. Il ne modifie aucun réglage Windows, ni le menu Démarrer, ni les programmes de démarrage. Sans `"testMode":true`, le déploiement est réel.
 

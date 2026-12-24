@@ -255,7 +255,7 @@ public partial class AppsViewModel
         IReadOnlyList<string> profileDirectories,
         string profileName)
     {
-        string? profilePath = TryGetProfilePath(profileDirectories, profileName);
+        string? profilePath = TryFindReferencedProfile(profileDirectories, profileName);
         if (profilePath == null)
         {
             return [];
@@ -291,16 +291,17 @@ public partial class AppsViewModel
         HashSet<string> visited,
         List<string> profileChain)
     {
-        if (visited.Contains(profileName))
-        {
-            return; // Avoid circular inheritance
-        }
-        visited.Add(profileName);
-
-        string? profilePath = TryGetProfilePath(profileDirectories, profileName);
+        string? profilePath = TryFindReferencedProfile(profileDirectories, profileName);
         if (profilePath == null)
         {
             return;
+        }
+
+        // Known by its file name from here: Base and Base.json are one profile
+        profileName = ProfileFileNames.FromPath(profilePath);
+        if (!visited.Add(profileName))
+        {
+            return; // Avoid circular inheritance
         }
 
         string jsonContent = await ProfileTextReader.ReadAsync(profilePath);
@@ -955,6 +956,11 @@ public partial class AppsViewModel
 
         UpdateSelectedCount();
     }
+
+    private static string? TryFindReferencedProfile(IReadOnlyList<string> profileDirectories, string profileName) =>
+        ProfileFileNames.Candidates(profileName)
+            .Select(name => TryGetProfilePath(profileDirectories, name))
+            .FirstOrDefault(path => path != null);
 
     private static string? TryGetProfilePath(IReadOnlyList<string> profileDirectories, string profileName)
     {

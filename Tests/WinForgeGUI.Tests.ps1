@@ -286,9 +286,50 @@ Describe 'Console application selection' {
         @($written.Applications).Count | Should -Be $Count
     }
 
+    It 'Writes the profile named "<Name>"' -ForEach @(
+        @{ Name = 'my.profile' }
+        @{ Name = 'Dev 1.2' }
+    ) {
+        Set-Answers @($Name, 'd', 'N', '2', 'VSCode', 'Y', '')
+        $file = Join-Path $script:SelectionRoot "Profiles\$Name.json"
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        (Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).Name | Should -BeExactly $Name
+        Remove-Item -LiteralPath $file
+    }
+
+    It 'Deploys x.json.json under the name "x.json", beside x.json' {
+        $root = Join-Path $TestDrive 'dotted'
+        $folder = Join-Path $root 'Profiles'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        foreach ($name in @('x', 'x.json')) {
+            Set-Content -LiteralPath (Join-Path $folder "$name.json") -Value '{ "Name": "P", "Version": "1.0.0", "Applications": [] }'
+        }
+        $seen = Join-Path $root 'seen.txt'
+        Set-Content -LiteralPath (Join-Path $root 'Deploy-Win11Environment.ps1') -Value "param([string]`$ProfileName, [switch]`$TestMode) Set-Content -LiteralPath '$seen' -Value `$ProfileName; exit 0"
+        & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $root
+        try {
+            # Profiles are listed by file name: x.json then x.json.json
+            $files = @(Get-ChildItem -LiteralPath $folder -Filter '*.json')
+            $number = 1 + [array]::IndexOf([string[]]$files.Name, 'x.json.json')
+            Set-Answers @("$number", '3', 'Y', '')
+
+            InModuleScope WinForgeGUI { Show-DeployProfileMenu } | Out-Null
+        }
+        finally {
+            & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $script:SelectionRoot
+        }
+
+        $asked = Get-Content -LiteralPath $seen
+        $asked | Should -BeExactly 'x.json'
+        Import-Module (Join-Path $script:ModuleRoot 'ProfileManager.psm1') -Force
+        Get-ProfilePath -ProfileName $asked -ProfilesDirectory $folder | Should -Be (Join-Path $folder 'x.json.json')
+    }
+
     It 'Asks for the name again after "<Refused>", which the engine cannot load' -ForEach @(
         @{ Refused = '' }
-        @{ Refused = 'my.profile' }
+        @{ Refused = 'my..profile' }
         @{ Refused = 'a/b' }
         @{ Refused = 'x' * 65 }
     ) {

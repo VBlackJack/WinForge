@@ -335,6 +335,19 @@ Describe 'StateManager Module' {
             { [guid]::Parse($sessionId) } | Should -Not -Throw
         }
 
+        It 'Should accept a profile name with a dot' {
+            $apps = @([PSCustomObject]@{ Name = 'App1' })
+
+            { Initialize-DeploymentSession -ProfileName 'Dev 1.2' -Applications $apps } | Should -Not -Throw
+        }
+
+        It 'Should refuse the profile name <_>' -ForEach @('a..b', '..', 'a/b', 'a\b', 'a:b') {
+            $apps = @([PSCustomObject]@{ Name = 'App1' })
+
+            { Initialize-DeploymentSession -ProfileName $_ -Applications $apps } |
+                Should -Throw -ErrorId 'ParameterArgumentValidationError*'
+        }
+
         It 'Should track correct total apps count' {
             $apps = @(
                 [PSCustomObject]@{ Name = 'App1' },

@@ -726,7 +726,7 @@ function Initialize-DeploymentSession {
         [Parameter(Mandatory)]
         [ValidateNotNullOrEmpty()]
         [ValidateLength(1, 100)]
-        [ValidatePattern('^[^\.\.\\/<>:"|?*]+$')]
+        [ValidatePattern('(?s)^(?!.*\.\.)[^\\/<>:"|?*]+$')]
         [string]$ProfileName,
 
         [Parameter(Mandatory)]

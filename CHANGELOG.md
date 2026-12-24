@@ -6,6 +6,12 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Fixed
+
+- A profile name with a dot, such as "Dev 1.2", works everywhere: on the command line, in the console menu, in schedules and in the API. Before, the application saved such a profile and the rest refused it. The API also accepts spaces and accented letters.
+- The save window refuses a new profile name that starts or ends with a dot, or ends with `.json`, and says why. Profiles already saved under such a name stay available.
+- A profile named "x.json" is no longer mistaken for the profile "x".
+
 ## [2026122403] - 2026-12-24
 
 ### Added

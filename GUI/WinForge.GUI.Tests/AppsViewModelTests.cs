@@ -2398,6 +2398,29 @@ public class AppsViewModelTests
     }
 
     [Fact]
+    public async Task SaveProfile_ExistingNameEndingWithADot_IsStillOverwritten()
+    {
+        using TestProfilesDirectory profiles = new(("Dev.", [], ["Git.Git"]));
+        MockPowerShellBridge bridge = CreateMockBridge();
+        bridge.AvailableProfiles = ["Dev."];
+        AppsViewModel viewModel = CreateViewModel(bridge, pathService: profiles.PathService);
+        await viewModel.InitializeAsync();
+        SaveProfileDialogViewModel dialog = new("Dev.", ["Dev."], 1);
+        Assert.True(dialog.OverwriteExisting);
+        Assert.Null(dialog.NameError);
+        System.Reflection.MethodInfo method = typeof(AppsViewModel).GetMethod("SaveProfileAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        List<ApplicationModel> selection = [FindApp(viewModel, "Google.Chrome")];
+
+        await (Task)method.Invoke(viewModel, [dialog.GetResult(), selection])!;
+
+        Assert.Null(viewModel.ErrorMessage);
+        using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Join(profiles.PathService.UserProfilesDirectory, "Dev..json")));
+        Assert.Equal("Dev.", document.RootElement.GetProperty("Name").GetString());
+        Assert.Equal("Google.Chrome", Assert.Single(document.RootElement.GetProperty("Applications").EnumerateArray()).GetString());
+    }
+
+    [Fact]
     public async Task SaveProfile_WritesOnlyWhatTheProfileSchemaDeclares()
     {
         using TestProfilesDirectory profiles = new(("Base", [], ["Git.Git"]));
@@ -2451,6 +2474,22 @@ public class AppsViewModelTests
             document.RootElement.GetProperty("Applications").EnumerateArray()
                 .Select(element => element.GetString()!)
                 .ToArray());
+    }
+
+    [Fact]
+    public async Task SelectedProfile_ParentWrittenWithItsExtension_SelectsTheParentApps()
+    {
+        using TestProfilesDirectory profiles = new(("Base", [], ["Git.Git"]), ("Work", ["Base.json"], ["Mozilla.Firefox"]));
+        MockPowerShellBridge bridge = CreateMockBridge();
+        bridge.AvailableProfiles = ["Base", "Work"];
+        AppsViewModel viewModel = CreateViewModel(bridge, pathService: profiles.PathService);
+        await viewModel.InitializeAsync();
+        ClearSelection(viewModel);
+
+        viewModel.SelectedProfile = "Work";
+        await WaitForConditionAsync(() => FindApp(viewModel, "Mozilla.Firefox").IsSelected);
+
+        Assert.True(FindApp(viewModel, "Git.Git").IsSelected);
     }
 
     private sealed class TestProfilesDirectory : IDisposable

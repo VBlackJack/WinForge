@@ -72,6 +72,8 @@ $script:EngineFolders = @('Core', 'Modules', 'Config', 'Apps', 'Profiles', 'Sche
 $script:DeploymentIdPattern = '\A[0-9a-f]{8}\z'
 # Same limit as ProfileManager: a longer profile would be scheduled, then not found at run time
 $script:ProfileNameMaxLength = 64
+# Same rule as ProfileManager: a dot only between two other allowed characters
+$script:ProfileNamePattern = '^[\p{L}\p{N}_ -]+(\.[\p{L}\p{N}_ -]+)*\z'
 # Only these may own, or change, a folder whose content SYSTEM runs or reads
 $script:TrustedSids = @('S-1-5-18', 'S-1-5-32-544')
 $script:AdministratorsSid = 'S-1-5-32-544'
@@ -128,6 +130,47 @@ finally {
 exit $exitCode
 '@
 
+function Resolve-ScheduledProfileFile {
+    <#
+    .SYNOPSIS
+        Finds the file of a profile name as Get-ProfilePath does, over several directories.
+    .DESCRIPTION
+        The exact <name>.json is looked for in every directory first, then the name without
+        its extension. Returns the name of the file found, without .json, so that one profile
+        written both ways has one key.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$ProfileName,
+        [Parameter(Mandatory)][string[]]$Directories
+    )
+    $invalid = "Invalid or cyclic scheduled profile: $ProfileName"
+    $stripped = $ProfileName
+    if ($stripped.EndsWith($script:ProfileExtension, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $stripped = $stripped.Substring(0, $stripped.Length - $script:ProfileExtension.Length).Trim()
+    }
+    if ($ProfileName.Trim() -ne $ProfileName -or $stripped.Length -gt $script:ProfileNameMaxLength -or $stripped -notmatch $script:ProfileNamePattern) {
+        throw [System.IO.InvalidDataException]::new($invalid)
+    }
+    $candidates = @($stripped)
+    if ($ProfileName -ne $stripped -and $ProfileName -match $script:ProfileNamePattern) {
+        if ($ProfileName.Length -le $script:ProfileNameMaxLength) {
+            $candidates = @($ProfileName, $stripped)
+        }
+        elseif (@($Directories | Where-Object { Test-Path -LiteralPath (Join-Path $_ "$ProfileName$($script:ProfileExtension)") -PathType Leaf }).Count -gt 0) {
+            throw [System.IO.InvalidDataException]::new($invalid)
+        }
+    }
+    foreach ($candidate in $candidates) {
+        foreach ($directory in $Directories) {
+            $path = Join-Path $directory "$candidate$($script:ProfileExtension)"
+            if (Test-Path -LiteralPath $path -PathType Leaf) { return @{ Name = $candidate; Path = $path } }
+        }
+    }
+    throw [System.IO.FileNotFoundException]::new("Profile not found: $ProfileName")
+}
+
 function Get-ScheduledProfileBundle {
     <# .SYNOPSIS Captures a profile and its inheritance closure using GUI directory precedence. #>
     [CmdletBinding()]
@@ -138,23 +181,21 @@ function Get-ScheduledProfileBundle {
         [Parameter()][hashtable]$Bundle = @{},
         [Parameter()][string[]]$Ancestors = @()
     )
-    if ($ProfileName.Length -gt $script:ProfileNameMaxLength -or $ProfileName -notmatch '^[\p{L}\p{N}_ -]+$' -or $ProfileName.Trim() -ne $ProfileName -or $Ancestors -contains $ProfileName -or $Ancestors.Count -ge 32) {
+    $file = Resolve-ScheduledProfileFile -ProfileName $ProfileName -Directories $Directories
+    # From here the profile is known by the name of its file: Base and Base.json are one
+    $name = $file.Name
+    if ($Ancestors -contains $name -or $Ancestors.Count -ge 32) {
         throw [System.IO.InvalidDataException]::new("Invalid or cyclic scheduled profile: $ProfileName")
     }
-    if ($Bundle.ContainsKey($ProfileName)) { return $Bundle }
-    $source = $null
-    foreach ($directory in $Directories) {
-        $candidate = Join-Path $directory "$ProfileName.json"
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $source = $candidate; break }
-    }
-    if (-not $source) { throw [System.IO.FileNotFoundException]::new("Profile not found: $ProfileName") }
+    if ($Bundle.ContainsKey($name)) { return $Bundle }
+    $source = $file.Path
     $content = Read-ProfileText -Path $source
     $profileData = $content | ConvertFrom-Json -ErrorAction Stop
-    $Bundle[$ProfileName] = $content
+    $Bundle[$name] = $content
     if ($profileData.PSObject.Properties['Inherits']) {
         foreach ($parent in @($profileData.Inherits)) {
             if ([string]::IsNullOrWhiteSpace($parent)) { continue }
-            $null = Get-ScheduledProfileBundle -ProfileName $parent -Directories $Directories -Bundle $Bundle -Ancestors @($Ancestors + $ProfileName)
+            $null = Get-ScheduledProfileBundle -ProfileName $parent -Directories $Directories -Bundle $Bundle -Ancestors @($Ancestors + $name)
         }
     }
     return $Bundle
@@ -1061,8 +1102,11 @@ function New-ScheduledDeployment {
     param(
         [Parameter(Mandatory)]
         [ValidateNotNullOrEmpty()]
-        [ValidateScript({ $_.Length -le $script:ProfileNameMaxLength })]
-        [ValidatePattern('^[\p{L}\p{N}_ -]+$')]
+        [ValidateScript({
+            if ($_.Length -gt $script:ProfileNameMaxLength) { throw (Get-LogString -Key 'profile.validation.name_too_long') }
+            if ($_ -notmatch $script:ProfileNamePattern) { throw (Get-LogString -Key 'profile.validation.invalid_name' -Parameters @{ Name = $_ }) }
+            $true
+        })]
         [string]$ProfileName,
 
         [Parameter(Mandatory)]
@@ -1108,6 +1152,8 @@ function New-ScheduledDeployment {
         if (-not (Test-Path -LiteralPath $defaults -PathType Container)) { $defaults = Join-Path $script:RepositoryRoot 'Profiles' }
         $ProfileDirectories = @((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WinForge\Profiles'), $defaults)
     }
+    # The copy and the task carry the name of the file found: "Base.json" may mean Base
+    $ProfileName = (Resolve-ScheduledProfileFile -ProfileName $ProfileName -Directories $ProfileDirectories).Name
     $bundle = Get-ScheduledProfileBundle -ProfileName $ProfileName -Directories $ProfileDirectories
 
     # Create deployment info

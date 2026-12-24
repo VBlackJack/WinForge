@@ -1595,6 +1595,10 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Profile name contains invalid characters</value>
     <comment>Profile name invalid characters validation message</comment>
   </data>
+  <data name="Validation_ProfileNameDotOrJson" xml:space="preserve">
+    <value>A new profile name cannot start or end with a dot, or end with .json</value>
+    <comment>Save dialog: refused new profile name</comment>
+  </data>
   <data name="Validation_ProfileNameTooLong" xml:space="preserve">
     <value>Profile name must not exceed {0} characters</value>
     <comment>Profile name too long validation message (0=max length)</comment>
