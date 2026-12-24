@@ -83,6 +83,20 @@ $script:WindowsPowerShellRelativePath = 'WindowsPowerShell\v1.0\powershell.exe'
 # Why a schedule has to be created again
 $script:ReasonUnprotected = 'Unprotected'
 $script:ReasonMissingProgram = 'MissingProgram'
+# Trigger type behind each CIM class of a trigger read from the Task Scheduler
+$script:TriggerTypeByClass = @{
+    MSFT_TaskTimeTrigger   = 'OneTime'
+    MSFT_TaskDailyTrigger  = 'Daily'
+    MSFT_TaskWeeklyTrigger = 'Weekly'
+    MSFT_TaskBootTrigger   = 'AtStartup'
+    MSFT_TaskLogonTrigger  = 'AtLogon'
+}
+$script:TriggersWithTime = @('OneTime', 'Daily', 'Weekly')
+$script:SystemSid = 'S-1-5-18'
+$script:ProfileExtension = '.json'
+$script:CatalogueRelativePath = 'Apps\Database\applications.json'
+# A task replaced closer to its start than this could miss it, or run twice
+$script:UpdateStartMarginMinutes = 10
 # Script run by the task: it moves the temporary folder before anything of the engine loads
 $script:TaskLauncherName = 'Start-ScheduledRun.ps1'
 $script:TaskLauncherContent = @'
@@ -263,12 +277,20 @@ function Assert-ScheduledTreeTrusted {
     $null = @(Get-ScheduledTreeFile -Path $Path)
     $items = @(Get-Item -LiteralPath $Path -Force -ErrorAction Stop) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop)
     foreach ($item in $items) {
-        $bytes = (Get-Acl -LiteralPath $item.FullName -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
-        $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
-        if (-not (Test-ScheduledDirectorySecurity -Descriptor $descriptor)) {
-            $msg = Get-LogString -Key 'scheduledDeployment.error.unsafeDirectory' -DefaultValue 'The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.' -Parameters @{ Path = $item.FullName }
-            throw [System.UnauthorizedAccessException]::new($msg)
-        }
+        Assert-ScheduledItemTrusted -Path $item.FullName
+    }
+}
+
+function Assert-ScheduledItemTrusted {
+    <# .SYNOPSIS Refuses a file or folder that others than Administrators and SYSTEM control. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $bytes = (Get-Acl -LiteralPath $Path -ErrorAction Stop).GetSecurityDescriptorBinaryForm()
+    $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+    if (-not (Test-ScheduledDirectorySecurity -Descriptor $descriptor)) {
+        $msg = Get-LogString -Key 'scheduledDeployment.error.unsafeDirectory' -DefaultValue 'The folder {Path} cannot be trusted: it must be owned by Administrators or SYSTEM and nobody else may change it. An administrator must delete it.' -Parameters @{ Path = $Path }
+        throw [System.UnauthorizedAccessException]::new($msg)
     }
 }
 
@@ -485,6 +507,350 @@ function Test-ScheduledDeploymentNeedsRecreation {
     return [bool](Get-ScheduledDeploymentRecreationReason -Task $Task -Id $Id)
 }
 
+# === LIVE TASK READING ===
+
+function Get-ScheduledTriggerType {
+    <# .SYNOPSIS Names the type of a trigger read from the Task Scheduler, or returns 'Unknown'. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][object]$Trigger)
+
+    if (-not $Trigger.PSObject.Properties['CimClass'] -or $null -eq $Trigger.CimClass) { return 'Unknown' }
+    $className = [string]$Trigger.CimClass.CimClassName
+    if ($script:TriggerTypeByClass.ContainsKey($className)) { return $script:TriggerTypeByClass[$className] }
+    return 'Unknown'
+}
+
+function ConvertFrom-ScheduledDaysMask {
+    <# .SYNOPSIS Turns the day bit mask of a weekly trigger (Sunday = 1) into day names. #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)][int]$Mask)
+
+    foreach ($day in [enum]::GetValues([System.DayOfWeek])) {
+        if ($Mask -band (1 -shl [int]$day)) { [string]$day }
+    }
+}
+
+function Get-ScheduledRunArgument {
+    <#
+    .SYNOPSIS
+        Reads the profile path and the switches of the arguments of a task; null without a profile.
+    .DESCRIPTION
+        The switches are looked for only after the closing quote of the path: a profile name
+        may itself contain the text of a switch.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter()][AllowEmptyString()][string]$Arguments)
+
+    if ($Arguments -notmatch '-ProfileName "([^"]*)"(.*)\z') { return $null }
+    $path = $Matches[1]
+    $switches = $Matches[2]
+    return @{
+        ProfilePath = $path
+        Parallel = $switches -match '(^|\s)-Parallel(\s|\z)'
+        TestMode = $switches -match '(^|\s)-TestMode(\s|\z)'
+    }
+}
+
+function Get-ScheduledDeploymentEngineVersion {
+    <# .SYNOPSIS Returns the saved engine version of a schedule, else that of its engine copy, else empty. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter()][AllowEmptyString()][string]$SavedVersion
+    )
+
+    if ($SavedVersion) { return $SavedVersion }
+    if ($Id -notmatch $script:DeploymentIdPattern) { return '' }
+    try {
+        $engine = Join-Path (Join-Path $script:ProfileSnapshotRoot $Id) $script:EngineDirectoryName
+        $version = Get-ScheduledEngineVersion -SourceRoot $engine
+        if ($version -eq 'unknown') { return '' }
+        return $version
+    }
+    catch {
+        Write-Verbose $_.Exception.Message
+        return ''
+    }
+}
+
+function Test-ScheduledEngineOlder {
+    <# .SYNOPSIS Tells whether a version is older than the running one; false unless both are numbers. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter()][AllowEmptyString()][string]$Version)
+
+    try { $running = Get-ScheduledEngineVersion -SourceRoot $script:RepositoryRoot }
+    catch {
+        Write-Verbose $_.Exception.Message
+        return $false
+    }
+    $scheduled = 0L
+    $current = 0L
+    if ($Version -notmatch '\A[0-9]+\z' -or $running -notmatch '\A[0-9]+\z') { return $false }
+    if (-not [long]::TryParse($Version, [ref]$scheduled) -or -not [long]::TryParse($running, [ref]$current)) { return $false }
+    return $scheduled -lt $current
+}
+
+# === UPDATE CHECKS ===
+
+function ConvertTo-ScheduledAccountSid {
+    <# .SYNOPSIS Returns the SID of the account of a task, in any language; empty when unknown. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter()][AllowEmptyString()][string]$Name)
+
+    if (-not $Name) { return '' }
+    try {
+        if ($Name -match '\AS-1-') { return [System.Security.Principal.SecurityIdentifier]::new($Name).Value }
+        return [System.Security.Principal.NTAccount]::new($Name).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    }
+    catch {
+        Write-Verbose $_.Exception.Message
+        return ''
+    }
+}
+
+function Get-ScheduledNextStart {
+    <#
+    .SYNOPSIS
+        Moves the start of a recurring schedule to its next run, at the same local time.
+    .DESCRIPTION
+        Whole days are added to the local time, so the wall clock does not move with daylight
+        saving. A weekly schedule stops on one of its days. A time the clock skips is passed
+        over: written as is, it would shift the schedule by an hour for good.
+    #>
+    [CmdletBinding()]
+    [OutputType([datetime])]
+    param(
+        [Parameter(Mandatory)][datetime]$Start,
+        [Parameter(Mandatory)][string]$TriggerType,
+        [Parameter()][string[]]$DaysOfWeek,
+        [Parameter(Mandatory)][datetime]$Now
+    )
+
+    if ($TriggerType -notin @('Daily', 'Weekly') -or $Start -gt $Now) { return $Start }
+    $next = $Start
+    while ($next -le $Now -or
+        ($TriggerType -eq 'Weekly' -and $DaysOfWeek -notcontains [string]$next.DayOfWeek) -or
+        [System.TimeZoneInfo]::Local.IsInvalidTime($next)) {
+        $next = $next.AddDays(1)
+    }
+    return $next
+}
+
+function Get-ScheduledCatalogueId {
+    <# .SYNOPSIS Lists the application IDs of a catalogue file. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $catalogue = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    foreach ($property in $catalogue.Applications.PSObject.Properties) { $property.Name }
+}
+
+function Get-ScheduledProfileApplicationId {
+    <# .SYNOPSIS Lists the catalogue IDs that the profiles of a bundle refer to. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][hashtable]$Bundle)
+
+    foreach ($content in $Bundle.Values) {
+        $profileData = $content | ConvertFrom-Json -ErrorAction Stop
+        if (-not $profileData.PSObject.Properties['Applications']) { continue }
+        foreach ($application in @($profileData.Applications)) {
+            if ($application -is [string]) { $application }
+            elseif ($application -and $application.PSObject.Properties['AppId']) { [string]$application.AppId }
+        }
+    }
+}
+
+function Get-ScheduledUpdatePlan {
+    <#
+    .SYNOPSIS
+        Makes every check of an update, without changing anything; returns what to create.
+    .DESCRIPTION
+        A standard user may be able to add a task in the schedule folder, so nothing in the
+        task is trusted by itself. Throws a localized message on the first refusal.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory)][string]$Id)
+
+    $parameters = @{ Id = $Id }
+    $changed = Get-LogString -Key 'scheduledDeployment.update.changed' -DefaultValue 'The task of scheduled deployment {Id} was changed outside WinForge: remove it and create it again.' -Parameters $parameters
+
+    $reference = Resolve-ScheduledDeploymentTask -Id $Id
+    # Read before the state: a run that starts during the checks must not become the baseline
+    $taskInfo = $null
+    $infoFailure = $null
+    try { $taskInfo = Get-ScheduledTaskInfo -TaskName $reference.TaskName -TaskPath $reference.TaskPath -ErrorAction Stop }
+    catch { $infoFailure = $_ }
+    $task = Get-ScheduledTask -TaskName $reference.TaskName -TaskPath $reference.TaskPath -ErrorAction SilentlyContinue
+    if (-not $task -or $Id -notmatch $script:DeploymentIdPattern) {
+        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.notFound' -DefaultValue 'Scheduled deployment {Id} was not found.' -Parameters $parameters))
+    }
+    if ($reference.TaskPath -ne $script:TaskFolder) {
+        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.legacyFolder' -DefaultValue 'Scheduled deployment {Id} was made by an earlier version and cannot be updated: remove it and create it again.' -Parameters $parameters))
+    }
+    if (@('Running', 'Queued') -contains [string]$task.State) {
+        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.running' -DefaultValue 'Scheduled deployment {Id} is running: update it once the run is over.' -Parameters $parameters))
+    }
+    $reason = Get-ScheduledDeploymentRecreationReason -Task $task -Id $Id
+    if ($reason -eq $script:ReasonUnprotected) {
+        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.unprotected' -DefaultValue 'Scheduled deployment {Id} runs from a folder that is not protected and cannot be updated: remove it and create it again.' -Parameters $parameters))
+    }
+    $savedInfo = Get-SavedDeploymentInfo -Id $Id
+    $savedVersion = if ($savedInfo) { [string]$savedInfo.EngineVersion } else { '' }
+    $version = Get-ScheduledDeploymentEngineVersion -Id $Id -SavedVersion $savedVersion
+    if (-not $reason -and -not (Test-ScheduledEngineOlder -Version $version)) {
+        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.upToDate' -DefaultValue 'Scheduled deployment {Id} has no older version of WinForge to replace: there is nothing to update.' -Parameters $parameters))
+    }
+
+    # The task itself: run by SYSTEM, one action on its own engine copy, one plain trigger
+    $userId = if ($task.PSObject.Properties['Principal'] -and $task.Principal -and $task.Principal.PSObject.Properties['UserId']) { [string]$task.Principal.UserId } else { '' }
+    if ((ConvertTo-ScheduledAccountSid -Name $userId) -ne $script:SystemSid) { throw [System.InvalidOperationException]::new($changed) }
+
+    $directory = Join-Path $script:ProfileSnapshotRoot $Id
+    $engine = Join-Path $directory $script:EngineDirectoryName
+    $launcher = '-File "' + (Join-Path $directory $script:TaskLauncherName) + '"'
+    $actions = @(if ($task.PSObject.Properties['Actions']) { $task.Actions | Where-Object { $_ } })
+    if ($actions.Count -ne 1 -or -not $actions[0].PSObject.Properties['WorkingDirectory'] -or -not $actions[0].PSObject.Properties['Arguments'] -or
+        [string]$actions[0].WorkingDirectory -ne $engine -or ([string]$actions[0].Arguments).IndexOf($launcher, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw [System.InvalidOperationException]::new($changed)
+    }
+
+    $triggers = @(if ($task.PSObject.Properties['Triggers']) { $task.Triggers | Where-Object { $_ } })
+    if ($triggers.Count -ne 1) { throw [System.InvalidOperationException]::new($changed) }
+    $trigger = $triggers[0]
+    $type = Get-ScheduledTriggerType -Trigger $trigger
+    $repetition = if ($trigger.PSObject.Properties['Repetition']) { $trigger.Repetition } else { $null }
+    # A logon limited to one user, or a delayed start, would be lost by the new trigger
+    $restricted = @('UserId', 'Delay', 'RandomDelay' | Where-Object { $trigger.PSObject.Properties[$_] -and $trigger.$_ })
+    $intervalName = switch ($type) { 'Daily' { 'DaysInterval' } 'Weekly' { 'WeeksInterval' } default { '' } }
+    if ($type -eq 'Unknown' -or $restricted.Count -gt 0 -or
+        ($repetition -and $repetition.PSObject.Properties['Interval'] -and $repetition.Interval) -or
+        ($trigger.PSObject.Properties['EndBoundary'] -and $trigger.EndBoundary) -or
+        ($trigger.PSObject.Properties['Enabled'] -and $trigger.Enabled -eq $false) -or
+        ($intervalName -and (-not $trigger.PSObject.Properties[$intervalName] -or $trigger.$intervalName -ne 1))) {
+        throw [System.InvalidOperationException]::new($changed)
+    }
+    $days = @()
+    if ($type -eq 'Weekly') {
+        if ($trigger.PSObject.Properties['DaysOfWeek']) { $days = @(ConvertFrom-ScheduledDaysMask -Mask $trigger.DaysOfWeek) }
+        if ($days.Count -eq 0) { throw [System.InvalidOperationException]::new($changed) }
+    }
+
+    # What the new schedule is made of has to be what only administrators could write
+    foreach ($folder in @((Split-Path $script:ProfileSnapshotRoot -Parent), $script:ProfileSnapshotRoot, $directory)) {
+        Assert-ScheduledDirectoryTrusted -Path $folder
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $directory -Filter "*$($script:ProfileExtension)" -Force -ErrorAction Stop)) {
+        Assert-ScheduledItemAllowed -Item $item
+        Assert-ScheduledItemTrusted -Path $item.FullName
+    }
+
+    $run = Get-ScheduledRunArgument -Arguments ([string]$actions[0].Arguments)
+    if (-not $run) { throw [System.InvalidOperationException]::new($changed) }
+    $profileName = [System.IO.Path]::GetFileNameWithoutExtension($run.ProfilePath)
+    if ($run.ProfilePath -ne (Join-Path $directory "$profileName$($script:ProfileExtension)")) {
+        throw [System.InvalidOperationException]::new($changed)
+    }
+
+    $bundle = Get-ScheduledProfileBundle -ProfileName $profileName -Directories @($directory)
+    $oldCatalogue = Join-Path $engine $script:CatalogueRelativePath
+    if (-not (Test-Path -LiteralPath $oldCatalogue -PathType Leaf)) { throw [System.InvalidOperationException]::new($changed) }
+    Assert-ScheduledPathHasNoReparsePoint -Path $oldCatalogue
+    Assert-ScheduledItemTrusted -Path $oldCatalogue
+    $old = @(Get-ScheduledCatalogueId -Path $oldCatalogue)
+    $new = @(Get-ScheduledCatalogueId -Path (Join-Path $script:RepositoryRoot $script:CatalogueRelativePath))
+    $missing = @(Get-ScheduledProfileApplicationId -Bundle $bundle | Where-Object { $old -contains $_ -and $new -notcontains $_ } | Sort-Object -Unique)
+    if ($missing.Count -gt 0) {
+        throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.applicationsMissing' -DefaultValue 'Scheduled deployment {Id} installs applications that this version of WinForge does not have: {Applications}. Add them to the catalogue first, or remove the schedule and create it again.' -Parameters @{ Id = $Id; Applications = $missing -join ', ' }))
+    }
+
+    $now = Get-Date
+    $time = $now
+    if ($script:TriggersWithTime -contains $type) {
+        if (-not $trigger.PSObject.Properties['StartBoundary'] -or -not $trigger.StartBoundary) { throw [System.InvalidOperationException]::new($changed) }
+        $start = [datetime]$trigger.StartBoundary
+        if ($type -eq 'OneTime' -and $start -le $now) {
+            throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.pastTime' -DefaultValue 'Scheduled deployment {Id} was set for a time that has passed: remove it and create it again.' -Parameters $parameters))
+        }
+        $time = Get-ScheduledNextStart -Start $start -TriggerType $type -DaysOfWeek $days -Now $now
+        if ($time -lt $now.AddMinutes($script:UpdateStartMarginMinutes)) {
+            throw [System.InvalidOperationException]::new((Get-LogString -Key 'scheduledDeployment.update.tooClose' -DefaultValue 'Scheduled deployment {Id} starts in less than {Minutes} minutes: try again after it.' -Parameters @{ Id = $Id; Minutes = $script:UpdateStartMarginMinutes }))
+        }
+    }
+
+    $creation = @{
+        ProfileName = $profileName
+        ProfileDirectories = @($directory)
+        TriggerType = $type
+        ScheduledTime = $time
+        Parallel = $run.Parallel
+        TestMode = $run.TestMode
+    }
+    if ($type -eq 'Weekly') { $creation.DaysOfWeek = $days }
+
+    if ($infoFailure) { throw $infoFailure }
+    return @{
+        TaskName = $reference.TaskName
+        TaskPath = $reference.TaskPath
+        WasEnabled = [string]$task.State -ne 'Disabled'
+        LastRunTime = Get-ScheduledLastRunText -TaskInfo $taskInfo
+        Creation = $creation
+    }
+}
+
+function Get-ScheduledLastRunText {
+    <# .SYNOPSIS Returns the last run of a task as comparable text. #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter()][AllowNull()][object]$TaskInfo)
+
+    if (-not $TaskInfo -or -not $TaskInfo.PSObject.Properties['LastRunTime'] -or -not $TaskInfo.LastRunTime) { return '' }
+    return ([datetime]$TaskInfo.LastRunTime).ToString('o', [cultureinfo]::InvariantCulture)
+}
+
+function Undo-ScheduledUpdate {
+    <#
+    .SYNOPSIS
+        Gives the previous schedule its state back and removes the new one; never throws.
+    .OUTPUTS
+        [string] One sentence for each of the two that failed.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][hashtable]$Plan,
+        [Parameter(Mandatory)][string]$OldId,
+        [Parameter(Mandatory)][string]$NewId
+    )
+
+    if ($Plan.WasEnabled) {
+        try {
+            $null = Enable-ScheduledTask -TaskName $Plan.TaskName -TaskPath $Plan.TaskPath -ErrorAction Stop
+        }
+        catch {
+            $sentence = Get-LogString -Key 'scheduledDeployment.warning.restoreFailed' -DefaultValue 'Could not enable scheduled deployment {Id} again: {Error}. Enable it yourself.' -Parameters @{ Id = $OldId; Error = $_.Exception.Message }
+            Write-Status -Message $sentence -Level 'Warning'
+            $sentence
+        }
+    }
+    try {
+        $null = Remove-ScheduledDeployment -Id $NewId -Force -Confirm:$false
+    }
+    catch {
+        $sentence = Get-LogString -Key 'scheduledDeployment.warning.newNotRemoved' -DefaultValue 'Could not remove the unfinished schedule {Id}: {Error}. Remove it yourself.' -Parameters @{ Id = $NewId; Error = $_.Exception.Message }
+        Write-Status -Message $sentence -Level 'Warning'
+        $sentence
+    }
+}
+
 # === SCHEDULED DEPLOYMENT CLASS ===
 
 class ScheduledDeploymentInfo {
@@ -503,6 +869,8 @@ class ScheduledDeploymentInfo {
     [string]$EnginePath
     [bool]$NeedsRecreation
     [string]$RecreationReason  # Unprotected, MissingProgram or empty
+    [bool]$EngineOutdated      # Sound, and made with an older version than the running one
+    [string]$UpdateWarning = '' # What an update could not clean up, else empty
 
     ScheduledDeploymentInfo() {
         $this.Id = [System.Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -641,6 +1009,9 @@ function New-ScheduledDeployment {
     .PARAMETER Description
         Optional description for the scheduled deployment.
 
+    .PARAMETER Disabled
+        Registers the task disabled: it does not run until it is enabled.
+
     .OUTPUTS
         [ScheduledDeploymentInfo] Information about the created scheduled deployment.
 
@@ -680,7 +1051,10 @@ function New-ScheduledDeployment {
         [string]$Description,
 
         [Parameter()]
-        [string[]]$ProfileDirectories
+        [string[]]$ProfileDirectories,
+
+        [Parameter()]
+        [switch]$Disabled
     )
 
     # Validate prerequisites
@@ -802,7 +1176,8 @@ function New-ScheduledDeployment {
                 -StartWhenAvailable `
                 -ExecutionTimeLimit (New-TimeSpan -Hours 4) `
                 -RestartCount 3 `
-                -RestartInterval (New-TimeSpan -Minutes 5)
+                -RestartInterval (New-TimeSpan -Minutes 5) `
+                -Disable:$Disabled
 
             # Build description
             $summaryText = if ($Description) {
@@ -829,6 +1204,7 @@ function New-ScheduledDeployment {
                 -Description $taskDescription `
                 -Force
             $registered = $true
+            if ($Disabled) { $deployment.Status = 'Cancelled' }
 
             # Log success
             $msg = Get-LogString -Key 'scheduledDeployment.created' -DefaultValue 'Scheduled deployment created: {Id}' -Parameters @{ Id = $deployment.Id }
@@ -958,7 +1334,27 @@ function Get-ScheduledDeployment {
                         $deployment.ProfileName = $Matches[1]
                     }
                     $deployment.TriggerType = 'Unknown'
+                    # The saved settings stay in the folder of the release that made the schedule
+                    $liveTriggers = @($task.Triggers | Where-Object { $_ })
+                    if ($liveTriggers.Count -gt 0) {
+                        $deployment.TriggerType = Get-ScheduledTriggerType -Trigger $liveTriggers[0]
+                        if ($deployment.TriggerType -eq 'Weekly' -and $liveTriggers[0].PSObject.Properties['DaysOfWeek']) {
+                            $deployment.Options.DaysOfWeek = @(ConvertFrom-ScheduledDaysMask -Mask $liveTriggers[0].DaysOfWeek)
+                        }
+                    }
+                    if ($task.PSObject.Properties['Actions']) {
+                        foreach ($action in @($task.Actions)) {
+                            if (-not $action -or -not $action.PSObject.Properties['Arguments']) { continue }
+                            $run = Get-ScheduledRunArgument -Arguments ([string]$action.Arguments)
+                            if ($run) {
+                                $deployment.Options.Parallel = $run.Parallel
+                                $deployment.Options.TestMode = $run.TestMode
+                                break
+                            }
+                        }
+                    }
                 }
+                $deployment.EngineVersion = Get-ScheduledDeploymentEngineVersion -Id $deploymentId -SavedVersion $deployment.EngineVersion
 
                 # Get trigger time. A task whose trigger was deleted stays listed, to be removed
                 $triggers = @($task.Triggers | Where-Object { $_ })
@@ -994,6 +1390,9 @@ function Get-ScheduledDeployment {
                 # Only returned: callers parse the output of this function, nothing may be printed
                 $deployment.RecreationReason = Get-ScheduledDeploymentRecreationReason -Task $task -Id $deploymentId
                 $deployment.NeedsRecreation = [bool]$deployment.RecreationReason
+                $expired = $deployment.TriggerType -eq 'OneTime' -and $deployment.ScheduledTime -lt (Get-Date)
+                $deployment.EngineOutdated = -not $deployment.NeedsRecreation -and -not $expired -and
+                    (Test-ScheduledEngineOlder -Version $deployment.EngineVersion)
 
                 $results += $deployment
             }
@@ -1080,6 +1479,89 @@ function Remove-ScheduledDeployment {
                 throw
             }
         }
+    }
+}
+
+function Update-ScheduledDeployment {
+    <#
+    .SYNOPSIS
+        Replaces a schedule with one that runs the current version of WinForge.
+
+    .DESCRIPTION
+        Accepts a schedule made with an older version, or whose program is gone. The new
+        schedule uses the copy of the profile kept with the old one, at the same times, with
+        the same options and the same enabled state, under a new ID. Everything is checked
+        before anything changes, and the two tasks are never enabled together.
+        A description given by hand is replaced by the default one, a disabled schedule stays
+        disabled, and a missed run that is still waiting to start is dropped.
+        Throws a localized message when the schedule cannot be updated.
+
+    .PARAMETER Id
+        The deployment ID to update.
+
+    .OUTPUTS
+        [ScheduledDeploymentInfo] The new scheduled deployment.
+
+    .EXAMPLE
+        Update-ScheduledDeployment -Id 'abc12345'
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([ScheduledDeploymentInfo])]
+    param(
+        [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
+        [string]$Id
+    )
+
+    process {
+        if (-not (Test-AdministratorPrivileges)) {
+            $msg = Get-LogString -Key 'core.admin_required' -DefaultValue 'Administrator privileges required'
+            throw [System.UnauthorizedAccessException]::new($msg)
+        }
+
+        $plan = Get-ScheduledUpdatePlan -Id $Id
+        if (-not $PSCmdlet.ShouldProcess($plan.TaskName, 'Update scheduled deployment')) { return }
+
+        # Disabled first: until the old task is disabled, only that one may run
+        $creation = $plan.Creation
+        $deployment = New-ScheduledDeployment @creation -Disabled -Confirm:$false -WhatIf:$false
+
+        $ranMeanwhile = $false
+        try {
+            $null = Disable-ScheduledTask -TaskName $plan.TaskName -TaskPath $plan.TaskPath -ErrorAction Stop
+            $current = Get-ScheduledTask -TaskName $plan.TaskName -TaskPath $plan.TaskPath -ErrorAction Stop
+            $taskInfo = Get-ScheduledTaskInfo -TaskName $plan.TaskName -TaskPath $plan.TaskPath -ErrorAction Stop
+            $ranMeanwhile = -not $current -or @('Running', 'Queued') -contains [string]$current.State -or
+                (Get-ScheduledLastRunText -TaskInfo $taskInfo) -ne $plan.LastRunTime
+            if (-not $ranMeanwhile -and $plan.WasEnabled) {
+                $null = Enable-ScheduledTask -TaskName $deployment.TaskName -TaskPath $script:TaskFolder -ErrorAction Stop
+                $deployment.Status = 'Pending'
+            }
+        }
+        catch {
+            $failure = $_.Exception
+            $msg = Get-LogString -Key 'scheduledDeployment.update.failed' -DefaultValue 'Could not update scheduled deployment {Id}, which was kept: {Error}' -Parameters @{ Id = $Id; Error = $failure.Message }
+            $msg = @($msg) + @(Undo-ScheduledUpdate -Plan $plan -OldId $Id -NewId $deployment.Id) -join ' '
+            throw [System.InvalidOperationException]::new($msg, $failure)
+        }
+        if ($ranMeanwhile) {
+            $msg = Get-LogString -Key 'scheduledDeployment.update.ranMeanwhile' -DefaultValue 'Scheduled deployment {Id} ran while it was being updated, and was kept: try again once the run is over.' -Parameters @{ Id = $Id }
+            $msg = @($msg) + @(Undo-ScheduledUpdate -Plan $plan -OldId $Id -NewId $deployment.Id) -join ' '
+            throw [System.InvalidOperationException]::new($msg)
+        }
+
+        try {
+            $null = Unregister-ScheduledTask -TaskName $plan.TaskName -TaskPath $plan.TaskPath -Confirm:$false -ErrorAction Stop
+            Remove-SavedDeploymentInfo -Id $Id
+            Remove-ScheduledDeploymentDirectory -Id $Id
+        }
+        catch {
+            # The new schedule is in place and the old one disabled: nothing is lost or runs twice
+            $deployment.UpdateWarning = Get-LogString -Key 'scheduledDeployment.warning.oldNotRemoved' -DefaultValue 'Scheduled deployment {NewId} replaces {Id}, which is disabled but could not be removed completely: {Error}' -Parameters @{ NewId = $deployment.Id; Id = $Id; Error = $_.Exception.Message }
+            Write-Status -Message $deployment.UpdateWarning -Level 'Warning'
+        }
+
+        Write-Status -Message (Get-LogString -Key 'scheduledDeployment.updated' -DefaultValue 'Scheduled deployment {Id} updated: it is now {NewId}' -Parameters @{ Id = $Id; NewId = $deployment.Id }) -Level 'Success'
+        return $deployment
     }
 }
 
@@ -1441,6 +1923,7 @@ Export-ModuleMember -Function @(
     'New-ScheduledDeployment',
     'Get-ScheduledDeployment',
     'Remove-ScheduledDeployment',
+    'Update-ScheduledDeployment',
     'Enable-ScheduledDeployment',
     'Disable-ScheduledDeployment',
     'Start-ScheduledDeployment',

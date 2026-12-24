@@ -958,3 +958,466 @@ Describe 'ScheduledDeployment listing' {
         @(Get-ScheduledDeployment).Count | Should -Be 0
     }
 }
+
+Describe 'ScheduledDeployment update' {
+    BeforeAll {
+        Import-Module $script:ScheduledDeploymentPath -Force
+
+        # A scheduler made of a hashtable: the mocks below read and change it
+        function script:Get-FakeKey {
+            param([string]$Name, [string]$Path = '\WinForge\')
+            "$Path$Name"
+        }
+        function script:Get-FakeTask {
+            param([Parameter(Mandatory)][object]$Deployment)
+            $script:Tasks[(script:Get-FakeKey $Deployment.TaskName)]
+        }
+        function script:New-OldSchedule {
+            param([string]$Type = 'Daily', [hashtable]$More = @{}, [string]$ProfileName = 'Child')
+            $script:EngineVersionSource | Set-Content (Join-Path $script:SourceRoot 'Config\version.json')
+            $deployment = New-ScheduledDeployment -ProfileName $ProfileName -ProfileDirectories @(Join-Path $script:SourceRoot 'Profiles') `
+                -ScheduledTime (Get-Date).Date.AddDays(2).AddHours(9) -TriggerType $Type @More
+            '{"Version":"200"}' | Set-Content (Join-Path $script:SourceRoot 'Config\version.json')
+            $script:Registrations = 0
+            $deployment
+        }
+        function script:Assert-NothingChanged {
+            param([Parameter(Mandatory)][object]$Old, [string]$State = 'Ready')
+            @($script:Tasks.Keys).Count | Should -Be 1
+            @($script:Tasks.Values)[0].TaskName | Should -Be $Old.TaskName
+            @($script:Tasks.Values)[0].State | Should -Be $State
+            @(Get-ChildItem $script:SnapshotRoot).Name | Should -Be @($Old.Id)
+        }
+    }
+
+    BeforeEach {
+        $script:SourceRoot = Join-Path $TestDrive "source $([guid]::NewGuid().ToString('N'))"
+        $script:SnapshotRoot = Join-Path (Join-Path $TestDrive "data $([guid]::NewGuid().ToString('N'))") 'ScheduledProfiles'
+        $script:Registry = Join-Path $TestDrive "registry $([guid]::NewGuid().ToString('N')).json"
+        foreach ($folder in @('Core', 'Config', 'Profiles', 'Apps\Database')) {
+            $null = New-Item -ItemType Directory -Force (Join-Path $script:SourceRoot $folder)
+        }
+        'param()' | Set-Content (Join-Path $script:SourceRoot 'Deploy-Win11Environment.ps1')
+        '{"Applications":{"AppA":{},"AppB":{},"AppC":{}}}' | Set-Content (Join-Path $script:SourceRoot 'Apps\Database\applications.json')
+        '{"Name":"Base","Applications":["AppA"]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Base.json')
+        '{"Name":"Child","Inherits":["Base"],"Applications":[{"AppId":"AppB"},"Unknown"]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Child.json')
+        $script:EngineVersionSource = '{"Version":"100"}'
+
+        InModuleScope ScheduledDeployment -Parameters @{ Source = $script:SourceRoot; Snapshot = $script:SnapshotRoot; Registry = $script:Registry } {
+            param($Source, $Snapshot, $Registry)
+            $script:RepositoryRoot = $Source
+            $script:ProfileSnapshotRoot = $Snapshot
+            $script:ScheduledDeploymentsPath = $Registry
+        }
+
+        $script:Tasks = @{}
+        $script:LastRun = @{}
+        $script:Registrations = 0
+        Mock Test-ScheduledTasksAvailable { $true } -ModuleName ScheduledDeployment
+        Mock Test-AdministratorPrivileges { $true } -ModuleName ScheduledDeployment
+        Mock Protect-ScheduledProfileDirectory {} -ModuleName ScheduledDeployment
+        Mock Set-ScheduledItemOwner {} -ModuleName ScheduledDeployment
+        Mock Write-Status {} -ModuleName ScheduledDeployment
+        Mock Get-Acl {
+            $security = [System.Security.AccessControl.DirectorySecurity]::new()
+            $security.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+            $security
+        } -ModuleName ScheduledDeployment
+        Mock Test-Path { $true } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -like '*\PowerShell\7\pwsh.exe' }
+        Mock Test-ScheduledProgramMissing { [string]$Action.Execute -like '*gone.exe' } -ModuleName ScheduledDeployment
+        Mock Register-ScheduledTask {
+            $script:Registrations++
+            $task = [pscustomobject]@{
+                TaskName = $TaskName; State = if ($Settings.Enabled) { 'Ready' } else { 'Disabled' }; Description = $Description
+                Actions = @($Action); Triggers = @($Trigger); Principal = $Principal
+            }
+            $script:Tasks["$TaskPath$TaskName"] = $task
+        } -ModuleName ScheduledDeployment
+        Mock Get-ScheduledTask {
+            if ($PesterBoundParameters.ContainsKey('TaskName')) {
+                $key = "$TaskPath$TaskName"
+                if ($script:Tasks.ContainsKey($key)) { $script:Tasks[$key] }
+            }
+            else {
+                foreach ($key in @($script:Tasks.Keys)) { if ($key -eq "$TaskPath$($script:Tasks[$key].TaskName)") { $script:Tasks[$key] } }
+            }
+        } -ModuleName ScheduledDeployment
+        Mock Get-ScheduledTaskInfo { [pscustomobject]@{ LastRunTime = $script:LastRun["$TaskName"]; LastTaskResult = 0 } } -ModuleName ScheduledDeployment
+        Mock Disable-ScheduledTask { $script:Tasks["$TaskPath$TaskName"].State = 'Disabled'; 'noise' } -ModuleName ScheduledDeployment
+        Mock Enable-ScheduledTask { $script:Tasks["$TaskPath$TaskName"].State = 'Ready'; 'noise' } -ModuleName ScheduledDeployment
+        Mock Unregister-ScheduledTask { $script:Tasks.Remove("$TaskPath$TaskName") } -ModuleName ScheduledDeployment
+    }
+
+    Context 'listing without saved settings' {
+        It 'reads a <_> schedule back from its task' -ForEach @('OneTime', 'Daily', 'Weekly', 'AtStartup', 'AtLogon') {
+            $null = script:New-OldSchedule -Type $_ -More @{ Parallel = $true }
+            Remove-Item -LiteralPath $script:Registry
+
+            $listed = @(Get-ScheduledDeployment)[0]
+
+            $listed.TriggerType | Should -Be $_
+            $listed.Options.Parallel | Should -BeTrue
+            $listed.Options.TestMode | Should -BeFalse
+            $listed.EngineVersion | Should -Be '100'
+            $listed.EngineOutdated | Should -BeTrue
+        }
+
+        It 'reads the days of a weekly schedule from its bit mask' {
+            $null = script:New-OldSchedule -Type Weekly -More @{ DaysOfWeek = 'Sunday', 'Wednesday', 'Saturday'; TestMode = $true }
+            Remove-Item -LiteralPath $script:Registry
+
+            $listed = @(Get-ScheduledDeployment)[0]
+
+            $listed.Options.DaysOfWeek | Should -Be @('Sunday', 'Wednesday', 'Saturday')
+            $listed.Options.TestMode | Should -BeTrue
+        }
+
+        It 'says Unknown for a trigger it does not recognize' {
+            $old = script:New-OldSchedule
+            (script:Get-FakeTask $old).Triggers = @([pscustomobject]@{ StartBoundary = '2030-01-01T09:00:00' })
+            Remove-Item -LiteralPath $script:Registry
+
+            @(Get-ScheduledDeployment)[0].TriggerType | Should -Be 'Unknown'
+        }
+    }
+
+    Context 'the outdated flag' {
+        It 'is <Outdated> for an engine copy of version <Label>' -ForEach @(
+            @{ Label = 'older'; Content = '{"Version":"199"}'; Outdated = $true }
+            @{ Label = 'equal'; Content = '{"Version":"200"}'; Outdated = $false }
+            @{ Label = 'newer'; Content = '{"Version":"201"}'; Outdated = $false }
+            @{ Label = 'not a number'; Content = '{"Version":"1.9"}'; Outdated = $false }
+            @{ Label = 'unreadable'; Content = '{ broken'; Outdated = $false }
+        ) {
+            $old = script:New-OldSchedule
+            Remove-Item -LiteralPath $script:Registry
+            $Content | Set-Content (Join-Path $script:SnapshotRoot "$($old.Id)\Engine\Config\version.json")
+
+            $listed = @(Get-ScheduledDeployment)
+
+            $listed.Count | Should -Be 1
+            $listed[0].EngineOutdated | Should -Be $Outdated
+            if ($Label -eq 'unreadable') { $listed[0].EngineVersion | Should -BeNullOrEmpty }
+        }
+
+        It 'is not set on a one-time schedule whose date has passed' {
+            $old = script:New-OldSchedule -Type OneTime
+            (script:Get-FakeTask $old).Triggers[0].StartBoundary = '2020-01-01T09:00:00'
+
+            @(Get-ScheduledDeployment)[0].EngineOutdated | Should -BeFalse
+        }
+
+        It 'is not set on a schedule that has to be created again' {
+            $old = script:New-OldSchedule
+            (script:Get-FakeTask $old).Actions[0].Execute = 'C:\gone.exe'
+
+            $listed = @(Get-ScheduledDeployment)[0]
+
+            $listed.RecreationReason | Should -Be 'MissingProgram'
+            $listed.EngineOutdated | Should -BeFalse
+        }
+    }
+
+    Context 'Update-ScheduledDeployment' {
+        It 'replaces a <_> schedule with one of the same settings on the current engine' -ForEach @('OneTime', 'Daily', 'Weekly', 'AtStartup', 'AtLogon') {
+            $old = script:New-OldSchedule -Type $_ -More @{ Parallel = $true; TestMode = $true; DaysOfWeek = 'Tuesday', 'Friday' }
+            Remove-Item -LiteralPath $script:Registry
+            $before = (script:Get-FakeTask $old).Triggers[0]
+
+            $output = @(Update-ScheduledDeployment -Id $old.Id)
+
+            $output.Count | Should -Be 1
+            $new = $output[0]
+            $new.Id | Should -Not -Be $old.Id
+            $new.TriggerType | Should -Be $_
+            $new.Status | Should -Be 'Pending'
+            $new.EngineVersion | Should -Be '200'
+            @($script:Tasks.Keys) | Should -Be @(script:Get-FakeKey $new.TaskName)
+            $task = script:Get-FakeTask $new
+            $task.State | Should -Be 'Ready'
+            $task.Actions[0].Arguments | Should -BeLike "*$($new.Id)\Child.json`" -Parallel -TestMode"
+            $task.Triggers[0].CimClass.CimClassName | Should -Be $before.CimClass.CimClassName
+            $task.Triggers[0].StartBoundary | Should -Be $before.StartBoundary
+            if ($_ -eq 'Weekly') { $task.Triggers[0].DaysOfWeek | Should -Be $before.DaysOfWeek }
+            @(Get-ChildItem $script:SnapshotRoot).Name | Should -Be @($new.Id)
+        }
+
+        It 'replaces a schedule whose program is gone, at the current version' {
+            $script:EngineVersionSource = '{"Version":"200"}'
+            $old = script:New-OldSchedule
+            (script:Get-FakeTask $old).Actions[0].Execute = 'C:\gone.exe'
+
+            (Update-ScheduledDeployment -Id $old.Id).Id | Should -Not -Be $old.Id
+        }
+
+        It 'keeps a disabled schedule disabled' {
+            $old = script:New-OldSchedule
+            (script:Get-FakeTask $old).State = 'Disabled'
+
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            $new.Status | Should -Be 'Cancelled'
+            (script:Get-FakeTask $new).State | Should -Be 'Disabled'
+            Should -Invoke Enable-ScheduledTask -ModuleName ScheduledDeployment -Times 0 -Exactly
+        }
+
+        It 'copies the profile kept with the schedule, not the profile as it is now' {
+            $old = script:New-OldSchedule
+            '{"Name":"Child","Applications":["AppC"]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\Child.json')
+            $kept = Get-Content (Join-Path $script:SnapshotRoot "$($old.Id)\Child.json") -Raw
+
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            Get-Content (Join-Path $script:SnapshotRoot "$($new.Id)\Child.json") -Raw | Should -BeExactly $kept
+        }
+
+        It 'takes no switch from the name of a profile' {
+            '{"Name":"x -Parallel","Applications":[]}' | Set-Content (Join-Path $script:SourceRoot 'Profiles\x -Parallel.json')
+            $old = script:New-OldSchedule -ProfileName 'x -Parallel'
+            Remove-Item -LiteralPath $script:Registry
+
+            @(Get-ScheduledDeployment)[0].Options.Parallel | Should -BeFalse
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            (script:Get-FakeTask $new).Actions[0].Arguments | Should -BeLike '*x -Parallel.json"'
+        }
+
+        It 'accepts SYSTEM under its French name' {
+            $old = script:New-OldSchedule
+            $french = "Syst$([char]0xE8)me"
+            (script:Get-FakeTask $old).Principal.UserId = $french
+            Mock ConvertTo-ScheduledAccountSid { 'S-1-5-18' } -ModuleName ScheduledDeployment -ParameterFilter { $Name -eq $french }
+
+            (Update-ScheduledDeployment -Id $old.Id).Id | Should -Not -Be $old.Id
+        }
+
+        It 'keeps the local time of a recurring schedule that started long ago' {
+            $old = script:New-OldSchedule
+            $start = (Get-Date).Date.AddDays(-200).AddHours(9)
+            (script:Get-FakeTask $old).Triggers[0].StartBoundary = $start.ToString('yyyy-MM-ddTHH:mm:ss')
+
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            $new.ScheduledTime.TimeOfDay | Should -Be $start.TimeOfDay
+            $new.ScheduledTime | Should -BeGreaterThan (Get-Date)
+            $new.ScheduledTime | Should -BeLessThan (Get-Date).AddDays(2)
+        }
+
+        It 'refuses <Label>' -ForEach @(
+            @{ Label = 'another account'; Message = '*changed outside*'; Change = { param($t) $t.Principal.UserId = 'S-1-5-21-1-2-3-1001' } }
+            @{ Label = 'an unknown account'; Message = '*changed outside*'; Change = { param($t) $t.Principal.UserId = 'no such account 4f1c' } }
+            @{ Label = 'two actions'; Message = '*changed outside*'; Change = { param($t) $t.Actions = @($t.Actions[0], $t.Actions[0]) } }
+            @{ Label = 'two triggers'; Message = '*changed outside*'; Change = { param($t) $t.Triggers = @($t.Triggers[0], $t.Triggers[0]) } }
+            @{ Label = 'a repetition'; Message = '*changed outside*'; Change = { param($t) $t.Triggers = @(New-ScheduledTaskTrigger -Once -At (Get-Date).AddDays(2) -RepetitionInterval (New-TimeSpan -Minutes 5)) } }
+            @{ Label = 'an end date'; Message = '*changed outside*'; Change = { param($t) $t.Triggers[0].EndBoundary = '2040-01-01T00:00:00' } }
+            @{ Label = 'an interval of two days'; Message = '*changed outside*'; Change = { param($t) $t.Triggers[0].DaysInterval = 2 } }
+            @{ Label = 'a logon trigger of one user'; Message = '*changed outside*'; Change = { param($t) $t.Triggers = @(New-ScheduledTaskTrigger -AtLogOn -User 'someone') } }
+            @{ Label = 'a delayed start'; Message = '*changed outside*'; Change = { param($t) $t.Triggers = @(New-ScheduledTaskTrigger -AtStartup); $t.Triggers[0].Delay = 'PT5M' } }
+            @{ Label = 'a random delay'; Message = '*changed outside*'; Change = { param($t) $t.Triggers[0].RandomDelay = 'PT5M' } }
+            @{ Label = 'the launcher of another folder'; Message = '*not protected*'; Change = { param($t) $t.Actions[0].Arguments = $t.Actions[0].Arguments -replace '[0-9a-f]{8}\\Start-', 'aaaa1111\Start-' } }
+            @{ Label = 'a profile outside its folder'; Message = '*changed outside*'; Change = { param($t) $t.Actions[0].Arguments = $t.Actions[0].Arguments -replace '-ProfileName ".*"', '-ProfileName "C:\Temp\Child.json"' } }
+            @{ Label = 'a running task'; Message = '*is running*'; Change = { param($t) $t.State = 'Running' } }
+            @{ Label = 'a start in five minutes'; Message = '*less than 10 minutes*'; Change = { param($t) $t.Triggers[0].StartBoundary = (Get-Date).AddMinutes(5).ToString('yyyy-MM-ddTHH:mm:ss') } }
+            @{ Label = 'a daily run in five minutes'; Message = '*less than 10 minutes*'; Change = { param($t) $t.Triggers[0].StartBoundary = (Get-Date).AddDays(-3).AddMinutes(5).ToString('yyyy-MM-ddTHH:mm:ss') } }
+        ) {
+            $old = script:New-OldSchedule
+            $task = script:Get-FakeTask $old
+            & $Change $task
+            $state = $task.State
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw $Message
+
+            $script:Registrations | Should -Be 0
+            script:Assert-NothingChanged -Old $old -State $state
+        }
+
+        It 'refuses a one-time schedule whose date has passed' {
+            $old = script:New-OldSchedule -Type OneTime
+            (script:Get-FakeTask $old).Triggers[0].StartBoundary = '2020-01-01T09:00:00'
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*time that has passed*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'refuses a schedule of the current version, and one that does not exist' {
+            $script:EngineVersionSource = '{"Version":"200"}'
+            $old = script:New-OldSchedule
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*nothing to update*'
+            { Update-ScheduledDeployment -Id 'ffff0000' } | Should -Throw '*was not found*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'refuses a task of the folder of an earlier version' {
+            $old = script:New-OldSchedule
+            $task = script:Get-FakeTask $old
+            $script:Tasks.Remove((script:Get-FakeKey $old.TaskName))
+            $script:Tasks[(script:Get-FakeKey $old.TaskName '\Win11Forge\')] = $task
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*earlier version*'
+
+            $script:Registrations | Should -Be 0
+        }
+
+        It 'names the applications the running catalogue does not have, parents included' {
+            $old = script:New-OldSchedule
+            '{"Applications":{"AppC":{}}}' | Set-Content (Join-Path $script:SourceRoot 'Apps\Database\applications.json')
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*does not have: AppA, AppB.*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'refuses a profile file that others could have written' {
+            $old = script:New-OldSchedule
+            Mock Get-Acl {
+                $security = [System.Security.AccessControl.FileSecurity]::new()
+                $security.SetSecurityDescriptorSddlForm('O:BAD:(A;;FA;;;BA)(A;;FA;;;BU)')
+                $security
+            } -ModuleName ScheduledDeployment -ParameterFilter { $LiteralPath -like '*\Base.json' }
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*cannot be trusted*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'refuses without administrator rights, and changes nothing with -WhatIf' {
+            $old = script:New-OldSchedule
+
+            Update-ScheduledDeployment -Id $old.Id -WhatIf | Should -BeNullOrEmpty
+            Mock Test-AdministratorPrivileges { $false } -ModuleName ScheduledDeployment
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*Administrator*'
+
+            $script:Registrations | Should -Be 0
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'keeps the previous schedule when the new one cannot be registered' {
+            $old = script:New-OldSchedule
+            Mock Register-ScheduledTask { throw 'registration refused' } -ModuleName ScheduledDeployment
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*registration refused*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'removes the new schedule when the previous one cannot be disabled' {
+            $old = script:New-OldSchedule
+            Mock Disable-ScheduledTask { throw 'disable refused' } -ModuleName ScheduledDeployment
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*which was kept: disable refused*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'restores the previous schedule when the new one cannot be enabled' {
+            $old = script:New-OldSchedule
+            $script:OldName = $old.TaskName
+            Mock Enable-ScheduledTask { throw 'enable refused' } -ModuleName ScheduledDeployment -ParameterFilter { $TaskName -ne $script:OldName }
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*enable refused*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'keeps the new schedule and leaves the previous one disabled when that one cannot be removed' {
+            $old = script:New-OldSchedule
+            $script:OldName = $old.TaskName
+            Mock Unregister-ScheduledTask { throw 'removal refused' } -ModuleName ScheduledDeployment -ParameterFilter { $TaskName -eq $script:OldName }
+
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            (script:Get-FakeTask $new).State | Should -Be 'Ready'
+            (script:Get-FakeTask $old).State | Should -Be 'Disabled'
+            Join-Path $script:SnapshotRoot $old.Id | Should -Exist
+            Should -Invoke Write-Status -ModuleName ScheduledDeployment -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -like '*removal refused*' }
+        }
+
+        It 'keeps the previous schedule when it ran during the update' {
+            $old = script:New-OldSchedule
+            Mock Disable-ScheduledTask {
+                $script:Tasks["$TaskPath$TaskName"].State = 'Disabled'
+                $script:LastRun["$TaskName"] = Get-Date
+            } -ModuleName ScheduledDeployment
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*ran while it was being updated*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+    }
+
+    Context 'what an update reports' {
+        It 'sees a run that starts between its first readings' {
+            $old = script:New-OldSchedule
+            $script:OldName = $old.TaskName
+            $script:Reads = 0
+            Mock Get-ScheduledTask {
+                # The second reading of the old task is the one that gives its state
+                if ($TaskName -eq $script:OldName) {
+                    $script:Reads++
+                    if ($script:Reads -eq 2) { $script:LastRun["$TaskName"] = Get-Date }
+                }
+                $script:Tasks["$TaskPath$TaskName"]
+            } -ModuleName ScheduledDeployment -ParameterFilter { $PesterBoundParameters.ContainsKey('TaskName') -and $script:Tasks.ContainsKey("$TaskPath$TaskName") }
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*ran while it was being updated*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'says the task was changed when the old catalogue is missing' {
+            $old = script:New-OldSchedule
+            Remove-Item -LiteralPath (Join-Path $script:SnapshotRoot "$($old.Id)\Engine\Apps\Database\applications.json")
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*changed outside*'
+
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'has no warning after a complete update' {
+            $old = script:New-OldSchedule
+
+            (Update-ScheduledDeployment -Id $old.Id).UpdateWarning | Should -BeExactly ''
+        }
+
+        It 'returns a warning when the previous schedule cannot be removed' {
+            $old = script:New-OldSchedule
+            $script:OldName = $old.TaskName
+            Mock Unregister-ScheduledTask { throw 'removal refused' } -ModuleName ScheduledDeployment -ParameterFilter { $TaskName -eq $script:OldName }
+
+            $new = Update-ScheduledDeployment -Id $old.Id
+
+            $new.UpdateWarning | Should -BeLike "*$($new.Id) replaces $($old.Id)*removal refused*"
+        }
+
+        It 'adds to the refusal that the previous schedule could not be enabled again' {
+            $old = script:New-OldSchedule
+            Mock Enable-ScheduledTask { throw 'enable refused' } -ModuleName ScheduledDeployment
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw "*which was kept*Could not enable scheduled deployment $($old.Id) again*"
+        }
+
+        It 'adds to the refusal that the unfinished schedule could not be removed' {
+            $old = script:New-OldSchedule
+            Mock Disable-ScheduledTask { throw 'disable refused' } -ModuleName ScheduledDeployment
+            Mock Unregister-ScheduledTask { throw 'removal refused' } -ModuleName ScheduledDeployment
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw '*disable refused*Could not remove the unfinished schedule*removal refused*'
+        }
+    }
+
+    Context 'the next start of a recurring schedule' {
+        It 'keeps the wall clock across a daylight saving change, on a selected day for a weekly one' {
+            InModuleScope ScheduledDeployment {
+                $start = [datetime]'2026-03-01T09:00:00'
+                $now = [datetime]'2026-04-15T10:00:00'
+                Get-ScheduledNextStart -Start $start -TriggerType Daily -Now $now | Should -Be ([datetime]'2026-04-16T09:00:00')
+                # 2026-04-17 is a Friday: a week added to the first Sunday would skip it
+                Get-ScheduledNextStart -Start $start -TriggerType Weekly -DaysOfWeek Sunday, Friday -Now $now | Should -Be ([datetime]'2026-04-17T09:00:00')
+                Get-ScheduledNextStart -Start $start -TriggerType OneTime -Now $now | Should -Be $start
+            }
+        }
+    }
+}
