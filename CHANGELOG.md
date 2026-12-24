@@ -16,6 +16,11 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 ### Fixed
 
 - In **Settings**, **Schedule**, the profile that you chose stays chosen after you create, run or remove a schedule, or refresh the list. Before, the box went back to the first profile, and the next click on **Schedule** could plan the wrong one.
+- In a 900 pixel wide window, the list of schedules cut its texts. They are now shown whole, on several lines.
+- The last result of a schedule is shown in the current language, and a schedule that has not run yet says **Never run** instead of **Queued**.
+- The list of schedules sorts by date and time, and its **Attention** text is easier to read on the selected row.
+- The text of the red buttons, such as **Remove**, is easier to read in light themes.
+- After high contrast is turned off, the main buttons get their text colour back without a restart.
 - After an update of WinForge in a new folder, the list of schedules showed the schedules of the previous version as one-time ones, without their days.
 - When WinForge downloads Chocolatey or PowerShell 7 itself, it also gives up after two minutes without data. When a download stops halfway, Windows PowerShell still takes five minutes, and PowerShell 7.0 to 7.3 can still wait.
 
