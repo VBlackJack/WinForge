@@ -6,6 +6,11 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Corrigé
+
+- Dans Windows PowerShell sans élévation, une application installée par téléchargement direct n'est plus signalée en échec quand son installateur a réussi. Un installateur sans arguments propres était aussi relancé, jusqu'à quatre fois de plus, avec d'autres options silencieuses.
+- Quand un installateur atteint la limite de temps, WinForge arrête aussi les programmes qu'il a lancés, à chaque niveau qu'il peut suivre, pas seulement au premier. Un programme sans rapport ne risque plus d'être arrêté : Windows redonne le numéro d'un programme terminé à un nouveau, et WinForge ne comparait que ce numéro. Le journal contient un avertissement quand on sait que l'arrêt est incomplet.
+
 ## [2026122401] - 2026-12-24
 
 ### Avant de mettre à jour

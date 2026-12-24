@@ -166,8 +166,8 @@
         "force_kill": "Arrêt propre échoué - arrêt forcé du processus",
         "timed_out": "Le processus a expiré après {Seconds} secondes",
         "close_failed": "Échec de CloseMainWindow : {Error}",
-        "kill_failed": "Échec de l'arrêt du processus : {Error}",
-        "child_cleanup_failed": "Échec du nettoyage des processus enfants : {Error}"
+        "not_stopped": "{Program} (processus {Id}), ou un programme qu'il a lancé, n'a pas pu être arrêté complètement",
+        "exit_code_unknown": "{Program} s'est terminé, mais Windows PowerShell n'a donné aucun code de sortie : il compte comme un échec"
       },
       "debug": {
         "attempting_winget": "Tentative d'installation Winget : {PackageId}",

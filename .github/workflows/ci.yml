@@ -167,7 +167,7 @@ jobs:
 
           # Enable code coverage
           $config.CodeCoverage.Enabled = $true
-          $config.CodeCoverage.Path = @('Core/*.psm1', 'Modules/*.psm1')
+          $config.CodeCoverage.Path = @('Core/*.psm1', 'Core/*.ps1', 'Modules/*.psm1')
           $config.CodeCoverage.OutputPath = 'Coverage-Pester.xml'
           $config.CodeCoverage.OutputFormat = 'JaCoCo'
           $config.CodeCoverage.CoveragePercentTarget = 48

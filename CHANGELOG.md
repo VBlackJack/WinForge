@@ -6,6 +6,11 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Fixed
+
+- In Windows PowerShell without elevation, an application installed by direct download is no longer reported as failed when its installer succeeded. An installer without its own arguments was also started again, up to four more times, with other silent switches.
+- When an installer reaches the time limit, WinForge also stops the programs that it started, at every level that it can trace, not only the first one. A program that has nothing to do with it is no longer at risk: Windows gives the number of an ended program to a new one, and WinForge compared the number alone. The log has a warning when the stop is known to be incomplete.
+
 ## [2026122401] - 2026-12-24
 
 ### Before you update

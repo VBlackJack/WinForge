@@ -59,6 +59,7 @@ WinForge/
 │   ├── Localization.psm1   # i18n support
 │   ├── PluginManager.psm1  # Plugin system
 │   ├── DirectoryTrust.psm1 # Who can change a folder, protected folders
+│   ├── ProcessTree.ps1     # Stops a program and what it started
 │   ├── ChocolateyTrust.psm1 # The only way to run Chocolatey
 │   ├── PackagedProgramTrust.psm1 # Which WinGet may be run, and how
 │   └── RestApiServer.psm1  # REST API
