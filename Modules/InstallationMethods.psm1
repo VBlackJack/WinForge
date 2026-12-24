@@ -106,12 +106,18 @@ Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust.psm1') -ErrorAction Stop
 # Installers are prepared where only administrators can change them
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1') -ErrorAction Stop
+# Stops a program with everything that it started. A dot alone would go on without the file
+try { . (Join-Path $script:RepositoryRoot 'Core\ProcessTree.ps1') } catch { throw }
 
 # === TIMEOUT CONFIGURATION ===
 # A retry after a busy installer needs at least this long, or it is only killed.
 $script:MinimumRetrySeconds = 60
 $script:DefaultOfficeInstallTimeoutSeconds = 2700
 $script:CurlConnectTimeoutSeconds = 30
+# Time given to a window asked to close
+$script:InstallerCloseWaitMilliseconds = 5000
+# Time given to a stopped installer to be gone
+$script:InstallerEndWaitMilliseconds = 3000
 
 # === EXIT CODE CLASSES (values come from Core\DirectoryConstants.psm1) ===
 $script:WingetCodes = Get-ExitCodes -Manager 'Winget'
@@ -818,8 +824,9 @@ function Start-ProcessWithTimeout {
     .DESCRIPTION
         Launches an external process and waits for it to exit within the
         specified timeout. If the timeout is exceeded, attempts a graceful
-        shutdown via CloseMainWindow before resorting to forceful termination,
-        including cleanup of any child processes to prevent orphans.
+        shutdown via CloseMainWindow before resorting to forceful termination
+        of the process and of the programs that it started, as far as
+        Stop-ProcessTree can trace them.
     #>
     [CmdletBinding()]
     [OutputType([System.Diagnostics.Process])]
@@ -867,6 +874,8 @@ function Start-ProcessWithTimeout {
         } else {
             Start-Process @processParams
         }
+        # Asked for at once: without it, Windows PowerShell gives no exit code
+        if ($process -is [System.Diagnostics.Process]) { $null = $process.Handle }
 
         # Wait for process with timeout
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
@@ -876,8 +885,8 @@ function Start-ProcessWithTimeout {
             $gracefulClosed = $false
             try {
                 if ($process.CloseMainWindow()) {
-                    # Wait up to 5 seconds for graceful close
-                    $gracefulClosed = $process.WaitForExit(5000)
+                    # Wait a moment for the graceful close
+                    $gracefulClosed = $process.WaitForExit($script:InstallerCloseWaitMilliseconds)
                     if ($gracefulClosed) {
                         Write-Status -Message (Get-LogString -Key 'install.method.process.graceful_terminated') -Level 'Info'
                     }
@@ -886,38 +895,34 @@ function Start-ProcessWithTimeout {
                 Write-Status -Message (Get-LogString -Key 'install.method.process.close_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Verbose'
             }
 
-            # Forceful termination if graceful failed
-            if (-not $gracefulClosed -and -not $process.HasExited) {
+            # Forceful termination if graceful failed, with everything that the installer started
+            if (-not $gracefulClosed) {
                 Write-Status -Message (Get-LogString -Key 'install.method.process.force_kill') -Level 'Warning'
+                $stopped = $false
                 try {
-                    $process.Kill()
-                    # Wait for process to actually terminate
-                    $process.WaitForExit(3000)
+                    $stopped = Stop-ProcessTree -Process $process
+                    # The caller removes the file of the installer next
+                    $null = $process.WaitForExit($script:InstallerEndWaitMilliseconds)
                 } catch {
-                    Write-Status -Message (Get-LogString -Key 'install.method.process.kill_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Error'
+                    # Not rethrown: only a time limit keeps the caller from starting a second copy
+                    Write-Verbose "Process $($process.Id) was not stopped: $($_.Exception.Message)"
                 }
-
-                # Kill child processes to prevent orphans
-                try {
-                    Get-CimInstance -ClassName Win32_Process |
-                        Where-Object { $_.ParentProcessId -eq $process.Id } |
-                        ForEach-Object {
-                            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-                        }
-                } catch {
-                    Write-Status -Message (Get-LogString -Key 'install.method.process.child_cleanup_failed' -Parameters @{ Error = $_.Exception.Message }) -Level 'Verbose'
+                if (-not $stopped) {
+                    Write-Status -Message (Get-LogString -Key 'install.method.process.not_stopped' -Parameters @{ Program = [System.IO.Path]::GetFileName($FilePath); Id = $process.Id }) -Level 'Warning'
                 }
             }
 
             throw [System.TimeoutException]::new((Get-LogString -Key 'install.method.process.timed_out' -Parameters @{ Seconds = $TimeoutSeconds }))
         }
 
-        # Refresh process object to ensure ExitCode is available
-        # This is required because Start-Process -PassThru may not update ExitCode after WaitForExit
+        # A program that ends before its handle is read has no exit code in Windows PowerShell
         $process.Refresh()
 
-        # Ensure we have a valid exit code (fallback to -1 if null)
-        $exitCode = if ($null -ne $process.ExitCode) { $process.ExitCode } else { -1 }
+        $exitCode = $process.ExitCode
+        if ($null -eq $exitCode) {
+            Write-Status -Message (Get-LogString -Key 'install.method.process.exit_code_unknown' -Parameters @{ Program = [System.IO.Path]::GetFileName($FilePath) }) -Level 'Warning'
+            $exitCode = -1
+        }
 
         if ($PassThru) {
             # Create a wrapper object with guaranteed ExitCode

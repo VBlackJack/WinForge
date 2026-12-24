@@ -147,7 +147,8 @@ if ($Coverage) {
         ForEach-Object { Join-Path $PSScriptRoot $_ } |
         Where-Object { Test-Path -Path $_ -PathType Container }
     $coverageFiles = foreach ($coverageRoot in $coverageRoots) {
-        Get-ChildItem -Path $coverageRoot -Filter '*.psm1' -File -ErrorAction SilentlyContinue
+        Get-ChildItem -Path $coverageRoot -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in '.psm1', '.ps1' }
     }
     $config.CodeCoverage.Path = @($coverageFiles | Sort-Object -Property FullName -Unique | ForEach-Object { $_.FullName })
     $config.CodeCoverage.OutputPath = Join-Path $ResultsPath "Coverage_$(Get-Date -Format 'yyyyMMdd_HHmmss').xml"

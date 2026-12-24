@@ -756,3 +756,163 @@ Describe 'Direct download time budget and forced sequence' {
         (Invoke-InstallationMethodSequence -Application $app -Force).Success | Should -BeFalse
     }
 }
+
+Describe 'Exit code and time limit of a direct installer' {
+    BeforeAll {
+        Import-Module (Join-Path $script:RepositoryRoot 'Modules\InstallationMethods.psm1') -Force -ErrorAction Stop
+
+        # Sleeps long enough to outlast every wait used here, and short enough to leave nothing
+        function script:Start-Sleeper {
+            $start = [System.Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\PING.EXE", '-n 45 127.0.0.1')
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.RedirectStandardOutput = $true
+            [System.Diagnostics.Process]::Start($start)
+        }
+
+        # The number alone could also be part of the command line of another program
+        function script:Get-MarkedProcess {
+            $pattern = "(root|child)-$script:Marker\.cmd|-w $script:Marker 127\.0\.0\.1"
+            Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CommandLine -match $pattern }
+        }
+    }
+
+    BeforeEach {
+        $script:Messages = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Status { $script:Messages.Add("$Level|$Message") } -ModuleName InstallationMethods
+        Mock Start-Sleep { } -ModuleName InstallationMethods
+        $script:Folder = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))).FullName
+    }
+
+    # These programs run for a second: Windows PowerShell can miss the code of one that ends at once
+    It 'gives back exit code <Code>' -ForEach @(@{ Code = 0 }, @{ Code = 3010 }, @{ Code = 3 }) {
+        $result = InModuleScope InstallationMethods -Parameters @{ Code = $Code } {
+            Start-ProcessWithTimeout -FilePath $env:ComSpec -ArgumentList '/c', "ping -n 2 127.0.0.1 >nul & exit $Code" -NoNewWindow -PassThru -TimeoutSeconds 30
+        }
+
+        $result.ExitCode | Should -Be $Code
+    }
+
+    It 'reports an installer that ends with <Code> as installed, after one start' -ForEach @(@{ Code = 0 }, @{ Code = 3010 }) {
+        $program = Join-Path $script:Folder 'setup.cmd'
+        [System.IO.File]::WriteAllText($program, "@echo.>>`"%~dp0starts`"`r`n@ping -n 2 127.0.0.1 >nul`r`n@exit /b $Code`r`n")
+
+        # No arguments of its own: each failure would start it again with the next silent switch
+        InModuleScope InstallationMethods -Parameters @{ Path = $program } { @(Install-ExePackage -InstallerPath $Path)[-1] } | Should -BeTrue
+
+        @(Get-Content -LiteralPath (Join-Path $script:Folder 'starts')).Count | Should -Be 1
+    }
+
+    It 'stops the child and the grandchild of an installer that does not end' {
+        $script:Marker = [string](Get-Random -Minimum 100000 -Maximum 999999)
+        $script:Tree = Join-Path $script:Folder "root-$script:Marker.cmd"
+        $script:GrandchildStarted = Join-Path $script:Folder 'grandchild-started'
+        [System.IO.File]::WriteAllText($script:Tree, "@cmd /c `"%~dp0child-$script:Marker.cmd`"`r`n")
+        [System.IO.File]::WriteAllText((Join-Path $script:Folder "child-$script:Marker.cmd"),
+            "@ping -n 45 -w $script:Marker 127.0.0.1 >nul`r`n")
+        # Given back only when the whole tree runs, so that the limit can be short
+        Mock Start-Process {
+            $start = [System.Diagnostics.ProcessStartInfo]::new($env:ComSpec, "/c `"$script:Tree`"")
+            $start.UseShellExecute = $false
+            $process = [System.Diagnostics.Process]::Start($start)
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($watch.Elapsed.TotalSeconds -lt 20 -and -not (Get-MarkedProcess | Where-Object { $_.Name -eq 'PING.EXE' })) {
+                [System.Threading.Thread]::Sleep(100)
+            }
+            if (Get-MarkedProcess | Where-Object { $_.Name -eq 'PING.EXE' }) { Set-Content -LiteralPath $script:GrandchildStarted -Value '1' }
+            $process
+        } -ModuleName InstallationMethods
+        try {
+            { InModuleScope InstallationMethods { Start-ProcessWithTimeout -FilePath 'fixture.exe' -NoNewWindow -PassThru -TimeoutSeconds 1 } } |
+                Should -Throw -ExceptionType ([System.TimeoutException])
+
+            $script:GrandchildStarted | Should -Exist
+            [System.Threading.Thread]::Sleep(500)
+            @(Get-MarkedProcess).Count | Should -Be 0
+        } finally {
+            Get-MarkedProcess | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    It 'leaves alone a process whose parent had the same id before the installer' {
+        $script:Started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+        try {
+            $script:Started.Add((Start-Sleeper))
+            [System.Threading.Thread]::Sleep(50)
+            $script:Started.Add((Start-Sleeper))
+            Mock Start-Process { $script:Started[1] } -ModuleName InstallationMethods
+            # Older than the installer, so started by an earlier holder of its id
+            $script:Listed = [pscustomobject]@{
+                ProcessId = $script:Started[0].Id; ParentProcessId = $script:Started[1].Id; CreationDate = $script:Started[0].StartTime }
+            Mock Get-CimInstance { $script:Listed } -ModuleName InstallationMethods
+
+            { InModuleScope InstallationMethods { Start-ProcessWithTimeout -FilePath 'fixture.exe' -NoNewWindow -PassThru -TimeoutSeconds 1 } } |
+                Should -Throw -ExceptionType ([System.TimeoutException])
+
+            Should -Invoke Get-CimInstance -ModuleName InstallationMethods -Times 1 -Exactly
+            $script:Started[1].WaitForExit(5000) | Should -BeTrue
+            $script:Started[0].WaitForExit(500) | Should -BeFalse
+        } finally {
+            $script:Started | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+        }
+    }
+
+    It 'says that an installer could not be stopped completely when the list of processes cannot be read' {
+        $script:Started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+        try {
+            $script:Started.Add((Start-Sleeper))
+            Mock Start-Process { $script:Started[0] } -ModuleName InstallationMethods
+            Mock Get-CimInstance { throw 'no list' } -ModuleName InstallationMethods
+
+            { InModuleScope InstallationMethods { Start-ProcessWithTimeout -FilePath 'fixture.exe' -NoNewWindow -PassThru -TimeoutSeconds 1 } } |
+                Should -Throw -ExceptionType ([System.TimeoutException])
+
+            @($script:Messages -match "^Warning\|fixture\.exe \(process $($script:Started[0].Id)\).*could not be stopped completely").Count | Should -Be 1
+        } finally {
+            $script:Started | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+        }
+    }
+
+    It 'still reports the time limit when the stop itself fails' {
+        # Any other error would make Install-ExePackage start a second copy with the next switch
+        $script:Started = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+        try {
+            $script:Started.Add((Start-Sleeper))
+            Mock Start-Process { $script:Started[0] } -ModuleName InstallationMethods
+            Mock Stop-ProcessTree { throw 'stop failed' } -ModuleName InstallationMethods
+
+            InModuleScope InstallationMethods { @(Install-ExePackage -InstallerPath 'fixture.exe' -TimeoutSeconds 1)[-1] } | Should -BeFalse
+
+            (InModuleScope InstallationMethods { Get-LastInstallOutcome }).StopSequence | Should -BeTrue
+            Should -Invoke Start-Process -ModuleName InstallationMethods -Times 1 -Exactly
+        } finally {
+            $script:Started | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+        }
+    }
+
+    It 'does not load <Module> without the shared stop of a process tree' -ForEach @(
+        @{ Module = 'InstallationMethods'; Before = '' }
+        # Prerequisites loads InstallationMethods, whose own check would answer in its place
+        @{ Module = 'Prerequisites'; Before = 'InstallationMethods' }
+    ) {
+        # Else its absence would only show when a program has to be stopped
+        $copy = Join-Path $script:Folder 'engine'
+        foreach ($name in 'Core', 'Modules', 'Config') {
+            Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot $name) -Destination (Join-Path $copy $name) -Recurse
+        }
+        # Without a try around it, which would itself turn the missing file into a stop
+        $first = if ($Before) { "Import-Module '$(Join-Path $script:RepositoryRoot "Modules\$Before.psm1")'; " }
+        $command = "$($first)Import-Module '$copy\Modules\$Module.psm1'; if (Get-Module $Module) { 'IMPORT-DONE' }"
+        $shell = (Get-Process -Id $PID).Path
+        $arguments = '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $command
+
+        # Windows PowerShell would throw on the first line of the error stream of the child
+        $ErrorActionPreference = 'Continue'
+        $with = @(& $shell @arguments 2>&1) -join ' '
+        Remove-Item -LiteralPath (Join-Path $copy 'Core\ProcessTree.ps1')
+        $without = @(& $shell @arguments 2>&1) -join ' '
+
+        $with | Should -Match 'IMPORT-DONE'
+        $without | Should -Not -Match 'IMPORT-DONE'
+    }
+}

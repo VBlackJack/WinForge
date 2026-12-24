@@ -166,8 +166,8 @@
         "force_kill": "Graceful termination failed - forcing process kill",
         "timed_out": "Process execution timed out after {Seconds} seconds",
         "close_failed": "CloseMainWindow failed: {Error}",
-        "kill_failed": "Process kill failed: {Error}",
-        "child_cleanup_failed": "Child process cleanup failed: {Error}"
+        "not_stopped": "{Program} (process {Id}), or a program that it started, could not be stopped completely",
+        "exit_code_unknown": "{Program} ended, but Windows PowerShell gave no exit code: it counts as failed"
       },
       "debug": {
         "attempting_winget": "Attempting Winget installation: {PackageId}",

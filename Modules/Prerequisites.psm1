@@ -103,6 +103,8 @@ Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\PackagedProgramTrust
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\TimeoutSettings.psm1')
 # Installers are prepared where only administrators can change them
 Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\DirectoryTrust.psm1')
+# Stops a program with everything that it started. A dot alone would go on without the file
+try { . (Join-Path $script:RepositoryRoot 'Core\ProcessTree.ps1') } catch { throw }
 
 # Accounts granted read and run on the install folder
 $script:UsersSid = 'S-1-5-32-545'
@@ -137,11 +139,7 @@ $script:PowerShell7RelativePath = 'PowerShell\7\pwsh.exe'
 # The installer of WinGet that goes to Program Files: from 7.7 the default is an MSIX package,
 # installed for one account only, which a schedule cannot use
 $script:PowerShell7InstallerType = 'wix'
-# How far the start time of a process may be from the one that the list of processes gives
-$script:ProcessStartToleranceTicks = [TimeSpan]::TicksPerMillisecond
 $script:ProcessWaitStepMilliseconds = 200
-# Stopping a program that does not end must not hang on the list of processes itself
-$script:ProcessListTimeoutSeconds = 30
 
 # The setup of Chocolatey reloads these from the registry: WinGet is refused in the folder of the machine
 $script:TemporaryFolderVariables = @('TEMP', 'TMP')
@@ -415,73 +413,6 @@ function Get-RuntimeVersionText {
     $result.Installed = $true
     $result.NotRun = $true
     return $result
-}
-
-function Stop-ProcessTree {
-    <#
-    .SYNOPSIS
-        Stops a process that was started here, and the processes that it started.
-    .DESCRIPTION
-        Windows uses process ids again, so an id alone never decides. Each Process object keeps
-        its handle until the walk is over, so that no id of the tree is given away meanwhile.
-        Nothing is thrown: a process that cannot be judged is left alone.
-    .OUTPUTS
-        [bool] Whether every list was read and every process of the tree is stopped or gone.
-    #>
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param([Parameter(Mandatory)][System.Diagnostics.Process]$Process)
-
-    $complete = $true
-    $held = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
-    $pending = [System.Collections.Generic.Queue[System.Diagnostics.Process]]::new()
-    $pending.Enqueue($Process)
-    while ($pending.Count) {
-        $parent = $pending.Dequeue()
-        try {
-            $parentStart = $parent.StartTime
-            # Stopped before its children are listed, so that it cannot start new ones
-            try {
-                $parent.Kill()
-            } catch {
-                # Refused also for one that is ending: only one that stays is a failure
-                if (-not $parent.WaitForExit($script:ProcessWaitStepMilliseconds)) { $complete = $false }
-                Write-Verbose "Process $($parent.Id) was not stopped: $($_.Exception.Message)"
-            }
-            if ($null -eq $parentStart) {
-                $complete = $false
-                continue
-            }
-            $children = Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($parent.Id)" -OperationTimeoutSec $script:ProcessListTimeoutSeconds -ErrorAction Stop
-            foreach ($child in @($children)) {
-                # Older than its parent: of an earlier holder of the id, so no circle passes.
-                # Later than now: the clock was set back, and the comparison says nothing
-                if (-not ($child.CreationDate -gt $parentStart) -or $child.CreationDate -gt (Get-Date)) { continue }
-                try {
-                    $candidate = [System.Diagnostics.Process]::GetProcessById($child.ProcessId)
-                    $held.Add($candidate)
-                    # The handle first: the id then stays with the process whose start is read
-                    $null = $candidate.Handle
-                    $start = $candidate.StartTime
-                    if ($null -eq $start) {
-                        if (-not $candidate.HasExited) { $complete = $false }
-                    } elseif ([Math]::Abs(($start - $child.CreationDate).Ticks) -le $script:ProcessStartToleranceTicks) {
-                        $pending.Enqueue($candidate)
-                    }
-                } catch [System.ArgumentException] {
-                    Write-Verbose "Process $($child.ProcessId) has ended"
-                } catch {
-                    $complete = $false
-                    Write-Verbose "Process $($child.ProcessId) is left alone: $($_.Exception.Message)"
-                }
-            }
-        } catch {
-            $complete = $false
-            Write-Verbose "Process tree not fully stopped: $($_.Exception.Message)"
-        }
-    }
-    foreach ($candidate in $held) { $candidate.Dispose() }
-    return $complete
 }
 
 function Invoke-LimitedProcess {
