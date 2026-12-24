@@ -3705,4 +3705,10 @@ et {1} autre(s)</value>
   <data name="RemovedApp_Notice_BatchKept" xml:space="preserve">
     <value>L'opération interrompue est conservée pour les applications non identifiées. Elle sera proposée de nouveau.</value>
   </data>
+  <data name="UninstallResult_StillDetected" xml:space="preserve">
+    <value>{0} est toujours détecté. Son programme de désinstallation attend peut-être dans une autre fenêtre, l'application est en cours d'exécution, ou une seconde copie est installée (compte et PC). Terminez, puis relancez le scan.</value>
+  </data>
+  <data name="UninstallProgress_WaitingForClick" xml:space="preserve">
+    <value>Désinstallation via Winget : {0}. Le programme de désinstallation attend peut-être un clic dans une autre fenêtre.</value>
+  </data>
 </root>

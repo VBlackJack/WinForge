@@ -6,6 +6,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+## [2026122501] - 2026-12-25
+
 ### Ajouté
 
 - Nouveau profil fourni **Diagnostic** : HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control et Recuva. Il n'hérite d'aucun autre profil.
@@ -18,7 +20,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - L'application garde les copies des profils fournis faites à son premier démarrage : une mise à jour ne les change donc pas. Pour obtenir les nouveaux, fermez WinForge et déplacez les cinq anciens fichiers ensemble hors de `%LOCALAPPDATA%\WinForge\Profiles`. La ligne de commande utilise les nouveaux tout de suite. Un profil à vous qui hérite de **Base** installe alors la liste courte.
 - Une annulation ne désinstalle jamais un runtime partagé (Visual C++, .NET Desktop Runtime, Java JRE) : d'autres programmes peuvent s'en servir entre-temps. Elle le garde, le signale, et retire le reste.
 - Neuf applications quittent le catalogue. Azure Data Studio, Hyper, AI Shell, Process Hacker et YubiKey Manager ne sont plus développés, ImgBurn et FileZilla ajoutent des offres à leur installateur, .NET Framework 4.8 est déjà dans Windows 11, et Microsoft PC Manager répète des réglages de Windows. Une application déjà installée reste sur le PC, mais WinForge ne l'affiche plus, ne la met plus à jour et ne la désinstalle plus : passez par les paramètres de Windows.
-- Un profil à vous, une sélection ou une planification qui cite l'une des neuf le signale, avec la raison et l'application à utiliser à la place, s'il y en a une. WinForge ne remplace rien de lui-même, et installe le reste. Une planification déjà créée continue avec sa propre liste, jusqu'à ce que vous la recréiez.
+- Un profil à vous, une sélection ou une planification qui cite l'une des neuf le signale, avec la raison et l'application à utiliser à la place, s'il y en a une. WinForge ne remplace rien de lui-même, et installe le reste. Une planification déjà créée continue avec sa propre liste, jusqu'à ce que vous la recréiez. Si elle cite l'une des neuf, **Mettre à jour** la refuse : supprimez-la et recréez-la.
 
 ### Corrigé
 
@@ -26,6 +28,9 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - La fenêtre d'enregistrement refuse un nouveau nom de profil qui commence ou finit par un point, ou qui se termine par `.json`, et dit pourquoi. Les profils déjà enregistrés sous un tel nom restent disponibles.
 - Un profil nommé "x.json" n'est plus confondu avec le profil "x".
 - Une planification installe Brave pour tous les utilisateurs. Avant, Chocolatey l'installait pour le compte SYSTEM seulement : la planification annonçait une réussite, et personne ne pouvait le lancer.
+- De même pour Notion, Tabby et Obsidian, que WinGet installe maintenant pour tous les utilisateurs. Signal Desktop, Discord, Telegram, Playnite, Textify, AB Download Manager, Postman, Insomnia, balenaEtcher et Spotify ne peuvent pas être installées pour tous : une planification les signale en échec avec la raison, au lieu d'une fausse réussite ou d'une installation sans fin, et WinForge les nomme avant que vous créiez la planification. Une planification créée avec une version antérieure doit être mise à jour avec **Mettre à jour**. Une copie que seul SYSTEM possède ne compte plus comme installée ; WinForge ne la retire pas.
+- WinForge n'annonce plus qu'une application est désinstallée alors qu'elle est toujours là. Certains programmes de désinstallation, comme ceux de Handy, Vibe et Jan, attendent un clic dans une autre fenêtre : WinForge vérifie maintenant pendant 20 secondes au plus, dit que l'application est encore détectée, et la compte comme ignorée. Les runtimes, les paquets Windows et certains outils comme VS Code et Git ne sont pas vérifiés.
+- L'application détecte Slack et Teams, installées comme paquets Windows, sans l'aide de WinGet.
 - Appliquer un profil nomme ses applications absentes du catalogue. Avant, l'application les ignorait sans rien dire.
 - Une mise à jour ou une désinstallation interrompue peut reprendre quand une de ses applications a quitté le catalogue : WinForge la passe, la nomme, et fait les autres.
 - La disposition du menu Démarrer ne prend plus une application pour une autre parce que son nom contient l'autre, comme KeePass et KeePassXC.

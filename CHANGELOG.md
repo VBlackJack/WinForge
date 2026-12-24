@@ -6,6 +6,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122501] - 2026-12-25
+
 ### Added
 
 - New supplied profile **Diagnostic**: HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control and Recuva. It inherits no other profile.
@@ -18,7 +20,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The application keeps the copies of the supplied profiles made at its first start, so an update does not change them. To get the new ones, close WinForge and move the five old files together out of `%LOCALAPPDATA%\WinForge\Profiles`. The command line uses the new ones at once. A profile of your own that inherits **Base** then installs the shorter list.
 - A rollback never uninstalls a shared runtime (Visual C++, .NET Desktop Runtime, Java JRE): other programs may use it by then. It keeps it, says so, and removes the rest.
 - Nine applications leave the catalog. Azure Data Studio, Hyper, AI Shell, Process Hacker and YubiKey Manager are no longer developed, ImgBurn and FileZilla add offers to their installer, .NET Framework 4.8 is already in Windows 11, and Microsoft PC Manager repeats Windows settings. An application already installed stays on the PC, but WinForge no longer shows, updates or uninstalls it: use the Windows settings.
-- A profile of your own, a selection or a schedule that names one of the nine says so, with the reason and the application to use instead, if there is one. WinForge replaces nothing by itself, and installs the rest. A schedule created earlier goes on with its own list, until you create it again.
+- A profile of your own, a selection or a schedule that names one of the nine says so, with the reason and the application to use instead, if there is one. WinForge replaces nothing by itself, and installs the rest. A schedule created earlier goes on with its own list, until you create it again. If it names one of the nine, **Update** refuses it: remove it and create it again.
 
 ### Fixed
 
@@ -26,6 +28,9 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The save window refuses a new profile name that starts or ends with a dot, or ends with `.json`, and says why. Profiles already saved under such a name stay available.
 - A profile named "x.json" is no longer mistaken for the profile "x".
 - A schedule installs Brave for all users. Before, Chocolatey installed it for the SYSTEM account only: the schedule reported a success, and nobody could start it.
+- The same for Notion, Tabby and Obsidian, now installed for all users by WinGet. Signal Desktop, Discord, Telegram, Playnite, Textify, AB Download Manager, Postman, Insomnia, balenaEtcher and Spotify cannot be installed for all users: a schedule reports them as failed with the reason, instead of a false success or an installation that never ends, and WinForge names them before you create the schedule. A schedule created with an earlier version needs **Update**. A copy that SYSTEM alone has no longer counts as installed; WinForge does not remove it.
+- WinForge no longer says that an application is uninstalled when it is still there. Some uninstallers, such as those of Handy, Vibe and Jan, wait for a click in another window: WinForge now checks for up to 20 seconds, says that the application is still detected, and counts it as skipped. Runtimes, Windows packages and some tools such as VS Code and Git are not checked.
+- The application detects Slack and Teams, installed as Windows packages, without the help of WinGet.
 - Applying a profile names its applications that are not in the catalog. Before, the application ignored them without a word.
 - An interrupted update or uninstallation can be resumed when one of its applications has left the catalog: WinForge skips it, names it, and does the others.
 - The Start menu layout no longer takes one application for another because its name contains the other one, such as KeePass and KeePassXC.

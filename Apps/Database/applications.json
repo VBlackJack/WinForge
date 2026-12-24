@@ -2023,7 +2023,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\ms-teams.exe"
+        "Path": "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\ms-teams.exe",
+        "StorePackageNames": [
+          "MSTeams"
+        ]
       },
       "DefaultPriority": 69,
       "DefaultRequired": false,
@@ -3559,6 +3562,9 @@
         "Path": "%LOCALAPPDATA%\\slack\\slack.exe",
         "Aliases": [
           "91750D7E.Slack"
+        ],
+        "StorePackageNames": [
+          "com.tinyspeck.slackdesktop"
         ]
       },
       "DefaultPriority": 74,
@@ -3616,7 +3622,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Notion\\Notion.exe"
+        "Path": "%LOCALAPPDATA%\\Programs\\Notion\\Notion.exe",
+        "StorePackageNames": [
+          "com.notion.app.desktop.notion"
+        ]
       },
       "DefaultPriority": 70,
       "DefaultRequired": false,
@@ -3643,7 +3652,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Obsidian\\Obsidian.exe"
+        "Path": "%LOCALAPPDATA%\\Programs\\Obsidian\\Obsidian.exe",
+        "AlternatePaths": [
+          "%ProgramFiles%\\Obsidian\\Obsidian.exe"
+        ]
       },
       "DefaultPriority": 73,
       "DefaultRequired": false,
@@ -4600,7 +4612,10 @@
       },
       "Detection": {
         "Method": "File",
-        "Path": "%LOCALAPPDATA%\\Programs\\Tabby\\Tabby.exe"
+        "Path": "%LOCALAPPDATA%\\Programs\\Tabby\\Tabby.exe",
+        "AlternatePaths": [
+          "%ProgramFiles%\\Tabby\\Tabby.exe"
+        ]
       },
       "DefaultPriority": 133,
       "DefaultRequired": false,

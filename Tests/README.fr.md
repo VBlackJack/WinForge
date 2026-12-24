@@ -6,7 +6,7 @@
 
 Ce dossier contient les tests PowerShell/Pester. Les tests unitaires de l'interface sont dans `GUI/WinForge.GUI.Tests`. Les [tests UIA](../GUI/WinForge.GUI.UITests/README.fr.md) sont facultatifs.
 
-La version du framework est `2026122403`, définie dans `Config/version.json`. Les résultats habituels sont écrits dans `Tests/Results/`. Le script de tests affiche les nombres de tests à la fin de chaque exécution. Les résultats mesurés de chaque version sont dans la [validation de release](../Docs/RELEASE_VALIDATION.fr.md).
+La version du framework est `2026122501`, définie dans `Config/version.json`. Les résultats habituels sont écrits dans `Tests/Results/`. Le script de tests affiche les nombres de tests à la fin de chaque exécution. Les résultats mesurés de chaque version sont dans la [validation de release](../Docs/RELEASE_VALIDATION.fr.md).
 
 ## Installation
 

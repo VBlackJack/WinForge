@@ -1188,5 +1188,9 @@ public class Resources
 
     public static string RemovedApp_Notice_BatchKept => ResourceManager.GetString("RemovedApp_Notice_BatchKept", resourceCulture);
 
+    public static string UninstallResult_StillDetected => ResourceManager.GetString("UninstallResult_StillDetected", resourceCulture);
+
+    public static string UninstallProgress_WaitingForClick => ResourceManager.GetString("UninstallProgress_WaitingForClick", resourceCulture);
+
     public static string RemovedApp_Notice_Import => ResourceManager.GetString("RemovedApp_Notice_Import", resourceCulture);
 }

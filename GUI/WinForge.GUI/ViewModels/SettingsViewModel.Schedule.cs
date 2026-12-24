@@ -118,7 +118,10 @@ public partial class SettingsViewModel
         try
         {
             IReadOnlySet<string> listed = await ScheduleCoverage.ReadListedAsync(_powerShellBridge.RepositoryRoot);
-            return DescribeOutOfReach(ScheduleCoverage.NamesOutOfReach(profile.Applications, catalogue, listed));
+            OneAccountSources oneAccount =
+                await ScheduleCoverage.ReadOneAccountAsync(_powerShellBridge.RepositoryRoot);
+            return DescribeOutOfReach(
+                ScheduleCoverage.NamesOutOfReach(profile.Applications, catalogue, listed, oneAccount));
         }
         catch (Exception ex) when (IsReadFailure(ex))
         {

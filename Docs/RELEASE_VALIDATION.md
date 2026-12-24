@@ -2,24 +2,9 @@
 
 [Français](RELEASE_VALIDATION.fr.md)
 
-## v2026122403: acceptance on a disposable machine
+## v2026122501: acceptance on a disposable machine
 
-Published on 2026-12-24. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51598660559) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51595386042) on commit `441251d9d1c961c48e3ea862e35085816bcb2748`, and that exact file was published. SHA256: `F0AF123DB0577D3F4B50737D7492D68D4064CAE29EDFAE2DE4BA27BCCAD01293`.
-
-| Part | Result |
-|---|---|
-| Engine | 41 checks of 41 |
-| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
-| Real scheduled deployment as SYSTEM, with PowerShell 7 and Chocolatey | 14 checks of 14 |
-| Real scheduled deployment as SYSTEM, without them | 22 checks of 22 |
-| Update of schedules made with the published v2026122402, then a run as SYSTEM | 35 checks of 35 |
-| Application, upgrade from the published v2026122402 included | 9 tests of 9 |
-
-SYSTEM installed LocalSend, which only WinGet provides, for all users in both cases. The screenshots of the main pages were looked at in both languages.
-
-The schedules of v2026122401 passed the [schedule tests](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) on Windows Server and on Windows 11 ARM64. These tests were not run again for this version.
-
-Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10, Windows 11 x64. The command line was tested with `-ExecutionPolicy Bypass`.
+The result of v2026122501 is added here once it is published.
 
 The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, engine and application. The engine job runs twice, the second time without PowerShell 7. Each run has its own disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
 
@@ -58,6 +43,25 @@ The second run of the engine job removes 7-Zip, PowerShell 7 and Chocolatey from
 - Upgrade, on written files: the test writes settings and a custom profile as v2026090801 writes them, then starts the package. Language, theme, window size, parallel installations, hidden column and profile are kept.
 - Upgrade from the previous release: the job downloads the latest published release, checks its ZIP against its `.sha256` file and the digest GitHub gives, and records tag and hash in `previous-version.json`. On empty user data, that version runs for real: first-run dialog closed, theme, language and parallel installations changed, a custom profile saved from three applications, window moved and resized. The package then starts on the same data: those choices are kept, the profile selects the same applications (those the new catalogue still holds), its file is unchanged and no dialog appears.
 - Screenshots of the seven pages, in English and French, at two widths (default and 900). The test proves that each page opens; the pictures are reviewed by a person.
+
+## Historical baseline: v2026122403
+
+Published on 2026-12-24. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51598660559) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51595386042) on commit `441251d9d1c961c48e3ea862e35085816bcb2748`, and that exact file was published. SHA256: `F0AF123DB0577D3F4B50737D7492D68D4064CAE29EDFAE2DE4BA27BCCAD01293`.
+
+| Part | Result |
+|---|---|
+| Engine | 41 checks of 41 |
+| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
+| Real scheduled deployment as SYSTEM, with PowerShell 7 and Chocolatey | 14 checks of 14 |
+| Real scheduled deployment as SYSTEM, without them | 22 checks of 22 |
+| Update of schedules made with the published v2026122402, then a run as SYSTEM | 35 checks of 35 |
+| Application, upgrade from the published v2026122402 included | 9 tests of 9 |
+
+SYSTEM installed LocalSend, which only WinGet provides, for all users in both cases. The screenshots of the main pages were looked at in both languages.
+
+The schedules of v2026122401 passed the [schedule tests](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) on Windows Server and on Windows 11 ARM64. These tests were not run again for this version.
+
+Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10, Windows 11 x64. The command line was tested with `-ExecutionPolicy Bypass`.
 
 ## Historical baseline: v2026122402
 

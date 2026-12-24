@@ -4738,4 +4738,10 @@ and {1} more</value>
   <data name="RemovedApp_Notice_BatchKept" xml:space="preserve">
     <value>The interrupted operation is kept for the applications that could not be identified. It will be offered again.</value>
   </data>
+  <data name="UninstallResult_StillDetected" xml:space="preserve">
+    <value>{0} is still detected. Its uninstaller may be waiting in another window, the application may be running, or a second copy may be installed (account and PC). Finish, then scan again.</value>
+  </data>
+  <data name="UninstallProgress_WaitingForClick" xml:space="preserve">
+    <value>Uninstalling via Winget: {0}. The uninstaller may be waiting for a click in another window.</value>
+  </data>
 </root>

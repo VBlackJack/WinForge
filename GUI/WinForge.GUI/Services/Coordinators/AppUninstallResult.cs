@@ -25,4 +25,5 @@ public sealed record AppUninstallResult(
     int FailedCount,
     int SkippedCount,
     bool WasCancelled,
-    IReadOnlyList<string>? Notices = null);
+    IReadOnlyList<string>? Notices = null,
+    int StillPresentCount = 0);
