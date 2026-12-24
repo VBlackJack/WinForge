@@ -6,6 +6,17 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Ajouté
+
+- Une planification créée avec une version antérieure peut être mise à jour : dans **Paramètres**, **Planifier**, la colonne **Attention** la signale, et **Mettre à jour** la fait continuer avec la version actuelle, avec le même profil, les mêmes jours et la même heure. Avant, il fallait la supprimer et la recréer après chaque mise à jour. Depuis PowerShell : `Update-ScheduledDeployment -Id <id>`. Une planification antérieure au 23 décembre 2026 n'est pas protégée : il faut toujours la recréer ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
+- Quand vous choisissez le profil d'une nouvelle planification, WinForge nomme ses applications qu'une planification ne peut pas installer. Avant, on ne le découvrait qu'après l'exécution.
+
+### Corrigé
+
+- Dans **Paramètres**, **Planifier**, le profil que vous avez choisi reste choisi après la création, le lancement ou la suppression d'une planification, ou l'actualisation de la liste. Avant, le choix revenait au premier profil, et le clic suivant sur **Planifier** pouvait planifier le mauvais.
+- Après une mise à jour de WinForge dans un nouveau dossier, la liste des planifications montrait celles de la version précédente comme uniques, sans leurs jours.
+- Quand WinForge télécharge lui-même Chocolatey ou PowerShell 7, il abandonne aussi après deux minutes sans données. Quand un téléchargement s'arrête en route, Windows PowerShell met encore cinq minutes, et PowerShell 7.0 à 7.3 peuvent encore attendre.
+
 ## [2026122402] - 2026-12-24
 
 ### Corrigé
