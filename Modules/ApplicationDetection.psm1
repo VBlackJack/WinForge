@@ -53,6 +53,12 @@ $script:DependencyPaths = @(
     Join-Path $script:ModuleRoot 'DetectionArgumentGuard.psm1'
     Join-Path $script:ModuleRoot 'DetectionRegistryGuard.psm1'
 )
+# Sources that a session of SYSTEM leaves out for some applications; the scheduled copy holds it too
+$script:OneAccountListPath = Join-Path $script:RepositoryRoot 'Config\schedule-unsupported-apps.json'
+# The profile of SYSTEM and its registry hive: what is there serves that account only
+$script:SystemProfilePathPattern = '\\(System32|SysWOW64)\\config\\systemprofile\\'
+$script:CurrentUserKeyPattern = '^(HKCU:|HKEY_CURRENT_USER\\)'
+
 foreach ($dependencyPath in $script:DependencyPaths) {
     if (Test-Path -Path $dependencyPath) {
         Import-Module -Name $dependencyPath
@@ -610,6 +616,57 @@ function Find-AppxPackage {
     return $null
 }
 
+function Get-LeftOutSource {
+    <#
+    .SYNOPSIS
+        Names the sources that a session of SYSTEM must not use for an application.
+    .DESCRIPTION
+        Some sources install for the account that runs them, and report success. The list is
+        oneAccountSources of Config\schedule-unsupported-apps.json. A list that is absent or
+        cannot be read leaves no source out, with a warning.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application
+    )
+
+    $appId = Get-OptionalPropertyValue -InputObject $Application -Name 'AppId'
+    if (-not $appId) {
+        return
+    }
+    try {
+        $list = Get-Content -LiteralPath $script:OneAccountListPath -Raw -Encoding UTF8 -ErrorAction Stop |
+            ConvertFrom-Json -ErrorAction Stop
+        $oneAccount = $list.oneAccountSources
+        if (@($oneAccount.ids) -contains $appId) {
+            return @($oneAccount.sources)
+        }
+    } catch {
+        Write-Status -Message (Get-LogString -Key 'orchestrator.one_account_list_unreadable' -Parameters @{ Error = $_.Exception.Message }) -Level 'Warning'
+    }
+}
+
+function Test-ForAllUsersProofOnly {
+    <#
+    .SYNOPSIS
+        Tells whether only an installation for all users counts for an application.
+    .DESCRIPTION
+        True as SYSTEM for the applications of oneAccountSources. An earlier scheduled run may
+        have installed one for SYSTEM alone: that copy must not read as installed, or it would
+        never be installed for the users. It is left where it is.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [PSCustomObject]$Application
+    )
+
+    return (Test-SystemAccount) -and @(Get-LeftOutSource -Application $Application).Count -gt 0
+}
+
 function Test-ChocolateyPackageInstalled {
     <#
     .SYNOPSIS
@@ -781,7 +838,8 @@ function Find-ApplicationIdentifier {
         }
     }
 
-    if (Test-ChocolateyPackageInstalled -Id (Get-SourceId -Application $Application -Source 'Chocolatey')) {
+    $chocolateyId = Get-SourceId -Application $Application -Source 'Chocolatey'
+    if ((Test-ChocolateyPackageInstalled -Id $chocolateyId) -and -not (Test-ForAllUsersProofOnly -Application $Application)) {
         return [PSCustomObject]@{ Version = $null }
     }
 
@@ -929,6 +987,8 @@ function Resolve-DetectionPath {
         'File' or 'Registry'.
     .PARAMETER RequireDriveLetter
         Rejects file paths that do not start with a drive letter.
+    .PARAMETER ForAllUsers
+        Passes over the profile of SYSTEM and its registry hive (see Test-ForAllUsersProofOnly).
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -941,7 +1001,10 @@ function Resolve-DetectionPath {
         [string]$Method,
 
         [Parameter()]
-        [switch]$RequireDriveLetter
+        [switch]$RequireDriveLetter,
+
+        [Parameter()]
+        [switch]$ForAllUsers
     )
 
     $candidates = @()
@@ -956,6 +1019,7 @@ function Resolve-DetectionPath {
         if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
 
         if ($Method -eq 'Registry') {
+            if ($ForAllUsers -and $candidate -match $script:CurrentUserKeyPattern) { continue }
             if ($candidate -notmatch '\.\.' -and (Test-RegistryKey -Path $candidate) -and
                 (Test-RegistryMinimumValue -Detection $Detection -Path $candidate)) {
                 return $candidate
@@ -965,6 +1029,7 @@ function Resolve-DetectionPath {
 
         $expandedPath = Expand-DetectionPath -Path $candidate
         if (-not $expandedPath) { continue }
+        if ($ForAllUsers -and $expandedPath -match $script:SystemProfilePathPattern) { continue }
         if ($RequireDriveLetter -and $expandedPath -notmatch '^[A-Za-z]:[\\/]') { continue }
 
         if ($expandedPath -match $script:WildcardPathPattern) {
@@ -1300,10 +1365,12 @@ function Test-ApplicationInstalled {
 
         switch ($method) {
             'Registry' {
-                $detected = [bool](Resolve-DetectionPath -Detection $Application.Detection -Method 'Registry')
+                $detected = [bool](Resolve-DetectionPath -Detection $Application.Detection -Method 'Registry' `
+                    -ForAllUsers:(Test-ForAllUsersProofOnly -Application $Application))
             }
             'File' {
-                $detected = [bool](Resolve-DetectionPath -Detection $Application.Detection -Method 'File')
+                $detected = [bool](Resolve-DetectionPath -Detection $Application.Detection -Method 'File' `
+                    -ForAllUsers:(Test-ForAllUsersProofOnly -Application $Application))
             }
             'Command' {
                 try {
@@ -1661,7 +1728,8 @@ function Test-ApplicationInstalledFast {
             'Registry' {
                 # The shared policy gates every candidate, so a sensitive or
                 # non-allowlisted hive is never probed (I5).
-                $matchedPath = Resolve-DetectionPath -Detection $Application.Detection -Method 'Registry'
+                $matchedPath = Resolve-DetectionPath -Detection $Application.Detection -Method 'Registry' `
+                    -ForAllUsers:(Test-ForAllUsersProofOnly -Application $Application)
                 $detected = [bool]$matchedPath
                 # Try to get version from registry using VersionKey if specified
                 if ($detected) {
@@ -1684,7 +1752,8 @@ function Test-ApplicationInstalledFast {
                 }
             }
             'File' {
-                $matchedPath = Resolve-DetectionPath -Detection $Application.Detection -Method 'File'
+                $matchedPath = Resolve-DetectionPath -Detection $Application.Detection -Method 'File' `
+                    -ForAllUsers:(Test-ForAllUsersProofOnly -Application $Application)
                 $detected = [bool]$matchedPath
                 # Try to get version from the file that matched
                 if ($detected) {
@@ -1938,6 +2007,8 @@ Export-ModuleMember -Function @(
     'Find-AppxPackage',
     'Test-ChocolateyPackageInstalled',
     'Find-ApplicationIdentifier',
+    'Get-LeftOutSource',
+    'Test-ForAllUsersProofOnly',
     'Find-UninstallEntry',
     # Re-exported from WingetCache for the other package manager callers
     'Get-ChocolateyListArguments',

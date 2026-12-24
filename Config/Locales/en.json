@@ -1178,13 +1178,15 @@
     "no_sources": "No installation sources available",
     "no_valid_sources": "No valid installation sources configured",
     "all_methods_failed": "All methods failed: {Reasons}",
+    "one_account_list_unreadable": "The list of sources to leave out under SYSTEM cannot be read, every source is tried: {Error}",
     "install_failed": "Installation failed: {Message}",
     "failure": {
       "office_c2r_timeout": "Office Click-to-Run did not complete in time",
       "winget": "Winget failed (ID: {PackageId})",
       "chocolatey": "Chocolatey failed (Package: {PackageId})",
       "store": "Store failed (ID: {ProductId})",
-      "direct_download": "DirectDownload failed"
+      "direct_download": "DirectDownload failed",
+      "one_account_sources": "Sources left out ({Sources}): run by SYSTEM, they would not install for the users of this computer"
     },
     "result": {
       "already_installed": "Already installed",

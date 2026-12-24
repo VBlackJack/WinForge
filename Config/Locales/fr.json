@@ -1178,13 +1178,15 @@
     "no_sources": "Aucune source d'installation disponible",
     "no_valid_sources": "Aucune source d'installation valide configurée",
     "all_methods_failed": "Toutes les méthodes ont échoué : {Reasons}",
+    "one_account_list_unreadable": "La liste des sources à écarter sous SYSTEM est illisible, toutes les sources sont essayées : {Error}",
     "install_failed": "Échec de l'installation : {Message}",
     "failure": {
       "office_c2r_timeout": "Office Click-to-Run n'a pas terminé dans le délai imparti",
       "winget": "Échec Winget (ID : {PackageId})",
       "chocolatey": "Échec Chocolatey (Paquet : {PackageId})",
       "store": "Échec Store (ID : {ProductId})",
-      "direct_download": "Échec du téléchargement direct"
+      "direct_download": "Échec du téléchargement direct",
+      "one_account_sources": "Sources écartées ({Sources}) : exécutées par SYSTEM, elles n'installeraient pas pour les utilisateurs de cet ordinateur"
     },
     "result": {
       "already_installed": "Déjà installé",

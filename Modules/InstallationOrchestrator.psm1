@@ -437,7 +437,8 @@ function Invoke-InstallationMethodSequence {
     <#
     .SYNOPSIS
         Tries installation methods in sequence: Winget -> Chocolatey -> Store -> DirectDownload.
-        A session of SYSTEM uses Chocolatey -> DirectDownload -> Winget -> Store.
+        A session of SYSTEM uses Chocolatey -> DirectDownload -> Winget -> Store, without
+        the sources that would install for its own account only (see Get-LeftOutSource).
 
     .DESCRIPTION
         Orchestrates installation attempts across multiple package managers,
@@ -658,8 +659,17 @@ function Invoke-InstallationMethodSequence {
         }
         $installMethods = @($installMethods | Where-Object { $_.Name -eq $sourceLock.Method })
     }
+    $leftOutReason = $null
+    # MachineScope says that the account is SYSTEM, with or without a WinGet to run
     if ((Get-RunnableWinGet).MachineScope) {
         $installMethods = @(foreach ($name in $script:MachineScopeMethodOrder) { $installMethods | Where-Object { $_.Name -eq $name } })
+        $leftOut = @(Get-LeftOutSource -Application $Application)
+        $dropped = @($installMethods | Where-Object { $_.Source -and $leftOut -contains $_.Name } | ForEach-Object { $_.Name })
+        if ($dropped.Count -gt 0) {
+            $installMethods = @($installMethods | Where-Object { $leftOut -notcontains $_.Name })
+            $leftOutReason = Get-LogString -Key 'orchestrator.failure.one_account_sources' -Parameters @{ Sources = $dropped -join ', ' }
+            & $writeLog $leftOutReason 'Info'
+        }
     }
     # One budget for all sources (see Get-InstallTimeBudget).
     $deadline = [datetime]::UtcNow.AddSeconds((Get-InstallTimeBudget))
@@ -712,8 +722,13 @@ function Invoke-InstallationMethodSequence {
         }
     }
 
+    if ($leftOutReason) {
+        $result.FailureReasons += $leftOutReason
+    }
     $result.Message = if ($result.AttemptedMethods.Count -gt 0) {
         Get-LogString -Key 'orchestrator.all_methods_failed' -Parameters @{ Reasons = ($result.FailureReasons -join '; ') }
+    } elseif ($leftOutReason) {
+        $leftOutReason
     } else {
         Get-LogString -Key 'orchestrator.no_valid_sources'
     }
@@ -819,6 +834,14 @@ function Invoke-ApplicationUpgrade {
     $wingetId = Get-OptionalValue -InputObject $sources -Name 'Winget'
     $chocolateyId = Get-OptionalValue -InputObject $sources -Name 'Chocolatey'
     $deadline = [datetime]::UtcNow.AddSeconds((Get-InstallTimeBudget))
+
+    # An update by SYSTEM leaves out the same sources as an installation
+    $leftOutReason = $null
+    if ($chocolateyId -and (Get-RunnableWinGet).MachineScope -and
+        @(Get-LeftOutSource -Application $Application) -contains 'Chocolatey') {
+        $chocolateyId = $null
+        $leftOutReason = Get-LogString -Key 'orchestrator.failure.one_account_sources' -Parameters @{ Sources = 'Chocolatey' }
+    }
 
     $completeUpgrade = {
         param([string]$MethodName, [string]$MessageKey)
@@ -954,7 +977,11 @@ function Invoke-ApplicationUpgrade {
 
     $result.ExitCode = $null
     $result.UpdateUnavailable = $true
-    $result.Message = (Get-LogString -Key 'orchestrator.result.update_unavailable')
+    $result.Message = if ($leftOutReason) {
+        Get-LogString -Key 'orchestrator.result.update_unavailable_reason' -Parameters @{ Reason = $leftOutReason }
+    } else {
+        Get-LogString -Key 'orchestrator.result.update_unavailable'
+    }
     Write-Status -Message "$($Application.Name): $($result.Message)" -Level 'Warning'
     return $result
 }

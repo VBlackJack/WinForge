@@ -1,5 +1,39 @@
 {
   "measuredOn": "2026-12-24",
+  "oneAccountSources": {
+    "reason": "Run by SYSTEM, these sources install for the SYSTEM account only, or never end.",
+    "sources": [
+      "Chocolatey",
+      "DirectDownload"
+    ],
+    "ids": [
+      "Notion",
+      "Tabby",
+      "ABDownloadManager",
+      "Telegram",
+      "Obsidian",
+      "Playnite",
+      "Textify",
+      "SignalDesktop",
+      "Discord",
+      "Postman",
+      "Insomnia",
+      "BalenaEtcher",
+      "Spotify"
+    ],
+    "outOfReach": [
+      "ABDownloadManager",
+      "Telegram",
+      "Playnite",
+      "Textify",
+      "SignalDesktop",
+      "Discord",
+      "Postman",
+      "Insomnia",
+      "BalenaEtcher",
+      "Spotify"
+    ]
+  },
   "applications": [
     {
       "reason": "WinGet offers it for one account only.",

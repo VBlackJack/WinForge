@@ -63,6 +63,7 @@ $script:RequiredFunctions = @(
     'Invoke-NativeCommandUtf8'
     'Resolve-DetectionProgram'
     'Resolve-DetectionPath'
+    'Test-ForAllUsersProofOnly'
     'Test-AppxPackageName'
     'Test-DetectionArgumentAllowed'
     'Test-DetectionRuleEvaluable'
@@ -144,8 +145,8 @@ function Test-AppInstalledParallel {
     $ruleEvaluated = Test-DetectionRuleEvaluable -Application $App
     if ($ruleEvaluated) {
         $detected = switch ($App.Detection.Method) {
-            'Registry' { Test-RegistryDetection -Detection $App.Detection }
-            'File' { Test-FileDetection -Detection $App.Detection }
+            'Registry' { Test-RegistryDetection -Detection $App.Detection -ForAllUsers:(Test-ForAllUsersProofOnly -Application $App) }
+            'File' { Test-FileDetection -Detection $App.Detection -ForAllUsers:(Test-ForAllUsersProofOnly -Application $App) }
             'Command' { Test-CommandDetection -Detection $App.Detection }
             'WindowsFeature' { Test-WindowsFeatureDetection -Detection $App.Detection }
             'WindowsCapability' { Test-WindowsCapabilityDetection -Detection $App.Detection }
@@ -208,9 +209,12 @@ function Test-RegistryDetection {
     #>
     [CmdletBinding()]
     [OutputType([bool])]
-    param([PSCustomObject]$Detection)
+    param(
+        [PSCustomObject]$Detection,
+        [switch]$ForAllUsers
+    )
 
-    return [bool](Resolve-DetectionPath -Detection $Detection -Method 'Registry')
+    return [bool](Resolve-DetectionPath -Detection $Detection -Method 'Registry' -ForAllUsers:$ForAllUsers)
 }
 
 function Test-FileDetection {
@@ -224,9 +228,12 @@ function Test-FileDetection {
     #>
     [CmdletBinding()]
     [OutputType([bool])]
-    param([PSCustomObject]$Detection)
+    param(
+        [PSCustomObject]$Detection,
+        [switch]$ForAllUsers
+    )
 
-    return [bool](Resolve-DetectionPath -Detection $Detection -Method 'File' -RequireDriveLetter)
+    return [bool](Resolve-DetectionPath -Detection $Detection -Method 'File' -RequireDriveLetter -ForAllUsers:$ForAllUsers)
 }
 
 function Test-CommandDetection {
