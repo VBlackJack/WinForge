@@ -239,6 +239,8 @@ Of the 58 applications that have only WinGet or the Microsoft Store, SYSTEM inst
 - Codex CLI, which needs another application delivered as a ZIP file.
 - Handy, which needs the Vulkan runtime, that WinGet does not offer for all users.
 
+Ten more have other sources, but those install them for the SYSTEM account only, where nobody can start them, or never end: Signal Desktop, Discord, Telegram, Playnite, Textify, AB Download Manager, Postman, Insomnia, balenaEtcher and Spotify (measured on Windows Server 2025 on 2026-12-24). A schedule no longer uses Chocolatey or direct download for them, nor for Notion, Tabby and Obsidian, which WinGet installs for all users. This goes by the application: another address that you give one of them in the catalog is not used by a schedule either.
+
 A schedule reports them as failed in the log, with the reason, unless Windows already has them. The run goes on and ends with code 1. Some applications finish at the next sign-in of each account: Windows packages, and GitHub Desktop, which installs itself then.
 
 For this, the PC needs App Installer (WinGet) 1.26.510 or later, which arrives after a first sign-in to Windows, and Visual C++ x64, which the schedule installs before the applications. SYSTEM usually does not see an application installed for one account only, a Store application included, unless Windows provides it to all accounts. The schedule then tries to install it for all users. When that works, the copy of the account stays. When it does not, the application is reported as failed, at each run. The **Sources** column of App Catalog shows the sources of each application.
@@ -246,6 +248,8 @@ For this, the PC needs App Installer (WinGet) 1.26.510 or later, which arrives a
 A schedule installs the whole `Base` profile (measured on Windows Server 2025 on 2026-12-24). The other supplied profiles have applications that it may not install:
 
 - WhatsApp Desktop, in `Office`, so also in `Gaming` and `Personnel`.
+- Signal Desktop, in `Office`, so also in `Gaming` and `Personnel`.
+- Discord, in `Gaming`, so also in `Personnel`.
 - Proton Drive, in `Personnel`, and Windows Terminal Preview, installed on Windows 11 ARM64 only, not on Windows Server 2025.
 - Windows Sandbox, in `Personnel` and `Enterprise`: Windows Home does not have it.
 - WiFi Analyzer, in `Diagnostic`: it comes only from the Store and is reported as failed on a physical PC. In a Hyper-V or VMware virtual machine or in Windows Sandbox, it is skipped.
@@ -268,7 +272,7 @@ New successful installations are recorded as they finish, including parallel ins
 
 Automatic rollback supports Winget and Chocolatey. A rollback never uninstalls a shared runtime (Visual C++, .NET Desktop Runtime, Java JRE): other programs may use it by then. It keeps it, says so, and removes the rest. Other installation methods remain listed for manual recovery. A partial failure keeps the failed entries for a later attempt and reports the number actually removed. An unreadable or unwritable recovery file raises an error; preserve the file and resolve the storage problem before retrying.
 
-The application has no rollback button. On the **Applications** page, select the applications you no longer want, then click **Uninstall Selected**. A plan applied with the [PowerShell workbench](DEPLOYMENT_WORKBENCH.md) can be rolled back alone, after a confirmation.
+The application has no rollback button. On the **Applications** page, select the applications you no longer want, then click **Uninstall Selected**. WinForge checks that each one is gone. If one is still detected after 20 seconds, it says so and counts it as skipped: its uninstaller may be waiting for a click in another window, the application may be running, or another copy may be installed, one for your account and one for the PC. A plan applied with the [PowerShell workbench](DEPLOYMENT_WORKBENCH.md) can be rolled back alone, after a confirmation.
 
 To remove at once everything the journal lists, open PowerShell as administrator in the WinForge folder, with the account that made the installations, and look at the list first:
 

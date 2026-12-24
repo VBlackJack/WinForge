@@ -231,6 +231,8 @@ Sur les 58 applications qui n'ont que WinGet ou le Microsoft Store, SYSTEM en a 
 - Codex CLI, qui a besoin d'une autre application livrée en fichier ZIP.
 - Handy, qui a besoin du runtime Vulkan, que WinGet ne propose pas pour tous les utilisateurs.
 
+Dix autres ont d'autres sources, mais celles-ci les installent pour le compte SYSTEM seulement, où personne ne peut les lancer, ou ne se terminent jamais : Signal Desktop, Discord, Telegram, Playnite, Textify, AB Download Manager, Postman, Insomnia, balenaEtcher et Spotify (mesuré sur Windows Server 2025 le 2026-12-24). Une planification n'utilise plus Chocolatey ni le téléchargement direct pour elles, ni pour Notion, Tabby et Obsidian, que WinGet installe pour tous les utilisateurs. La règle vaut pour l'application : une autre adresse que vous lui donnez dans le catalogue n'est pas utilisée non plus par une planification.
+
 Une planification les signale en échec dans le journal, avec la raison, sauf si Windows les a déjà. L'exécution continue et se termine avec le code 1. Certaines applications se terminent à la prochaine ouverture de session de chaque compte : les paquets Windows, et GitHub Desktop, qui s'installe alors.
 
 Pour cela, le PC doit avoir App Installer (WinGet) 1.26.510 ou plus récent, qui arrive après une première ouverture de session Windows, et Visual C++ x64, que la planification installe avant les applications. En général, SYSTEM ne voit pas une application installée pour un seul compte, application du Store comprise, sauf si Windows la fournit à tous les comptes. La planification essaie alors de l'installer pour tous les utilisateurs. Si elle y arrive, la copie du compte reste en place. Sinon, l'application est signalée en échec, à chaque exécution. La colonne **Sources** du catalogue indique les sources de chaque application.
@@ -238,6 +240,8 @@ Pour cela, le PC doit avoir App Installer (WinGet) 1.26.510 ou plus récent, qui
 Une planification installe tout le profil `Base` (mesuré sur Windows Server 2025 le 2026-12-24). Les autres profils fournis ont des applications qu'elle peut ne pas installer :
 
 - WhatsApp Desktop, dans `Office`, donc aussi dans `Gaming` et `Personnel`.
+- Signal Desktop, dans `Office`, donc aussi dans `Gaming` et `Personnel`.
+- Discord, dans `Gaming`, donc aussi dans `Personnel`.
 - Proton Drive, dans `Personnel`, ainsi que Windows Terminal Preview, installé sur Windows 11 ARM64 seulement, pas sur Windows Server 2025.
 - Windows Sandbox, dans `Personnel` et `Enterprise` : Windows Famille ne l'a pas.
 - WiFi Analyzer, dans `Diagnostic` : elle vient du Store seulement et est signalée en échec sur un PC physique. Dans une machine virtuelle Hyper-V ou VMware, ou dans Windows Sandbox, elle est ignorée.
@@ -260,7 +264,7 @@ Les nouvelles installations réussies sont enregistrées dès leur fin, y compri
 
 Le rollback automatique prend en charge Winget et Chocolatey. Il ne désinstalle jamais un runtime partagé (Visual C++, .NET Desktop Runtime, Java JRE) : d'autres programmes peuvent s'en servir entre-temps. Il le garde, le signale, et retire le reste. Les autres méthodes restent listées pour une récupération manuelle. Un échec partiel conserve les entrées en échec pour une tentative ultérieure et indique le nombre réellement désinstallé. Un fichier de reprise illisible ou impossible à écrire provoque une erreur ; conserver le fichier et résoudre le problème de stockage avant de réessayer.
 
-L'application n'a pas de bouton de rollback. Sur la page **Applications**, sélectionner les applications devenues inutiles, puis cliquer sur **Désinstaller la sélection**. Un plan appliqué avec l'[atelier PowerShell](DEPLOYMENT_WORKBENCH.fr.md) peut être annulé seul, après confirmation.
+L'application n'a pas de bouton de rollback. Sur la page **Applications**, sélectionner les applications devenues inutiles, puis cliquer sur **Désinstaller la sélection**. WinForge vérifie que chacune a disparu. Si l'une est encore détectée après 20 secondes, il le dit et la compte comme ignorée : son programme de désinstallation attend peut-être un clic dans une autre fenêtre, l'application est ouverte, ou une autre copie est installée, une pour votre compte et une pour le PC. Un plan appliqué avec l'[atelier PowerShell](DEPLOYMENT_WORKBENCH.fr.md) peut être annulé seul, après confirmation.
 
 Pour retirer en une fois tout ce que le journal liste, ouvrir PowerShell en administrateur dans le dossier de WinForge, avec le compte qui a fait les installations, et regarder d'abord la liste :
 

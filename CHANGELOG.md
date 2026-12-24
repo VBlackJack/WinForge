@@ -26,6 +26,9 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The save window refuses a new profile name that starts or ends with a dot, or ends with `.json`, and says why. Profiles already saved under such a name stay available.
 - A profile named "x.json" is no longer mistaken for the profile "x".
 - A schedule installs Brave for all users. Before, Chocolatey installed it for the SYSTEM account only: the schedule reported a success, and nobody could start it.
+- The same for Notion, Tabby and Obsidian, now installed for all users by WinGet. Signal Desktop, Discord, Telegram, Playnite, Textify, AB Download Manager, Postman, Insomnia, balenaEtcher and Spotify cannot be installed for all users: a schedule reports them as failed with the reason, instead of a false success or an installation that never ends, and WinForge names them before you create the schedule. A schedule created with an earlier version needs **Update**. The copy that SYSTEM alone has stays on the PC and no longer counts as installed.
+- WinForge no longer says that an application is uninstalled when it is still there. Some uninstallers, such as those of Handy, Vibe and Jan, wait for a click in another window: WinForge now checks for up to 20 seconds, says that the application is still detected, and counts it as skipped.
+- The application detects Slack and Teams, installed as Windows packages, without the help of WinGet.
 - Applying a profile names its applications that are not in the catalog. Before, the application ignored them without a word.
 - An interrupted update or uninstallation can be resumed when one of its applications has left the catalog: WinForge skips it, names it, and does the others.
 - The Start menu layout no longer takes one application for another because its name contains the other one, such as KeePass and KeePassXC.
