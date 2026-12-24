@@ -4,7 +4,21 @@
 
 ## v2026122402: acceptance on a disposable machine
 
-The result of v2026122402 is added here once it is published.
+Published on 2026-12-24. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51527635258) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51524806693) on commit `418eefc3b3bea90e00c989d1501a2f9030586b0e`, and that exact file was published. SHA256: `1B904F9D8375E933C0341A5ACD6336A952A1C4AC7361EFD163AA33CEA8ADE422`.
+
+| Part | Result |
+|---|---|
+| Engine | 41 checks of 41 |
+| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
+| Real scheduled deployment as SYSTEM, with PowerShell 7 and Chocolatey | 14 checks of 14 |
+| Real scheduled deployment as SYSTEM, without them | 22 checks of 22 |
+| Application, upgrade from the published v2026122401 included | 9 tests of 9 |
+
+SYSTEM installed LocalSend, which only WinGet provides, for all users in both cases. The screenshots of the main pages were looked at in both languages.
+
+The schedules of v2026122401 passed the [schedule tests](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) on Windows Server and on Windows 11 ARM64. These tests were not run again for this version.
+
+Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10, Windows 11 x64. The command line was tested with `-ExecutionPolicy Bypass`.
 
 The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, engine and application. The engine job runs twice, the second time without PowerShell 7. Each run has its own disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
 
