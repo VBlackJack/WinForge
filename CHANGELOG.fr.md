@@ -6,6 +6,12 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Corrigé
+
+- Un nom de profil avec un point, comme "Dev 1.2", fonctionne partout : en ligne de commande, dans le menu console, dans les planifications et dans l'API. Avant, l'application enregistrait un tel profil et le reste le refusait. L'API accepte aussi les espaces et les lettres accentuées.
+- La fenêtre d'enregistrement refuse un nouveau nom de profil qui commence ou finit par un point, ou qui se termine par `.json`, et dit pourquoi. Les profils déjà enregistrés sous un tel nom restent disponibles.
+- Un profil nommé "x.json" n'est plus confondu avec le profil "x".
+
 ## [2026122403] - 2026-12-24
 
 ### Ajouté
