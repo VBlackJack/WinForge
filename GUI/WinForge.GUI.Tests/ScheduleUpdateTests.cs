@@ -784,7 +784,8 @@ public sealed class ScheduleUpdateTests
 
                 Color under = Assert.IsType<SolidColorBrush>(list.Background).Color;
                 Color selection = Assert.IsType<SolidColorBrush>(row.Background).Color;
-                byte Mix(byte front, byte back) => (byte)Math.Round(((front * selection.A) + (back * (255 - selection.A))) / 255.0);
+                double opacity = selection.A / 255.0;
+                byte Mix(byte front, byte back) => (byte)Math.Round((front * opacity) + (back * (1 - opacity)));
                 Color background = Color.FromRgb(Mix(selection.R, under.R), Mix(selection.G, under.G), Mix(selection.B, under.B));
                 Color foreground = Assert.IsType<SolidColorBrush>(text.Foreground).Color;
                 AssertReadable(theme.Name, foreground, background);
@@ -812,7 +813,7 @@ public sealed class ScheduleUpdateTests
             SettingsView view = Realize(page, 900);
             DataGrid list = Assert.IsType<DataGrid>(view.FindName("ScheduleList"));
 
-            Button corner = Visuals(list).OfType<Button>().Single(button => button.Command == DataGrid.SelectAllCommand);
+            Button corner = Visuals(list).OfType<Button>().Single(button => ReferenceEquals(button.Command, DataGrid.SelectAllCommand));
             Assert.Equal(0, VisualTreeHelper.GetChildrenCount(corner));
             Assert.False(corner.Focusable);
 
