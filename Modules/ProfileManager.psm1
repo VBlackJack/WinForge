@@ -685,6 +685,26 @@ function Resolve-ProfileInheritance {
     return , $result
 }
 
+function Write-MissingApplication {
+    <#
+    .SYNOPSIS
+        Warns about an AppId the catalogue does not have, saying why when WinForge removed it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$AppId
+    )
+
+    $removed = Get-RemovedApplication -AppId $AppId
+    $message = if ($removed) {
+        Get-LogString -Key 'profile.applications.removed' -Parameters @{ Name = $removed.Name; Description = $removed.Description }
+    } else {
+        Get-LogString -Key 'profile.applications.not_found_in_db' -Parameters @{ AppId = $AppId }
+    }
+    Write-Status -Message $message -Level 'Warning'
+}
+
 function Resolve-ApplicationReference {
     <#
     .SYNOPSIS
@@ -714,7 +734,7 @@ function Resolve-ApplicationReference {
         if ($script:UseAppDatabase) {
             $dbApp = Get-ApplicationById -AppId $AppReference
             if ($null -eq $dbApp) {
-                Write-Status -Message (Get-LogString -Key 'profile.applications.not_found_in_db' -Parameters @{ AppId = $AppReference }) -Level 'Warning'
+                Write-MissingApplication -AppId $AppReference
                 return $null
             }
             return ConvertTo-ProfileApplication -App $dbApp
@@ -729,7 +749,7 @@ function Resolve-ApplicationReference {
         if ($script:UseAppDatabase) {
             $dbApp = Get-ApplicationById -AppId $AppReference.AppId
             if ($null -eq $dbApp) {
-                Write-Status -Message (Get-LogString -Key 'profile.applications.not_found_in_db' -Parameters @{ AppId = $AppReference.AppId }) -Level 'Warning'
+                Write-MissingApplication -AppId $AppReference.AppId
                 return $null
             }
 

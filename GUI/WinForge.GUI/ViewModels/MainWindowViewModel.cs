@@ -278,8 +278,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                         BatchOperationKind.Uninstall => RunningOperation.Uninstall,
                         _ => RunningOperation.Install
                     };
-                    await AppsViewModel.ResumeBatchAsync(latest);
-                    await _batchResumeService.DeleteCheckpointAsync(latest.BatchId);
+                    await AppsViewModel.ResumeAndSettleAsync(latest, _batchResumeService);
                 }
                 catch (Exception ex)
                 {

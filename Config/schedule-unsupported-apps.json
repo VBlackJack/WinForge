@@ -1,5 +1,5 @@
 {
-  "measuredOn": "2026-12-23",
+  "measuredOn": "2026-12-24",
   "applications": [
     {
       "reason": "WinGet offers it for one account only.",
@@ -9,13 +9,16 @@
         "GoogleAntigravityIDE",
         "Ollama",
         "Msty",
-        "Poe"
+        "Poe",
+        "FlowLauncher",
+        "Jan",
+        "Vibe",
+        "QuickLook"
       ]
     },
     {
       "reason": "Delivered as a ZIP file, which WinGet cannot extract for SYSTEM.",
       "ids": [
-        "MicrosoftAIShell",
         "FullEventLogView",
         "HashMyFiles",
         "LastActivityView",
@@ -28,6 +31,12 @@
         "WhatIsHang",
         "WifiInfoView",
         "WirelessNetworkWatcher"
+      ]
+    },
+    {
+      "reason": "Depends on the Vulkan runtime, which has no installer for all users.",
+      "ids": [
+        "Handy"
       ]
     },
     {

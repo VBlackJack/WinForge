@@ -70,6 +70,7 @@ Import-Module -Name (Join-Path $script:RepositoryRoot 'Core\ChocolateyTrust.psm1
 
 # Use $script:ModuleRoot for consistent path resolution
 $Script:DatabasePath = Join-Path $script:RepositoryRoot 'Apps\Database\applications.json'
+$Script:RemovedApplicationsPath = Join-Path $script:RepositoryRoot 'Config\removed-applications.json'
 $Script:DatabaseCache = $null
 $Script:DatabaseLastModified = $null
 $Script:FileWatcher = $null
@@ -282,6 +283,89 @@ function Get-ApplicationById {
     $app | Add-Member -NotePropertyName "AppId" -NotePropertyValue $AppId -Force
 
     return $app
+}
+
+<#
+.SYNOPSIS
+    Reads what is known of an application the catalogue no longer offers
+.DESCRIPTION
+    To call only after a catalogue miss: a catalogue the user changed or imported may still
+    hold the entry. A catalogue that cannot be read makes every lookup miss, so nothing is
+    given then. An identifier that is not listed, an absent file and a file that cannot
+    be read all give nothing, so that the caller keeps its generic message. The replacement
+    is only reported, never substituted.
+.PARAMETER AppId
+    Identifier that was not found in the catalogue
+.PARAMETER Path
+    List to read, Config\removed-applications.json by default
+.OUTPUTS
+    [PSCustomObject] AppId, Name, Reason (code), Replacement (display name or empty),
+    Description (English sentence part: reason and replacement), or nothing
+.EXAMPLE
+    Get-RemovedApplication -AppId 'FileZilla'
+#>
+function Get-RemovedApplication {
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$AppId,
+
+        [Parameter()]
+        [string]$Path = $Script:RemovedApplicationsPath
+    )
+
+    $database = Get-ApplicationDatabase -ErrorAction SilentlyContinue
+    if ($null -eq $database -or -not $database.PSObject.Properties['Applications'] -or
+        @($database.Applications.PSObject.Properties).Count -eq 0) {
+        return
+    }
+
+    try {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+            return
+        }
+        $list = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        $property = $list.applications.PSObject.Properties[$AppId]
+        if ($null -eq $property) {
+            return
+        }
+        $entry = $property.Value
+        $name = [string]$entry.name
+        $reason = [string]$entry.reason
+        $replacementId = if ($entry.PSObject.Properties['replacement']) { [string]$entry.replacement } else { '' }
+    }
+    catch {
+        Write-Verbose "Removed application list not readable: $($_.Exception.Message)"
+        return
+    }
+
+    # An unknown code has no text to show
+    $reasonText = Get-LogString -Key "removedApplications.reason.$reason" -DefaultValue ' '
+    if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($reasonText)) {
+        return
+    }
+
+    $replacement = ''
+    if ($replacementId) {
+        $replacement = $replacementId
+        if ($database.Applications.PSObject.Properties[$replacementId]) {
+            $replacement = [string]$database.Applications.$replacementId.Name
+        }
+    }
+
+    $description = $reasonText
+    if ($replacement) {
+        $description = Get-LogString -Key 'removedApplications.withReplacement' -Parameters @{ Reason = $reasonText; Replacement = $replacement }
+    }
+
+    return [PSCustomObject]@{
+        AppId = $property.Name
+        Name = $name
+        Reason = $reason
+        Replacement = $replacement
+        Description = $description
+    }
 }
 
 <#
@@ -2114,6 +2198,7 @@ function Export-ApplicationsToFile {
 Export-ModuleMember -Function @(
     'Get-ApplicationDatabase',
     'Get-ApplicationById',
+    'Get-RemovedApplication',
     'Test-SharedRuntimeApplication',
     'Get-AllApplications',
     'Search-Applications',

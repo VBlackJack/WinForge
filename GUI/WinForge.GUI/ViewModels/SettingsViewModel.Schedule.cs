@@ -78,24 +78,57 @@ public partial class SettingsViewModel
         {
             DeploymentProfileModel profile = await _powerShellBridge.GetResolvedProfileAsync(profileName);
             List<ApplicationModel> catalogue = await _powerShellBridge.GetAllApplicationsAsync();
-            IReadOnlySet<string> listed = await ScheduleCoverage.ReadListedAsync(_powerShellBridge.RepositoryRoot);
+            string? missing = await RemovedApplications.DescribeMissingAsync(
+                profile.Applications.Select(application => application.AppId),
+                catalogue,
+                _powerShellBridge.RepositoryRoot,
+                _logger);
+            string? outOfReach = await DescribeOutOfReachAsync(profileName, profile, catalogue);
 
             // An answer for a profile no longer chosen is of no use
             if (request == _scheduleWarningRequest)
             {
-                ScheduleWarning = DescribeOutOfReach(
-                    ScheduleCoverage.NamesOutOfReach(profile.Applications, catalogue, listed));
+                string?[] warnings =
+                [
+                    outOfReach,
+                    missing is null
+                        ? null
+                        : Resources.Resources.RemovedApp_Notice_Schedule + Environment.NewLine + missing
+                ];
+                string warning = string.Join(Environment.NewLine, warnings.Where(text => text != null));
+                ScheduleWarning = warning.Length == 0 ? null : warning;
             }
         }
         catch (Exception ex) when (IsReadFailure(ex))
         {
-            _logger.LogWarning($"Could not tell what a schedule of '{profileName}' cannot install: {ex.Message}");
+            LogScheduleWarningFailure(profileName, ex);
             if (request == _scheduleWarningRequest)
             {
                 ScheduleWarning = null;
             }
         }
     }
+
+    // An unreadable list leaves the other warnings of the form
+    private async Task<string?> DescribeOutOfReachAsync(
+        string profileName,
+        DeploymentProfileModel profile,
+        IReadOnlyList<ApplicationModel> catalogue)
+    {
+        try
+        {
+            IReadOnlySet<string> listed = await ScheduleCoverage.ReadListedAsync(_powerShellBridge.RepositoryRoot);
+            return DescribeOutOfReach(ScheduleCoverage.NamesOutOfReach(profile.Applications, catalogue, listed));
+        }
+        catch (Exception ex) when (IsReadFailure(ex))
+        {
+            LogScheduleWarningFailure(profileName, ex);
+            return null;
+        }
+    }
+
+    private void LogScheduleWarningFailure(string profileName, Exception ex) =>
+        _logger.LogWarning($"Could not tell what a schedule of '{profileName}' cannot install: {ex.Message}");
 
     // A file or data that cannot be read: profile, catalogue or list, and what is in them
     private static bool IsFileOrDataFailure(Exception ex) =>

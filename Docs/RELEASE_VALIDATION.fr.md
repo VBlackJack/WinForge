@@ -155,7 +155,7 @@ le paquet publié du candidat non publié.
 ## Limites
 
 - Les preuves sont propres à chaque paquet. Ni les résultats en VM ci-dessous ni le
-  workflow de recette ne certifient les 204 applications du catalogue. LDPlayer, Windsurf
+  workflow de recette ne certifient les 210 applications du catalogue. LDPlayer, Windsurf
   et Perplexity ont quitté le catalogue.
 - Le rollback désinstalle seulement les nouveaux paquets pris en charge. Il ne
   restaure ni anciennes versions ni configuration Windows.

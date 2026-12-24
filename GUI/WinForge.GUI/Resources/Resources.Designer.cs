@@ -1161,4 +1161,32 @@ public class Resources
     public static string ScheduledDeployment_MissingPowerShellPast => ResourceManager.GetString("ScheduledDeployment_MissingPowerShellPast", resourceCulture);
     public static string ScheduledDeployment_LastRun_Queued => ResourceManager.GetString("ScheduledDeployment_LastRun_Queued", resourceCulture);
     public static string ScheduledDeployment_LastRun_Error => ResourceManager.GetString("ScheduledDeployment_LastRun_Error", resourceCulture);
+
+    public static string RemovedApp_Sentence => ResourceManager.GetString("RemovedApp_Sentence", resourceCulture);
+
+    public static string RemovedApp_SentenceWithReason => ResourceManager.GetString("RemovedApp_SentenceWithReason", resourceCulture);
+
+    public static string RemovedApp_Replacement => ResourceManager.GetString("RemovedApp_Replacement", resourceCulture);
+
+    public static string RemovedApp_Unknown => ResourceManager.GetString("RemovedApp_Unknown", resourceCulture);
+
+    public static string RemovedApp_Reason_Discontinued => ResourceManager.GetString("RemovedApp_Reason_Discontinued", resourceCulture);
+
+    public static string RemovedApp_Reason_InstallerOffers => ResourceManager.GetString("RemovedApp_Reason_InstallerOffers", resourceCulture);
+
+    public static string RemovedApp_Reason_NotNeeded => ResourceManager.GetString("RemovedApp_Reason_NotNeeded", resourceCulture);
+
+    public static string RemovedApp_More => ResourceManager.GetString("RemovedApp_More", resourceCulture);
+
+    public static string RemovedApp_Notice_Profile => ResourceManager.GetString("RemovedApp_Notice_Profile", resourceCulture);
+
+    public static string RemovedApp_Notice_Schedule => ResourceManager.GetString("RemovedApp_Notice_Schedule", resourceCulture);
+
+    public static string RemovedApp_Notice_Resume => ResourceManager.GetString("RemovedApp_Notice_Resume", resourceCulture);
+
+    public static string RemovedApp_Notice_ResumeNothing => ResourceManager.GetString("RemovedApp_Notice_ResumeNothing", resourceCulture);
+
+    public static string RemovedApp_Notice_BatchKept => ResourceManager.GetString("RemovedApp_Notice_BatchKept", resourceCulture);
+
+    public static string RemovedApp_Notice_Import => ResourceManager.GetString("RemovedApp_Notice_Import", resourceCulture);
 }

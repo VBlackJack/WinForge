@@ -120,7 +120,6 @@ Describe 'Catalogue detection rules' {
         $discontinued = @($script:Applications | Where-Object {
             [string](Get-RuleValue $_.Value 'KnownIssues') -like 'Discontinued:*'
         } | ForEach-Object { $_.Name })
-        $discontinued.Count | Should -BeGreaterThan 0
         $invalid = @(foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:RepositoryRoot 'Profiles') -Filter '*.json') {
             $deployment = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($appId in @($deployment.Applications | Where-Object { $_ -is [string] })) {
@@ -163,19 +162,9 @@ Describe 'Wizard catalogue' {
     }
 }
 
-Describe 'Catalogue .NET Framework rule' {
-    It 'Accepts the 4.8.1 release number or a higher one' {
-        $rule = $script:Database.Applications.DotNetFramework48.Detection
-        $rule.MinimumValue | Should -Be 533320
-        $rule.PSObject.Properties['ExpectedValue'] | Should -BeNullOrEmpty
-    }
-}
-
 Describe 'Catalogue rules that survive another drive or a per-user install' {
     It '<Id> reads its uninstall key in the machine, 32-bit and user views' -ForEach @(
         @{ Id = 'BattleNet'; Key = 'Battle.net' }
-        @{ Id = 'FileZilla'; Key = 'FileZilla Client' }
-        @{ Id = 'ProcessHacker'; Key = 'Process_Hacker2_is1' }
         @{ Id = 'MusicBee'; Key = 'MusicBee' }
     ) {
         $rule = $script:Database.Applications.$Id.Detection

@@ -10,12 +10,15 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - New supplied profile **Diagnostic**: HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control and Recuva. It inherits no other profile.
 - The catalog has PdfCraft, an open source PDF reader and editor. It is an early (alpha) version.
+- 15 more open source applications in the catalog, from WinGet: NAPS2, Joplin, Handy, Vibe, Shotcut, Subtitle Edit, Krita, darktable, Bulk Crap Uninstaller, Flow Launcher, QuickLook, Cryptomator, Jan, Bruno and VSCodium. A schedule cannot install Handy, Vibe, Flow Launcher, QuickLook and Jan, and says so.
 
 ### Changed
 
 - The **Base** profile is now the minimum after a fresh Windows, 10 applications instead of 30: Visual C++ (x64 and x86), .NET Desktop Runtime 10, 7-Zip, VLC, PdfCraft, Firefox, Brave, Notepad++ and PowerToys. Chrome, Paint.NET and ShareX go to **Office**, Chrome and Windows Sandbox to **Enterprise**, and MPC-HC, FastStone Image Viewer, Everything, KeePassXC, WinAero Tweaker, Windows Terminal Preview, WizTree, LockHunter and Windows Sandbox to **Personnel**. Quick Assist, Windows Terminal, Malwarebytes and Autoruns are in no supplied profile, and stay in the catalog.
 - The application keeps the copies of the supplied profiles made at its first start, so an update does not change them. To get the new ones, close WinForge and move the five old files together out of `%LOCALAPPDATA%\WinForge\Profiles`. The command line uses the new ones at once. A profile of your own that inherits **Base** then installs the shorter list.
 - A rollback never uninstalls a shared runtime (Visual C++, .NET Desktop Runtime, Java JRE): other programs may use it by then. It keeps it, says so, and removes the rest.
+- Nine applications leave the catalog. Azure Data Studio, Hyper, AI Shell, Process Hacker and YubiKey Manager are no longer developed, ImgBurn and FileZilla add offers to their installer, .NET Framework 4.8 is already in Windows 11, and Microsoft PC Manager repeats Windows settings. An application already installed stays on the PC, but WinForge no longer shows, updates or uninstalls it: use the Windows settings.
+- A profile of your own, a selection or a schedule that names one of the nine says so, with the reason and the application to use instead, if there is one. WinForge replaces nothing by itself, and installs the rest. A schedule created earlier goes on with its own list, until you create it again.
 
 ### Fixed
 
@@ -23,6 +26,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - The save window refuses a new profile name that starts or ends with a dot, or ends with `.json`, and says why. Profiles already saved under such a name stay available.
 - A profile named "x.json" is no longer mistaken for the profile "x".
 - A schedule installs Brave for all users. Before, Chocolatey installed it for the SYSTEM account only: the schedule reported a success, and nobody could start it.
+- Applying a profile names its applications that are not in the catalog. Before, the application ignored them without a word.
+- An interrupted update or uninstallation can be resumed when one of its applications has left the catalog: WinForge skips it, names it, and does the others.
+- The Start menu layout no longer takes one application for another because its name contains the other one, such as KeePass and KeePassXC.
+- The offline page `Tools/ProfileCreator.html` no longer runs code hidden in an imported profile, names the applications it ignores, and accepts their identifiers in upper or lower case.
 
 ## [2026122403] - 2026-12-24
 

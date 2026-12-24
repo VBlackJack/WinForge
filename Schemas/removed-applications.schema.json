@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "https://winforge.local/schemas/removed-applications.schema.json",
+  "title": "WinForge Removed Applications",
+  "description": "Applications the catalogue no longer offers, read only after a catalogue miss",
+  "type": "object",
+  "required": ["applications"],
+  "additionalProperties": false,
+  "properties": {
+    "applications": {
+      "type": "object",
+      "description": "Removed applications by AppId",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "enum": ["discontinued", "installer_offers", "not_needed"] },
+          "replacement": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}
