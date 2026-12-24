@@ -6,6 +6,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122402] - 2026-12-24
+
 ### Fixed
 
 - With the deployment workbench or your own scripts, in Windows PowerShell without administrator rights, an application installed by direct download is no longer reported as failed when its installer succeeded. An installer without its own arguments was also started again, up to four more times, with other silent switches.

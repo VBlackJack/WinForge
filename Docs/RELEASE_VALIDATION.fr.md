@@ -2,23 +2,9 @@
 
 [English](RELEASE_VALIDATION.md)
 
-## v2026122401 : recette sur une machine jetable
+## v2026122402 : recette sur une machine jetable
 
-Publiée le 2026-12-24. L'[exécution de la recette](https://github.com/VBlackJack/WinForge/actions/runs/51505700067) a testé le ZIP construit par l'[exécution de l'étiquette](https://github.com/VBlackJack/WinForge/actions/runs/51503317634) sur le commit `7e043c909d0f1f098c2864f8968f1938716c2e4f`, et c'est ce fichier exact qui a été publié. SHA256 : `B805C513975C43AC2225BDC36EC31D21D073E65D5A7BCE652DDBF6B7088279EE`.
-
-| Partie | Résultat |
-|---|---|
-| Moteur | 41 contrôles sur 41 |
-| Installation, mise à jour, retour arrière partiel, tâche SYSTEM | 4 scénarios sur 4 |
-| Vrai déploiement planifié sous SYSTEM, avec PowerShell 7 et Chocolatey | 14 contrôles sur 14 |
-| Vrai déploiement planifié sous SYSTEM, sans eux | 22 contrôles sur 22 |
-| Application, dont la mise à jour depuis la v2026122301 publiée | 9 tests sur 9 |
-
-SYSTEM a installé LocalSend, que seul WinGet fournit, pour tous les utilisateurs dans les deux cas. Les captures des pages principales ont été regardées dans les deux langues.
-
-Avant la fabrication de ce ZIP, avec le même code des planifications, les [essais des planifications](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) ont réussi sur Windows Server et sur Windows 11 ARM64, dont un Chocolatey qui ne finit jamais et que WinForge arrête au bout de 10 minutes.
-
-Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10, Windows 11 x64. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
+Le résultat de v2026122402 est ajouté ici après sa publication.
 
 Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, moteur et application. Le travail du moteur s'exécute deux fois, la seconde sans PowerShell 7. Chaque exécution a sa propre machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
 
@@ -56,6 +42,24 @@ La seconde exécution du travail du moteur retire 7-Zip, PowerShell 7 et Chocola
 - Mise à niveau, sur des fichiers écrits : le test écrit des réglages et un profil personnel comme la version v2026090801 les écrit, puis démarre le paquet. La langue, le thème, la taille de fenêtre, les installations parallèles, la colonne masquée et le profil sont conservés.
 - Mise à niveau depuis la release précédente : le job télécharge la dernière release publiée, contrôle son ZIP avec son fichier `.sha256` et l'empreinte donnée par GitHub, et note le tag et le SHA256 dans `previous-version.json`. Sur des données utilisateur vides, cette version s'exécute réellement : boîte de premier démarrage fermée, thème, langue et installations parallèles modifiés, profil personnel enregistré à partir de trois applications, fenêtre déplacée et redimensionnée. Le paquet démarre ensuite sur les mêmes données : ces choix sont conservés, le profil sélectionne les mêmes applications (celles que le nouveau catalogue contient encore), son fichier est inchangé et aucune boîte de dialogue n'apparaît.
 - Captures des sept pages, en anglais et en français, à deux largeurs (par défaut et 900). Le test prouve que chaque page s'ouvre ; les images sont relues par une personne.
+
+## Référence historique : v2026122401
+
+Publiée le 2026-12-24. L'[exécution de la recette](https://github.com/VBlackJack/WinForge/actions/runs/51505700067) a testé le ZIP construit par l'[exécution de l'étiquette](https://github.com/VBlackJack/WinForge/actions/runs/51503317634) sur le commit `7e043c909d0f1f098c2864f8968f1938716c2e4f`, et c'est ce fichier exact qui a été publié. SHA256 : `B805C513975C43AC2225BDC36EC31D21D073E65D5A7BCE652DDBF6B7088279EE`.
+
+| Partie | Résultat |
+|---|---|
+| Moteur | 41 contrôles sur 41 |
+| Installation, mise à jour, retour arrière partiel, tâche SYSTEM | 4 scénarios sur 4 |
+| Vrai déploiement planifié sous SYSTEM, avec PowerShell 7 et Chocolatey | 14 contrôles sur 14 |
+| Vrai déploiement planifié sous SYSTEM, sans eux | 22 contrôles sur 22 |
+| Application, dont la mise à jour depuis la v2026122301 publiée | 9 tests sur 9 |
+
+SYSTEM a installé LocalSend, que seul WinGet fournit, pour tous les utilisateurs dans les deux cas. Les captures des pages principales ont été regardées dans les deux langues.
+
+Avant la fabrication de ce ZIP, avec le même code des planifications, les [essais des planifications](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) ont réussi sur Windows Server et sur Windows 11 ARM64, dont un Chocolatey qui ne finit jamais et que WinForge arrête au bout de 10 minutes.
+
+Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10, Windows 11 x64. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
 
 ## Référence historique : v2026122301
 

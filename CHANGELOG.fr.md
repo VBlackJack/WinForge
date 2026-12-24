@@ -6,6 +6,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+## [2026122402] - 2026-12-24
+
 ### Corrigé
 
 - Avec l'atelier de déploiement ou vos propres scripts, dans Windows PowerShell sans droits administrateur, une application installée par téléchargement direct n'est plus signalée en échec quand son installateur a réussi. Un installateur sans arguments propres était aussi relancé, jusqu'à quatre fois de plus, avec d'autres options silencieuses.
