@@ -133,6 +133,10 @@ public sealed class WinForgeUpgradeAcceptanceTests
         WaitForSetting("languageCode", "fr");
         _output.WriteLine(app.CaptureWindow("upgrade-previous-settings"));
 
+        // The next start opens the last page used, and the check of the new version begins on the dashboard
+        app.NavigateByAutomationId("NavDashboard");
+        app.WaitForElementByAutomationId("PageDashboard", PageTimeout);
+
         app.Close();
         AssertNoApplicationRuns();
         return saved;
