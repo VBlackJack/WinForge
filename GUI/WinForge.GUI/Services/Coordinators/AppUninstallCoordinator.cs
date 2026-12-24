@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Collections.Concurrent;
 using WinForge.GUI.Models;
 using WinForge.GUI.Resources;
 using WinForge.GUI.Services.Coordinators.Internal;
@@ -65,11 +66,14 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             new BatchOptions(ForceUpdate: false),
             cancellationToken).ConfigureAwait(false);
 
+        // Kept aside: such a row takes its status back, so a cancelled batch cannot read it there.
+        ConcurrentQueue<string> remaining = new();
+
         try
         {
             IReadOnlyList<AppUninstallItemResult> itemResults = await runner.RunAsync(
                 apps,
-                UninstallApplicationAsync,
+                (app, token) => UninstallApplicationAsync(app, remaining, token),
                 app => app,
                 progress,
                 cancellationToken,
@@ -77,7 +81,8 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
                     _resumeService.AppendCompletedAsync(batchId, app.AppId, ToOutcome(result.Status), token))
                 .ConfigureAwait(false);
 
-            if (itemResults.Any(result => result.Status == AppUninstallItemStatus.Uninstalled))
+            // An uninstaller still open may remove its application at any moment.
+            if (!remaining.IsEmpty || itemResults.Any(result => result.Status == AppUninstallItemStatus.Uninstalled))
             {
                 await InvalidateUpdateCacheBestEffortAsync().ConfigureAwait(false);
             }
@@ -85,14 +90,26 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             // Mark with CancellationToken.None: once we reach this point the batch is
             // logically finished, the transition to Completed should not be cancellable.
             await _resumeService.MarkBatchCompletedAsync(batchId, CancellationToken.None).ConfigureAwait(false);
-            return BuildResult(apps.Count, itemResults, cancellationToken.IsCancellationRequested);
+            return BuildResult(apps.Count, itemResults, cancellationToken.IsCancellationRequested)
+                with { StillPresentCount = remaining.Count };
         }
         catch (OperationCanceledException)
         {
             // Graceful user cancellation; mark complete so the user is not re-prompted.
             // A real crash would bypass this catch and leave InProgress in the file.
             await _resumeService.MarkBatchCompletedAsync(batchId, CancellationToken.None).ConfigureAwait(false);
-            return BuildResultFromCurrentState(apps, WasCancelled: true);
+            if (!remaining.IsEmpty)
+            {
+                await InvalidateUpdateCacheBestEffortAsync().ConfigureAwait(false);
+            }
+
+            AppUninstallResult cancelled = BuildResultFromCurrentState(apps, WasCancelled: true);
+            return cancelled with
+            {
+                SkippedCount = cancelled.SkippedCount + remaining.Count,
+                Notices = remaining.ToList(),
+                StillPresentCount = remaining.Count
+            };
         }
     }
 
@@ -106,6 +123,7 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
 
     private async Task<AppUninstallItemResult> UninstallApplicationAsync(
         ApplicationModel app,
+        ConcurrentQueue<string> remaining,
         CancellationToken cancellationToken)
     {
         try
@@ -113,6 +131,8 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             await _pauseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
+            ApplicationStatus previousStatus = app.Status;
+            bool wasUpdatable = InstalledState.IsUpdatable(app);
             app.Status = ApplicationStatus.Uninstalling;
             app.StatusMessage = Resources.Resources.Status_Uninstalling;
 
@@ -121,6 +141,15 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
                 progress => app.StatusMessage = progress).ConfigureAwait(false);
 
             app.LogOutput = result.Logs;
+
+            if (result.StillPresent)
+            {
+                string notice = result.Notice ?? result.Message;
+                RestoreStatus(app, previousStatus, wasUpdatable);
+                app.StatusMessage = notice;
+                remaining.Enqueue(notice);
+                return AppUninstallItemResult.Skipped(notice);
+            }
 
             if (result.Success)
             {
@@ -147,6 +176,19 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             app.ErrorMessage = ex.Message;
             return AppUninstallItemResult.Failed();
         }
+    }
+
+    // A retry is not failed any more: left as such, it would be counted and listed with its old error.
+    private static void RestoreStatus(ApplicationModel app, ApplicationStatus previous, bool wasUpdatable)
+    {
+        if (previous != ApplicationStatus.Failed)
+        {
+            app.Status = previous;
+            return;
+        }
+
+        app.Status = wasUpdatable ? ApplicationStatus.UpdateAvailable : ApplicationStatus.Installed;
+        app.ErrorMessage = null;
     }
 
     private AppOperationRunner CreateRunner()
@@ -208,6 +250,6 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
     {
         public static AppUninstallItemResult Uninstalled(string? notice) => new(AppUninstallItemStatus.Uninstalled, notice);
         public static AppUninstallItemResult Failed() => new(AppUninstallItemStatus.Failed);
-        public static AppUninstallItemResult Skipped() => new(AppUninstallItemStatus.Skipped);
+        public static AppUninstallItemResult Skipped(string? notice = null) => new(AppUninstallItemStatus.Skipped, notice);
     }
 }

@@ -153,11 +153,11 @@ public partial class AppsViewModel
             {
                 LastDeploymentResult = DeploymentResult.Cancelled;
             }
-            else if (FailedCount == 0)
+            else if (FailedCount == 0 && result.StillPresentCount == 0)
             {
                 LastDeploymentResult = DeploymentResult.Success;
             }
-            else if (SuccessCount > 0)
+            else if (SuccessCount > 0 || FailedCount == 0)
             {
                 LastDeploymentResult = DeploymentResult.PartialSuccess;
             }
@@ -227,7 +227,8 @@ public partial class AppsViewModel
             failed,
             result?.SkippedCount ?? Math.Max(0, apps.Count - succeeded - failed),
             result?.WasCancelled ?? cancelled,
-            Stopwatch.GetElapsedTime(startTimestamp)));
+            Stopwatch.GetElapsedTime(startTimestamp),
+            result?.StillPresentCount ?? 0));
     }
 
     private void ApplyUninstallProgress(AppOperationProgress progress)

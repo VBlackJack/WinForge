@@ -29,7 +29,8 @@ public sealed record BatchSummary(
     int Failed,
     int Skipped,
     bool WasCancelled,
-    TimeSpan Duration)
+    TimeSpan Duration,
+    int StillPresent = 0)
 {
     /// <summary>
     /// Overall result shown to the user and written to the history.
@@ -37,7 +38,8 @@ public sealed record BatchSummary(
     public DeploymentResult Result => WasCancelled
         ? DeploymentResult.Cancelled
         : Failed == 0
-            ? DeploymentResult.Success
+            // An application still there makes a batch neither a success nor a failure
+            ? StillPresent == 0 ? DeploymentResult.Success : DeploymentResult.PartialSuccess
             : Succeeded > 0 ? DeploymentResult.PartialSuccess : DeploymentResult.Failed;
 
     /// <summary>

@@ -40,6 +40,12 @@ public class InstallResult : IValidatableObject
     /// </summary>
     public string? Notice { get; init; }
 
+    /// <summary>
+    /// Whether an uninstall command returned success while the application is still
+    /// detected. Neither a success nor a failure: the uninstaller may not have finished.
+    /// </summary>
+    public bool StillPresent { get; init; }
+
     /// <summary>Full installation log output.</summary>
     public string Logs { get; init; } = string.Empty;
 
@@ -114,6 +120,22 @@ public class InstallResult : IValidatableObject
             Success = false,
             Message = message,
             Logs = logs
+        };
+    }
+
+    /// <summary>
+    /// Creates the result of an uninstall the application is still detected after.
+    /// </summary>
+    public static InstallResult Remaining(string notice, string logs, string method)
+    {
+        return new InstallResult
+        {
+            StillPresent = true,
+            Message = notice,
+            Notice = notice,
+            Logs = logs,
+            Method = method,
+            MethodType = method.ToInstallationMethod()
         };
     }
 

@@ -38,11 +38,24 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
     private const string DetectionCommandPropertyName = "Command";
     private const string DetectionVersionRegexPropertyName = "VersionRegex";
     private const string DetectionMethodCommand = "Command";
+    private const string DetectionMethodFile = "File";
+    private const string DetectionMethodRegistry = "Registry";
     private const string PrerequisiteTag = "prerequisite";
     private const string RuntimeBaseTag = "runtime-base";
+    private const string RuntimeTag = "runtime";
     private const string EndOfSupportPropertyName = "EndOfSupport";
     private const string EndOfSupportFormat = "yyyy-MM-dd";
     private static readonly TimeSpan DetectionRegexTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// An uninstaller may remove its program a few seconds after the command returned:
+    /// how often and how long the detection rule is asked again.
+    /// </summary>
+    private static readonly TimeSpan RemovalPollInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan RemovalTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long WinGet may run before the row says that a window may be waiting.</summary>
+    private static readonly TimeSpan UninstallHintDelay = TimeSpan.FromSeconds(60);
 
     /// <summary>First Chocolatey major version whose list command only reads local packages.</summary>
     private const int ChocolateyLocalListMajorVersion = 2;
@@ -791,6 +804,12 @@ try {{
                     rejectedInvalidPackageId = true;
                 }
 
+                // Only a file or registry rule that sees the application now can tell
+                // afterwards that it is still there.
+                bool watched = (!string.IsNullOrEmpty(wingetId) || !string.IsNullOrEmpty(chocoPackage)) &&
+                    HasWatchableRule(appData) &&
+                    await IsSeenByItsRuleAsync(app.AppId);
+
                 // Try Winget first
                 bool wingetTried = false;
                 if (!string.IsNullOrEmpty(wingetId))
@@ -798,13 +817,31 @@ try {{
                     progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_UninstallingViaWinget), wingetId));
                     logBuilder.AppendLine($"Uninstalling via Winget: {wingetId}");
 
-                    VendorCommandResult wingetResult = await RunUninstallCommandAsync(
+                    Task<VendorCommandResult> wingetRun = RunUninstallCommandAsync(
                         "winget",
                         $"uninstall --id \"{wingetId}\" --silent --accept-source-agreements",
                         logBuilder);
+                    using (CancellationTokenSource hint = new CancellationTokenSource())
+                    {
+                        if (await Task.WhenAny(wingetRun, WaitBeforeHintAsync(UninstallHintDelay, hint.Token)) != wingetRun)
+                        {
+                            // Read by the user, unlike the progress kept for the log: in their language
+                            progressCallback?.Invoke(string.Format(
+                                CultureInfo.CurrentCulture, Resources.Resources.UninstallProgress_WaitingForClick, wingetId));
+                        }
+
+                        await hint.CancelAsync();
+                    }
+
+                    VendorCommandResult wingetResult = await wingetRun;
 
                     if (wingetResult.Success)
                     {
+                        if (watched && await RemainsAfterRemovalAsync(app.AppId))
+                        {
+                            return ReportStillPresent(app, "Winget", logBuilder);
+                        }
+
                         bool stillListed = await ForgetChocolateyLeftoverAsync(app, appData, chocoPackage, logBuilder);
                         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Uninstalled), app.Name));
                         logBuilder.AppendLine("Winget uninstallation succeeded");
@@ -837,6 +874,11 @@ try {{
 
                     if (chocoResult.Success)
                     {
+                        if (watched && await RemainsAfterRemovalAsync(app.AppId))
+                        {
+                            return ReportStillPresent(app, "Chocolatey", logBuilder);
+                        }
+
                         progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Uninstalled), app.Name));
                         logBuilder.AppendLine("Chocolatey uninstallation succeeded");
                         return InstallResult.Successful(
@@ -1558,6 +1600,72 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     internal virtual bool IsChocolateyPackageRegistered(string package)
     {
         return ChocolateyLibrary.IsRegistered(package, LibraryHost);
+    }
+
+    /// <summary>The wait before the hint of a long uninstall; replaced by the tests.</summary>
+    protected virtual Task WaitBeforeHintAsync(TimeSpan delay, CancellationToken cancellationToken) =>
+        Task.Delay(delay, cancellationToken);
+
+    /// <summary>Waits between two looks at a removal; replaced by the tests.</summary>
+    protected virtual Task DelayAsync(TimeSpan delay) => Task.Delay(delay);
+
+    private static bool HasWatchableRule(JsonElement entry)
+    {
+        // A shared runtime answers for Windows or for another program once its package is gone
+        // (DirectX is part of Windows): its rule says nothing about the uninstaller.
+        if (entry.ValueKind != JsonValueKind.Object ||
+            HasTag(entry, RuntimeTag) ||
+            !entry.TryGetProperty(DetectionPropertyName, out JsonElement detection) ||
+            detection.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        string? method = JsonHelper.GetJsonString(detection, DetectionMethodPropertyName);
+        return string.Equals(method, DetectionMethodFile, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(method, DetectionMethodRegistry, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether the rule of the application finds it. A rule that cannot tell says no.
+    /// </summary>
+    private async Task<bool> IsSeenByItsRuleAsync(string appId)
+    {
+        try
+        {
+            _ruleDetection ??= new JsonApplicationDetectionService(_pathService, chocolatey: _chocolatey);
+            Dictionary<string, InstalledPackageInfo?> answers = await _ruleDetection.EvaluateRulesAsync([appId]);
+            return answers.TryGetValue(appId, out InstalledPackageInfo? info) && info != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning($"Detection of {appId} around its removal failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private async Task<bool> RemainsAfterRemovalAsync(string appId)
+    {
+        int waits = (int)(RemovalTimeout / RemovalPollInterval);
+        for (int wait = 0; await IsSeenByItsRuleAsync(appId); wait++)
+        {
+            if (wait == waits)
+            {
+                return true;
+            }
+
+            await DelayAsync(RemovalPollInterval);
+        }
+
+        return false;
+    }
+
+    private InstallResult ReportStillPresent(ApplicationModel app, string method, StringBuilder logBuilder)
+    {
+        string notice = string.Format(CultureInfo.CurrentCulture, Resources.Resources.UninstallResult_StillDetected, app.Name);
+        logBuilder.AppendLine($"{method} returned success, but the application is still detected");
+        _detectionService.InvalidateCacheForApp(app.AppId, CacheInvalidationReason.ApplicationUninstalled);
+        return InstallResult.Remaining(notice, logBuilder.ToString(), method);
     }
 
     /// <summary>
