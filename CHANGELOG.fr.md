@@ -16,6 +16,11 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 ### Corrigé
 
 - Dans **Paramètres**, **Planifier**, le profil que vous avez choisi reste choisi après la création, le lancement ou la suppression d'une planification, ou l'actualisation de la liste. Avant, le choix revenait au premier profil, et le clic suivant sur **Planifier** pouvait planifier le mauvais.
+- Dans une fenêtre large de 900 pixels, la liste des planifications coupait ses textes. Ils s'affichent maintenant en entier, sur plusieurs lignes.
+- Le dernier résultat d'une planification s'affiche dans la langue de l'application, et une planification qui n'a pas encore tourné indique **Jamais exécuté** au lieu de **Queued**.
+- La liste des planifications se trie par date et heure, et son texte **Attention** se lit mieux sur la ligne sélectionnée.
+- Le texte des boutons rouges, comme **Supprimer**, se lit mieux dans les thèmes clairs.
+- Quand le contraste élevé est désactivé, les boutons principaux retrouvent la couleur de leur texte sans redémarrage.
 - Après une mise à jour de WinForge dans un nouveau dossier, la liste des planifications montrait celles de la version précédente comme uniques, sans leurs jours.
 - Quand WinForge télécharge lui-même Chocolatey ou PowerShell 7, il abandonne aussi après deux minutes sans données. Quand un téléchargement s'arrête en route, Windows PowerShell met encore cinq minutes, et PowerShell 7.0 à 7.3 peuvent encore attendre.
 

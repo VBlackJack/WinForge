@@ -256,6 +256,7 @@ public sealed class ThemeService : IThemeService
         "BadgePrimaryForegroundBrush",
         "BadgeSecondaryForegroundBrush",
         "BadgeWarningForegroundBrush",
+        "OnErrorBrush",
         "SourceWingetBadgeBackgroundBrush",
         "SourceWingetBadgeBorderBrush",
         "SourceWingetBadgeForegroundBrush",
@@ -612,6 +613,7 @@ public sealed class ThemeService : IThemeService
         SetBrush(resources, "ManualInstallBadgeBrush", warning);
         SetBrush(resources, "RequiredBrush", warning);
         SetBrush(resources, "BadgePrimaryForegroundBrush", badgeText);
+        SetBrush(resources, "OnErrorBrush", ResolveReadableTextBrush(resources, background, error, textPrimary));
         SetBrush(resources, "BadgeSecondaryForegroundBrush", ResolveReadableTextBrush(resources, background, info, textPrimary));
         SetBrush(resources, "BadgeWarningForegroundBrush", ResolveReadableTextBrush(resources, background, warning, textPrimary));
         SetBrush(resources, "PrimaryHueLightForegroundBrush", badgeText);
