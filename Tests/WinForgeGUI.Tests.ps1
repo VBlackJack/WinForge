@@ -195,3 +195,401 @@ Describe 'Console profile wizard' {
         @($written.Applications).Count | Should -Be $Count
     }
 }
+
+Describe 'Console application selection' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Core\Localization.psm1') -Force
+        Initialize-Localization -Locale 'en'
+        Import-Module $script:GUIPath -Force -ErrorAction Stop
+        Import-Module (Join-Path $script:ModuleRoot 'JsonSchemaValidation.psm1') -Force
+
+        $script:SelectionRoot = Join-Path $TestDrive 'selection'
+        New-Item -ItemType Directory -Path (Join-Path $script:SelectionRoot 'Profiles') -Force | Out-Null
+        $script:PreviousState = & (Get-Module WinForgeGUI) {
+            @{ Root = $script:RepositoryRoot; Database = $script:AppDatabase; Tags = $script:DatabaseTagsCache }
+        }
+
+        # One category and one tag: the shortest lists the menu can show
+        & (Get-Module WinForgeGUI) {
+            param($root)
+            $script:RepositoryRoot = $root
+            $script:AppDatabase = @{
+                VSCode = [PSCustomObject]@{ Name = 'VSCode'; Category = 'Dev'; Tags = @('code') }
+                Git    = [PSCustomObject]@{ Name = 'Git'; Category = 'Dev'; Tags = @() }
+            }
+            $script:DatabaseTagsCache = $null
+        } $script:SelectionRoot
+
+        # Answers one prompt at a time, and fails instead of looping forever
+        function Set-Answers {
+            param([string[]]$Answers)
+            $script:Answers = [System.Collections.Generic.Queue[string]]::new()
+            foreach ($answer in $Answers) { $script:Answers.Enqueue($answer) }
+        }
+    }
+
+    AfterAll {
+        & (Get-Module WinForgeGUI) {
+            param($state)
+            $script:RepositoryRoot = $state.Root
+            $script:AppDatabase = $state.Database
+            $script:DatabaseTagsCache = $state.Tags
+        } $script:PreviousState
+    }
+
+    BeforeEach {
+        Mock Show-Header -ModuleName WinForgeGUI { }
+        Mock Show-Footer -ModuleName WinForgeGUI { }
+        Mock Read-Host -ModuleName WinForgeGUI {
+            if ($script:Answers.Count -eq 0) { throw 'The menu asked one question too many' }
+            $script:Answers.Dequeue()
+        }
+    }
+
+    It 'Returns <Expected> for <Case>' -ForEach @(
+        @{ Case = 'Done at once'; Keys = @('0'); Expected = @() }
+        @{ Case = 'Done with one application'; Keys = @('4', 'VSCode', '0'); Expected = @('VSCode') }
+        @{ Case = 'Done with two applications'; Keys = @('4', 'VSCode', '4', 'Git', '0'); Expected = @('VSCode', 'Git') }
+        @{ Case = 'the same application twice'; Keys = @('4', 'Git', '4', 'Git', '0'); Expected = @('Git') }
+        @{ Case = 'removal down to none'; Keys = @('4', 'VSCode', '6', 'VSCode', '0'); Expected = @() }
+        @{ Case = 'removal down to one'; Keys = @('4', 'VSCode', '4', 'Git', '6', 'VSCode', '0'); Expected = @('Git') }
+        @{ Case = 'view then Done'; Keys = @('4', 'VSCode', '5', '', '0'); Expected = @('VSCode') }
+        @{ Case = 'a search that finds nothing'; Keys = @('3', 'nothing-like-this', '0'); Expected = @() }
+        @{ Case = 'cancel in the categories and in the tags'; Keys = @('1', '0', '2', '0', '0'); Expected = @() }
+        @{ Case = 'the only category'; Keys = @('1', '1', '0'); Expected = @('Git', 'VSCode') }
+        @{ Case = 'the only tag'; Keys = @('2', '1', '0'); Expected = @('VSCode') }
+    ) {
+        Set-Answers $Keys
+
+        $result = @(InModuleScope WinForgeGUI { Select-ApplicationsFromDatabase })
+
+        ($result | Sort-Object) -join ',' | Should -BeExactly (($Expected | Sort-Object) -join ',')
+        $result.Count | Should -Be $Expected.Count
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Writes a valid profile for <Count> application(s) picked from the database' -ForEach @(
+        @{ Keys = @('0'); Count = 0 }
+        @{ Keys = @('4', 'VSCode', '0'); Count = 1 }
+        @{ Keys = @('4', 'VSCode', '4', 'Git', '0'); Count = 2 }
+    ) {
+        Set-Answers (@('Picked', 'd', 'N', '1') + $Keys + @('Y', ''))
+        $file = Join-Path $script:SelectionRoot 'Profiles\Picked.json'
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        $result = Test-DeploymentProfile -ProfilePath $file
+        $result.IsValid | Should -BeTrue -Because ($result.Errors -join '; ')
+        $written = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        $written.Applications -is [array] | Should -BeTrue
+        @($written.Applications).Count | Should -Be $Count
+    }
+
+    It 'Asks for the name again after "<Refused>", which the engine cannot load' -ForEach @(
+        @{ Refused = '' }
+        @{ Refused = 'my.profile' }
+        @{ Refused = 'a/b' }
+        @{ Refused = 'x' * 65 }
+    ) {
+        Set-Answers @($Refused, 'Renamed', 'd', 'N', '2', 'VSCode', 'Y', '')
+        $file = Join-Path $script:SelectionRoot 'Profiles\Renamed.json'
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        (Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).Name | Should -BeExactly 'Renamed'
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Saves an empty array, not a null entry, when Done is chosen at once' {
+        Set-Answers @('Nothing', 'd', 'N', '1', '0', 'Y', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        $file = Join-Path $script:SelectionRoot 'Profiles\Nothing.json'
+        Get-Content -LiteralPath $file -Raw | Should -Match '"Applications":\s*\[\s*\]'
+    }
+
+    It 'Offers a parent list of <Count> and takes "<Key>" as <Case>' -ForEach @(
+        @{ Count = 1; Key = '1'; Expected = @('Alpha'); Case = 'the only profile' }
+        @{ Count = 1; Key = '0'; Expected = @(); Case = 'no parent' }
+        @{ Count = 2; Key = '0'; Expected = @(); Case = 'no parent' }
+    ) {
+        $folder = Join-Path $script:SelectionRoot 'Profiles'
+        Remove-Item -Path (Join-Path $folder '*.json') -ErrorAction SilentlyContinue
+        foreach ($name in @('Alpha', 'Beta')[0..($Count - 1)]) {
+            Set-Content -LiteralPath (Join-Path $folder "$name.json") -Value "{ `"Name`": `"$name`", `"Applications`": [] }"
+        }
+        Set-Answers @('Child', 'd', 'Y', $Key, '2', 'VSCode', 'Y', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        $written = Get-Content -LiteralPath (Join-Path $folder 'Child.json') -Raw | ConvertFrom-Json
+        $written.Inherits -is [array] | Should -BeTrue
+        (@($written.Inherits) -join ',') | Should -BeExactly ($Expected -join ',')
+    }
+
+    It 'Opens the only entry of <Browser>, holding one application' -ForEach @(
+        @{ Browser = 'Show-ApplicationsByCategory' }
+        @{ Browser = 'Show-ApplicationsByTag' }
+    ) {
+        $previous = & (Get-Module WinForgeGUI) {
+            $script:AppDatabase
+            $script:AppDatabase = @{ VSCode = $script:AppDatabase['VSCode'] }
+            $script:DatabaseTagsCache = $null
+        }
+        try {
+            Set-Answers @('1', '')
+
+            InModuleScope WinForgeGUI -Parameters @{ Browser = $Browser } { & $Browser } | Out-Null
+
+            $script:Answers.Count | Should -Be 0
+        }
+        finally {
+            & (Get-Module WinForgeGUI) {
+                param($database)
+                $script:AppDatabase = $database
+                $script:DatabaseTagsCache = $null
+            } $previous
+        }
+    }
+
+    It 'Goes back from <Browser> on 0 without opening an entry' -ForEach @(
+        @{ Browser = 'Show-ApplicationsByCategory' }
+        @{ Browser = 'Show-ApplicationsByTag' }
+        @{ Browser = 'Show-ProfileBrowser' }
+    ) {
+        $folder = Join-Path $script:SelectionRoot 'Profiles'
+        Remove-Item -Path (Join-Path $folder '*.json') -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath (Join-Path $folder 'Alpha.json') -Value '{ "Name": "Alpha", "Version": "1.0", "Description": "d", "Applications": [] }'
+        Set-Answers @('0')
+
+        InModuleScope WinForgeGUI -Parameters @{ Browser = $Browser } { & $Browser } | Out-Null
+
+        $script:Answers.Count | Should -Be 0
+        Should -Invoke Show-Header -ModuleName WinForgeGUI -Times 1 -Exactly
+    }
+
+    It 'Opens the only profile of the profile browser' {
+        $folder = Join-Path $script:SelectionRoot 'Profiles'
+        Remove-Item -Path (Join-Path $folder '*.json') -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath (Join-Path $folder 'Alpha.json') -Value '{ "Name": "Alpha", "Version": "1.0", "Description": "d", "Inherits": [], "Applications": [] }'
+        Set-Answers @('1', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileBrowser } | Out-Null
+
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Offers the only profile to the deployment menu' {
+        $folder = Join-Path $script:SelectionRoot 'Profiles'
+        Remove-Item -Path (Join-Path $folder '*.json') -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath (Join-Path $folder 'Alpha.json') -Value '{ "Name": "Alpha", "Version": "1.0", "Applications": [] }'
+        # Cancel at the mode question: nothing is deployed
+        Set-Answers @('1', '0')
+
+        InModuleScope WinForgeGUI { Show-DeployProfileMenu } | Out-Null
+
+        $script:Answers.Count | Should -Be 0
+    }
+}
+
+Describe 'Console profile menus with optional properties' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Core\Localization.psm1') -Force
+        Initialize-Localization -Locale 'en'
+        Import-Module $script:GUIPath -Force -ErrorAction Stop
+
+        $script:MinimalRoot = Join-Path $TestDrive 'minimal'
+        $folder = Join-Path $script:MinimalRoot 'Profiles'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        # The broken file sorts first: it must not hide the one after it
+        Set-Content -LiteralPath (Join-Path $folder 'Aaa.json') -Value '{ not json'
+        Set-Content -LiteralPath (Join-Path $folder 'Bare.json') -Value '{ "Name": "Bare", "Applications": [ { "AppId": "VSCode" }, { "Name": "Git" } ] }'
+
+        $script:MinimalPreviousRoot = & (Get-Module WinForgeGUI) { $script:RepositoryRoot }
+        & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $script:MinimalRoot
+
+        function Set-Answers {
+            param([string[]]$Answers)
+            $script:Answers = [System.Collections.Generic.Queue[string]]::new()
+            foreach ($answer in $Answers) { $script:Answers.Enqueue($answer) }
+        }
+    }
+
+    AfterAll {
+        & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $script:MinimalPreviousRoot
+    }
+
+    BeforeEach {
+        $script:Shown = [System.Collections.Generic.List[string]]::new()
+        Mock Show-Header -ModuleName WinForgeGUI { }
+        Mock Show-Footer -ModuleName WinForgeGUI { }
+        Mock Write-Host -ModuleName WinForgeGUI { $script:Shown.Add("$Object") }
+        Mock Read-Host -ModuleName WinForgeGUI {
+            if ($script:Answers.Count -eq 0) { throw 'The menu asked one question too many' }
+            $script:Answers.Dequeue()
+        }
+    }
+
+    It 'Lists and opens a profile without Inherits, Version or Description' {
+        Set-Answers @('2', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileBrowser } | Out-Null
+
+        $text = $script:Shown -join "`n"
+        $text | Should -Match 'Aaa'
+        $text | Should -Match '2\. Bare \(vUnknown\)'
+        $text | Should -Match '- VSCode'
+        $text | Should -Match '- Git'
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Offers it for deployment' {
+        # Cancel at the mode question: nothing is deployed
+        Set-Answers @('2', '0')
+
+        InModuleScope WinForgeGUI { Show-DeployProfileMenu } | Out-Null
+
+        ($script:Shown -join "`n") | Should -Match '2\. Bare \(vUnknown\) - 2 apps'
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Says why a broken profile cannot be opened' {
+        Set-Answers @('1', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileBrowser } | Out-Null
+
+        $script:Answers.Count | Should -Be 0
+    }
+}
+
+Describe 'Console menus with zero or one item' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Core\Localization.psm1') -Force
+        Initialize-Localization -Locale 'en'
+        Import-Module $script:GUIPath -Force -ErrorAction Stop
+
+        $script:FewRoot = Join-Path $TestDrive 'few'
+        New-Item -ItemType Directory -Path (Join-Path $script:FewRoot 'Profiles') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:FewRoot 'Profiles\Alpha.json') -Value '{ "Name": "Alpha", "Applications": [] }'
+
+        $script:FewState = & (Get-Module WinForgeGUI) {
+            @{ Root = $script:RepositoryRoot; Database = $script:AppDatabase; Tags = $script:DatabaseTagsCache }
+        }
+        & (Get-Module WinForgeGUI) { param($p) $script:RepositoryRoot = $p } $script:FewRoot
+
+        function Set-Answers {
+            param([string[]]$Answers)
+            $script:Answers = [System.Collections.Generic.Queue[string]]::new()
+            foreach ($answer in $Answers) { $script:Answers.Enqueue($answer) }
+        }
+
+        function Set-Database {
+            param([hashtable]$Database)
+            & (Get-Module WinForgeGUI) {
+                param($value)
+                $script:AppDatabase = $value
+                $script:DatabaseTagsCache = $null
+            } $Database
+        }
+    }
+
+    AfterAll {
+        & (Get-Module WinForgeGUI) {
+            param($state)
+            $script:RepositoryRoot = $state.Root
+            $script:AppDatabase = $state.Database
+            $script:DatabaseTagsCache = $state.Tags
+        } $script:FewState
+    }
+
+    BeforeEach {
+        Set-Database @{
+            VSCode = [PSCustomObject]@{ Name = 'VSCode'; Category = 'Dev'; Tags = @('code') }
+            Git    = [PSCustomObject]@{ Name = 'Git'; Category = 'Dev'; Tags = @() }
+        }
+        $script:Shown = [System.Collections.Generic.List[string]]::new()
+        Mock Show-Header -ModuleName WinForgeGUI { $script:Shown.Add("$Title") }
+        Mock Show-Footer -ModuleName WinForgeGUI { }
+        Mock Write-Host -ModuleName WinForgeGUI { $script:Shown.Add("$Object") }
+        Mock Read-Host -ModuleName WinForgeGUI {
+            if ($script:Answers.Count -eq 0) { throw 'The menu asked one question too many' }
+            $script:Answers.Dequeue()
+        }
+    }
+
+    It 'Shows a search with <Case>' -ForEach @(
+        @{ Case = 'no match'; Term = 'nothing'; Count = 0 }
+        @{ Case = 'one match'; Term = 'VSC'; Count = 1 }
+    ) {
+        Set-Answers @($Term, '')
+
+        InModuleScope WinForgeGUI { Show-ApplicationSearch } | Out-Null
+
+        ($script:Shown -join "`n") | Should -Match "\b$Count\b"
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Shows the details for <Case>' -ForEach @(
+        @{ Case = 'no match'; Term = 'nothing'; Expected = 'nothing' }
+        @{ Case = 'one partial match'; Term = 'VSC'; Expected = 'VSCode' }
+        @{ Case = 'an application with one tag'; Term = 'VSCode'; Expected = '(?m)^code$' }
+        @{ Case = 'an application without tags'; Term = 'Git'; Expected = 'Git' }
+    ) {
+        Set-Answers @($Term, '')
+
+        InModuleScope WinForgeGUI { Show-ApplicationDetails } | Out-Null
+
+        ($script:Shown -join "`n") | Should -Match $Expected
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Lists <Count> application(s) on one page' -ForEach @(
+        @{ Count = 0 }
+        @{ Count = 1 }
+    ) {
+        $database = @{}
+        if ($Count) { $database['Git'] = [PSCustomObject]@{ Name = 'Git' } }
+        Set-Database $database
+        Set-Answers @('Q')
+
+        InModuleScope WinForgeGUI { Show-AllApplications } | Out-Null
+
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Lists a logs folder with <Count> file(s)' -ForEach @(
+        @{ Count = 0 }
+        @{ Count = 1 }
+    ) {
+        $logs = Join-Path $script:FewRoot 'Logs'
+        New-Item -ItemType Directory -Path $logs -Force | Out-Null
+        Remove-Item -Path (Join-Path $logs '*.log') -ErrorAction SilentlyContinue
+        if ($Count) { Set-Content -LiteralPath (Join-Path $logs 'only.log') -Value 'x' }
+        Set-Answers @('')
+
+        InModuleScope WinForgeGUI { Show-LogsDirectory } | Out-Null
+
+        $script:Answers.Count | Should -Be 0
+    }
+
+    It 'Says that a name is too long, not that its characters are wrong' {
+        Set-Answers @(('x' * 65), 'Short', 'd', 'N', '2', '', 'N', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        $text = $script:Shown -join "`n"
+        $text | Should -Match 'too long'
+        $text | Should -Not -Match 'Invalid profile name'
+    }
+
+    It 'Shows that 0 means no parent' {
+        Set-Answers @('Child', 'd', 'Y', '0', '2', '', 'N', '')
+
+        InModuleScope WinForgeGUI { Show-ProfileCreator } | Out-Null
+
+        ($script:Shown -join "`n") | Should -Match '0\. None'
+    }
+}

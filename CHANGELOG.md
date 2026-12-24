@@ -6,10 +6,17 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122402] - 2026-12-24
+
 ### Fixed
 
-- In Windows PowerShell without elevation, an application installed by direct download is no longer reported as failed when its installer succeeded. An installer without its own arguments was also started again, up to four more times, with other silent switches.
+- With the deployment workbench or your own scripts, in Windows PowerShell without administrator rights, an application installed by direct download is no longer reported as failed when its installer succeeded. An installer without its own arguments was also started again, up to four more times, with other silent switches.
 - When an installer reaches the time limit, WinForge also stops the programs that it started, at every level that it can trace, not only the first one. A program that has nothing to do with it is no longer at risk: Windows gives the number of an ended program to a new one, and WinForge compared the number alone. The log has a warning when the stop is known to be incomplete.
+- A direct download that receives nothing for two minutes is given up, and WinForge tries the next way to download. Before, a server that did not answer was waited for up to the time limit of the installation, and in PowerShell 7 a download that stopped halfway could wait without a limit. A slow download that still receives data is not cut for that. When a download stops halfway, the first try of Windows PowerShell still takes five minutes to give up, and PowerShell 7.0 to 7.3 can still wait.
+- With `-Parallel`, the log of the deployment names each application with its result, and gives the reason of a failure. Before, it only counted them.
+- In the console menu, choosing the applications of a new profile from the database works: **Done** never ended the selection, or closed the menu with an error.
+- The console menu no longer closes with an error on a profile without `Version`, `Inherits` or `Description`, on a file that is not valid JSON, or on a list or a search with one result or none. For a new profile, it asks again for a name that WinForge could not load, and `0` for the parent profile means no parent; it took the last one.
+- The lines of the README that check the download answered `OK` when the files were not in the folder.
 
 ## [2026122401] - 2026-12-24
 

@@ -2,7 +2,7 @@
 
 [English](USER_GUIDE.md)
 
-Version actuelle du framework : `2026122401`.
+Version actuelle du framework : `2026122402`.
 
 ## Démarrage rapide
 
@@ -233,7 +233,7 @@ Pour cela, le PC doit avoir App Installer (WinGet) 1.26.510 ou plus récent, qui
 
 Dans le profil Base, dont héritent les autres profils fournis, une planification installe PowerToys et System Informer. Windows Terminal Preview n'a été installé que sur Windows 11 ARM64, pas sur Windows Server 2025. Windows 11 a déjà Windows Terminal et Quick Assist, et la planification les voit. WiFi Analyzer vient du Store seulement et est signalée en échec sur un PC physique ; dans une machine virtuelle Hyper-V ou VMware, ou dans Windows Sandbox, elle est ignorée. Quick Assist est signalée en échec quand Windows ne l'a pas. Installez-les depuis l'application ou la ligne de commande, et planifiez votre propre profil sans elles, pour que l'exécution ne se termine pas avec le code 1.
 
-Une planification créée avec une version antérieure garde l'ancien moteur : recréez-la. La liste ne vous avertit pas pour celles de la version du 23 décembre 2026.
+Une planification créée avec une version antérieure garde l'ancien moteur : recréez-la. La liste ne vous avertit pas pour celles créées depuis la version du 23 décembre 2026.
 
 La planification est refusée lorsqu'un dossier sous `%ProgramData%\WinForgeProtected` appartient à un autre compte, ou peut être modifié par un autre que les administrateurs et SYSTEM. Le message nomme le dossier : un administrateur doit le supprimer, puis recréer les planifications. Les planifications d'une version antérieure au 23 décembre 2026 lisent leur profil dans `%ProgramData%\WinForge\ScheduledProfiles`. Les nouvelles planifications n'utilisent pas ce dossier, et WinForge ne le modifie jamais, même à la suppression d'une telle planification. Le conserver, ainsi que l'ancien dossier d'installation, tant que ces planifications ne sont pas recréées ; un administrateur peut ensuite le supprimer.
 

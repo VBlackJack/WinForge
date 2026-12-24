@@ -114,6 +114,12 @@ try { . (Join-Path $script:RepositoryRoot 'Core\ProcessTree.ps1') } catch { thro
 $script:MinimumRetrySeconds = 60
 $script:DefaultOfficeInstallTimeoutSeconds = 2700
 $script:CurlConnectTimeoutSeconds = 30
+# A download that receives nothing for this long is given up. It never limits the total time.
+$script:DownloadSilenceTimeoutSeconds = 120
+# Lowest speed, in bytes per second, under which curl counts a transfer as silent
+$script:CurlSilenceSpeedBytesPerSecond = 1
+# Wait between two BITS retries, 60 at least. BITS wants its retry time-out no shorter.
+$script:BitsRetryIntervalSeconds = 60
 # Time given to a window asked to close
 $script:InstallerCloseWaitMilliseconds = 5000
 # Time given to a stopped installer to be gone
@@ -1152,7 +1158,15 @@ function Invoke-FileDownloadWithProgress {
             'Accept-Language' = 'en-US,en;q=0.5'
         }
 
-        $response = Invoke-WebRequest -Uri $Url -OutFile $OutputPath -Headers $headers -UseBasicParsing -TimeoutSec $TimeoutSeconds -ErrorAction Stop -PassThru
+        # Here -TimeoutSec bounds only the wait for the answer to start, not a body that keeps coming.
+        $answerTimeoutSeconds = [Math]::Min($TimeoutSeconds, $script:DownloadSilenceTimeoutSeconds)
+        # It does not end a body that stops halfway. PowerShell before 7.4 lacks the parameter that does.
+        $silenceParameters = @{}
+        if ((Get-Command -Name Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+            $silenceParameters['OperationTimeoutSeconds'] = $script:DownloadSilenceTimeoutSeconds
+        }
+
+        $response = Invoke-WebRequest -Uri $Url -OutFile $OutputPath -Headers $headers -UseBasicParsing -TimeoutSec $answerTimeoutSeconds -ErrorAction Stop -PassThru @silenceParameters
 
         if ($response.StatusCode -ge 400) {
             Write-Output "[WARNING] $(Get-LogString -Key 'download.method.http_error' -Parameters @{ StatusCode = $response.StatusCode })"
@@ -1200,6 +1214,8 @@ function Invoke-FileDownloadWithProgress {
                     '-A', $userAgent              # User agent (pre-quoted)
                     '--connect-timeout', $script:CurlConnectTimeoutSeconds.ToString()     # Connection timeout
                     '--max-time', $TimeoutSeconds.ToString()  # Max total time
+                    '--speed-limit', $script:CurlSilenceSpeedBytesPerSecond.ToString()  # Give up on silence
+                    '--speed-time', $script:DownloadSilenceTimeoutSeconds.ToString()
                     '--fail'                      # Fail on HTTP errors
                     '--silent'                    # Silent mode
                     '--show-error'                # But show errors
@@ -1227,7 +1243,7 @@ function Invoke-FileDownloadWithProgress {
         try {
             Write-Output "[INFO] $(Get-LogString -Key 'download.method.bits')"
             Write-Status -Message (Get-LogString -Key 'download.method.bits') -Level 'Verbose'
-            Start-BitsTransfer -Source $Url -Destination $OutputPath -ErrorAction Stop
+            Start-BitsTransfer -Source $Url -Destination $OutputPath -MaxDownloadTime $TimeoutSeconds -RetryInterval $script:BitsRetryIntervalSeconds -RetryTimeout $script:DownloadSilenceTimeoutSeconds -ErrorAction Stop
             if ((Test-Path -Path $OutputPath) -and (Get-Item -Path $OutputPath).Length -gt 0) {
                 $downloadSuccess = $true
                 Write-Output "[SUCCESS] $(Get-LogString -Key 'download.method.completed')"
