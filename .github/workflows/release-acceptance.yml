@@ -79,6 +79,50 @@ jobs:
             -IdentityPath results\engine\package-identity.json
           "PACKAGE_ROOT=$package" >> $env:GITHUB_ENV
 
+      # The runner's Java lies in a folder that Authenticated Users can change: WinForge, elevated,
+      # does not run it, so the deployments could neither install Java nor find it installed
+      - name: Take the preinstalled Java out of PATH
+        if: ${{ matrix.case == 'complete' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Only on a disposable GitHub-hosted runner.' }
+          function Test-JavaFolder([string]$Entry) {
+            $folder = [Environment]::ExpandEnvironmentVariables($Entry.Trim().Trim('"'))
+            $folder -and [IO.File]::Exists([IO.Path]::Combine($folder, 'java.exe'))
+          }
+          function Remove-JavaEntry([string]$Path, [string]$Label) {
+            $Path -split ';' | Where-Object { Test-JavaFolder $_ } | ForEach-Object { Write-Host "Removed from the ${Label}: $_" }
+            @($Path -split ';' | Where-Object { -not (Test-JavaFolder $_) }) -join ';'
+          }
+          $scopes = @(
+            @{ Name = 'Machine'; Hive = [Microsoft.Win32.Registry]::LocalMachine; Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
+            @{ Name = 'User'; Hive = [Microsoft.Win32.Registry]::CurrentUser; Key = 'Environment' }
+          )
+          $left = @()
+          foreach ($scope in $scopes) {
+            $key = $scope.Hive.OpenSubKey($scope.Key, $true)
+            try {
+              # Unexpanded, so that the %VARIABLE% entries are written back as they were
+              $current = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+              $new = Remove-JavaEntry $current "$($scope.Name) PATH"
+              if ($new -cne $current) { $key.SetValue('Path', $new, [Microsoft.Win32.RegistryValueKind]::ExpandString) }
+              $left += @(([string]$key.GetValue('Path', '')) -split ';' | Where-Object { Test-JavaFolder $_ })
+            } finally {
+              $key.Dispose()
+            }
+            $javaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', $scope.Name)
+            if ($javaHome) {
+              [Environment]::SetEnvironmentVariable('JAVA_HOME', $null, $scope.Name)
+              Write-Host "Removed the $($scope.Name) JAVA_HOME: $javaHome"
+            }
+          }
+          # The later steps have the environment of the runner, not that of the machine
+          $later = Remove-JavaEntry $env:Path 'PATH of the later steps'
+          $left += @($later -split ';' | Where-Object { Test-JavaFolder $_ })
+          if ($left.Count) { throw "java.exe is still found in: $($left -join ', ')" }
+          "Path=$later", 'JAVA_HOME=' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Deploy three applications with the package
         if: ${{ matrix.case == 'complete' }}
         # A hung installer fails this step only: the guest scenarios still run

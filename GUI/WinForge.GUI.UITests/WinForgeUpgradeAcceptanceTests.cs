@@ -133,6 +133,10 @@ public sealed class WinForgeUpgradeAcceptanceTests
         WaitForSetting("languageCode", "fr");
         _output.WriteLine(app.CaptureWindow("upgrade-previous-settings"));
 
+        // The next start opens the last page used, and the check of the new version begins on the dashboard
+        app.NavigateByAutomationId("NavDashboard");
+        app.WaitForElementByAutomationId("PageDashboard", PageTimeout);
+
         app.Close();
         AssertNoApplicationRuns();
         return saved;
@@ -301,39 +305,65 @@ public sealed class WinForgeUpgradeAcceptanceTests
         app.WaitForIdle();
     }
 
+    // The list is rebuilt when a scan ends, and a box found before that no longer acts:
+    // each row is found again, by its position, for every read and every toggle
     private static int SelectFirstApplications(WinForgeAppSession app)
+    {
+        int shown = 0;
+        bool listed = WaitUntilTrue(
+            () => (shown = FindFirstRowBoxes(app).Length) == SelectedApplications,
+            LoadTimeout);
+        Assert.True(listed, $"The application list shows {shown} rows, not {SelectedApplications}.");
+
+        for (int row = 0; row < SelectedApplications; row++)
+        {
+            bool confirmed = WaitUntilTrue(() => CheckRow(app, row), PageTimeout);
+            Assert.True(confirmed, $"The application of row {row + 1} does not stay checked.");
+        }
+
+        int kept = 0;
+        bool allKept = WaitUntilTrue(
+            () => (kept = FindFirstRowBoxes(app).Count(IsChecked)) == SelectedApplications,
+            PageTimeout);
+        Assert.True(allKept, $"{kept} of the first {SelectedApplications} rows are checked.");
+        return kept;
+    }
+
+    // True once a box found now is checked: a toggle is confirmed by the next look
+    private static bool CheckRow(WinForgeAppSession app, int row)
+    {
+        AutomationElement[] boxes = FindFirstRowBoxes(app);
+        if (boxes.Length != SelectedApplications)
+        {
+            return false;
+        }
+
+        if (IsChecked(boxes[row]))
+        {
+            return true;
+        }
+
+        ((TogglePattern)boxes[row].GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+        app.WaitForIdle();
+        return false;
+    }
+
+    private static bool IsChecked(AutomationElement box) =>
+        ((TogglePattern)box.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On;
+
+    // A row without its box yet leaves the answer short, never shifted to the next row
+    private static AutomationElement[] FindFirstRowBoxes(WinForgeAppSession app)
     {
         PropertyCondition isGrid = new(AutomationElement.ControlTypeProperty, ControlType.DataGrid);
         PropertyCondition isRow = new(AutomationElement.ControlTypeProperty, ControlType.DataItem);
         PropertyCondition isCheckBox = new(AutomationElement.ControlTypeProperty, ControlType.CheckBox);
-        AutomationElement[] boxes = [];
-        bool listed = WaitUntilTrue(
-            () =>
-            {
-                AutomationElement? grid = app.MainWindow.FindFirst(TreeScope.Descendants, isGrid);
-                boxes = grid?.FindAll(TreeScope.Descendants, isRow)
-                    .Cast<AutomationElement>()
-                    .Select(row => row.FindFirst(TreeScope.Descendants, isCheckBox))
-                    .OfType<AutomationElement>()
-                    .Take(SelectedApplications)
-                    .ToArray() ?? [];
-                return boxes.Length == SelectedApplications;
-            },
-            LoadTimeout);
-        Assert.True(listed, $"The application list shows {boxes.Length} rows, not {SelectedApplications}.");
-
-        foreach (AutomationElement box in boxes)
-        {
-            TogglePattern toggle = (TogglePattern)box.GetCurrentPattern(TogglePattern.Pattern);
-            if (toggle.Current.ToggleState != ToggleState.On)
-            {
-                toggle.Toggle();
-            }
-
-            app.WaitForIdle();
-        }
-
-        return boxes.Length;
+        AutomationElement? grid = app.MainWindow.FindFirst(TreeScope.Descendants, isGrid);
+        return grid?.FindAll(TreeScope.Descendants, isRow)
+            .Cast<AutomationElement>()
+            .Take(SelectedApplications)
+            .Select(row => row.FindFirst(TreeScope.Descendants, isCheckBox))
+            .OfType<AutomationElement>()
+            .ToArray() ?? [];
     }
 
     private static void SaveProfile(WinForgeAppSession app, string buttonName, string profileName)
