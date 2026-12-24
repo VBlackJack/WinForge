@@ -10,7 +10,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ### Ajouté
 
-- Une planification créée avec une version antérieure peut être mise à jour : dans **Paramètres**, **Planifier**, la colonne **Attention** la signale, et **Mettre à jour** la fait continuer avec la version actuelle, avec le même profil, les mêmes jours et la même heure. Avant, il fallait la supprimer et la recréer après chaque mise à jour. Depuis PowerShell : `Update-ScheduledDeployment -Id <id>`. Une planification antérieure au 23 décembre 2026 n'est pas protégée : il faut toujours la recréer ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
+- Une planification créée avec une version antérieure peut être mise à jour : dans **Paramètres**, **Planifier**, la colonne **Attention** la signale, et **Mettre à jour** la fait continuer avec la version actuelle, avec le même profil, les mêmes jours et la même heure. Avant, il fallait la supprimer et la recréer après chaque mise à jour. Depuis PowerShell : `Update-ScheduledDeployment -Id <id>`. Une planification créée avec une version antérieure à v2026122301 n'est pas protégée : il faut toujours la recréer ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)).
 - Quand vous choisissez le profil d'une nouvelle planification, WinForge nomme ses applications qu'une planification ne peut pas installer. Avant, on ne le découvrait qu'après l'exécution.
 
 ### Corrigé
