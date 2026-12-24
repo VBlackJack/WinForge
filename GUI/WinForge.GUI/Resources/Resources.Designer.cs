@@ -1158,4 +1158,6 @@ public class Resources
     public static string ScheduledDeployment_Warning_Multiple => ResourceManager.GetString("ScheduledDeployment_Warning_Multiple", resourceCulture);
     public static string ScheduledDeployment_Warning_More => ResourceManager.GetString("ScheduledDeployment_Warning_More", resourceCulture);
     public static string ScheduledDeployment_MissingPowerShellPast => ResourceManager.GetString("ScheduledDeployment_MissingPowerShellPast", resourceCulture);
+    public static string ScheduledDeployment_LastRun_Queued => ResourceManager.GetString("ScheduledDeployment_LastRun_Queued", resourceCulture);
+    public static string ScheduledDeployment_LastRun_Error => ResourceManager.GetString("ScheduledDeployment_LastRun_Error", resourceCulture);
 }

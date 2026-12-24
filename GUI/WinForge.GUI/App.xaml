@@ -335,7 +335,7 @@
                     <Trigger Property="Appearance" Value="Danger">
                         <Setter Property="Background" Value="{DynamicResource ErrorBrush}"/>
                         <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}"/>
-                        <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource OnErrorBrush}"/>
                         <Setter Property="MouseOverBackground" Value="{DynamicResource ErrorBrush}"/>
                         <Setter Property="MouseOverBorderBrush" Value="{DynamicResource ErrorBrush}"/>
                         <Setter Property="PressedBackground" Value="{DynamicResource ErrorBrush}"/>
@@ -736,7 +736,7 @@
                 <Setter Property="MinHeight" Value="{StaticResource ButtonMinHeightStandard}"/>
                 <Setter Property="Background" Value="{DynamicResource ErrorBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource BadgeTextBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource OnErrorBrush}"/>
                 <Setter Property="Padding" Value="{StaticResource ButtonPaddingStandard}"/>
                 <Setter Property="FontSize" Value="{StaticResource ButtonFontSizeStandard}"/>
                 <Setter Property="FontWeight" Value="{StaticResource ButtonFontWeightStandard}"/>

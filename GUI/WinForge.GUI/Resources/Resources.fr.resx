@@ -3652,4 +3652,10 @@ Cette action est irréversible.</value>
   <data name="ScheduledDeployment_MissingPowerShellPast" xml:space="preserve">
     <value>Le PowerShell de cette planification n'est plus sur le PC : supprimez-la, puis recréez-la.</value>
   </data>
+  <data name="ScheduledDeployment_LastRun_Queued" xml:space="preserve">
+    <value>Jamais exécuté</value>
+  </data>
+  <data name="ScheduledDeployment_LastRun_Error" xml:space="preserve">
+    <value>Erreur ({0})</value>
+  </data>
 </root>

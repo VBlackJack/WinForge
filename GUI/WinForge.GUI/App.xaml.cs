@@ -519,6 +519,14 @@ public partial class App : Application
 
         if (existingDict != null)
         {
+            // No theme defines this key, so only removing it undoes the high contrast swap
+            if (!enable
+                && app.Resources.Contains("BadgeTextBrush")
+                && ReferenceEquals(app.Resources["BadgeTextBrush"], existingDict["HighContrastPrimaryForegroundBrush"]))
+            {
+                app.Resources.Remove("BadgeTextBrush");
+            }
+
             app.Resources.MergedDictionaries.Remove(existingDict);
         }
 

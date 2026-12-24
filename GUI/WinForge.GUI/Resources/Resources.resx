@@ -4684,4 +4684,10 @@ This action cannot be undone.</value>
   <data name="ScheduledDeployment_MissingPowerShellPast" xml:space="preserve">
     <value>The PowerShell of this schedule is no longer on the PC: delete it, then create it again.</value>
   </data>
+  <data name="ScheduledDeployment_LastRun_Queued" xml:space="preserve">
+    <value>Never run</value>
+  </data>
+  <data name="ScheduledDeployment_LastRun_Error" xml:space="preserve">
+    <value>Error ({0})</value>
+  </data>
 </root>

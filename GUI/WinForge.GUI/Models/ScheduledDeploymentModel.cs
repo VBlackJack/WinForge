@@ -17,6 +17,7 @@
 #nullable enable
 
 using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace WinForge.GUI.Models;
@@ -66,6 +67,7 @@ public partial class ScheduledDeploymentModel : ObservableValidator
 
     /// <summary>Result of last execution.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LastRunResultDisplay))]
     [StringLength(256, ErrorMessageResourceName = nameof(Resources.Resources.Validation_Scheduled_LastRunResult_MaxLength), ErrorMessageResourceType = typeof(Resources.Resources))]
     private string? _lastRunResult;
 
@@ -85,6 +87,9 @@ public partial class ScheduledDeploymentModel : ObservableValidator
     [ObservableProperty]
     private bool _isSelected;
 
+    /// <summary>Provides the profile name to the row automation peers of the list.</summary>
+    public override string ToString() => ProfileName;
+
     /// <summary>Gets a formatted display of the scheduled time.</summary>
     public string ScheduledTimeDisplay => TriggerType switch
     {
@@ -99,6 +104,23 @@ public partial class ScheduledDeploymentModel : ObservableValidator
         ? string.Empty
         : string.Join(", ", DaysOfWeek.Select(
             System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetDayName)) + " ";
+
+    /// <summary>Gets the last result in the current language. An unknown text is shown as it is.</summary>
+    public string? LastRunResultDisplay => LastRunResult switch
+    {
+        "Success" => Resources.Resources.Severity_Success,
+        "Running" => Resources.Resources.ScheduledDeployment_Status_Running,
+        "Queued" => Resources.Resources.ScheduledDeployment_LastRun_Queued,
+        { } result when EngineErrorResult().Match(result) is { Success: true } error => string.Format(
+            System.Globalization.CultureInfo.CurrentCulture,
+            Resources.Resources.ScheduledDeployment_LastRun_Error,
+            error.Groups[1].Value),
+        var other => other
+    };
+
+    // The engine words a failed run with the exit code of the task
+    [GeneratedRegex(@"^Error \((-?\d+)\)$")]
+    private static partial Regex EngineErrorResult();
 
     /// <summary>Gets the status display text.</summary>
     public string StatusDisplay => Status switch

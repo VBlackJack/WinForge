@@ -21,6 +21,7 @@ using System.IO;
 using System.Security;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -626,6 +627,254 @@ public sealed class ScheduleUpdateTests
                 Loc.Culture = previous;
             }
         });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    public void ScheduleList_ShowsEveryTextWholeInANarrowWindow(string language)
+    {
+        // The width of the page when the window is 900 wide
+        const double pageWidth = 671;
+        const double rounding = 0.5;
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+            scope.Application.Resources = ApplicationEditorDialogXamlTests.LoadApplicationResources();
+            CultureInfo? previous = Loc.Culture;
+            Loc.Culture = CultureInfo.GetCultureInfo(language);
+            try
+            {
+                ScheduledDeploymentModel weekly = Outdated("weekly");
+                weekly.TriggerType = ScheduledTriggerType.Weekly;
+                weekly.DaysOfWeek = [DayOfWeek.Wednesday];
+                weekly.LastRunResult = "Error (-2147024894)";
+                ScheduledDeploymentModel queued = Outdated("queued");
+                queued.LastRunResult = "Queued";
+                // Enough rows for the vertical scroll bar, which takes its own room
+                ScheduledDeploymentModel running = Outdated("running");
+                running.LastRunResult = "Running";
+                ScheduledDeploymentModel done = Outdated("done");
+                done.LastRunResult = "Success";
+                SettingsViewModel page = Page(Scheduler(weekly, queued, running, done).Object);
+                page.InitializeAsync().GetAwaiter().GetResult();
+                page.SelectedScheduledDeployment = page.ScheduledDeployments[0];
+                SettingsView view = Realize(page, pageWidth);
+
+                DataGrid list = Assert.IsType<DataGrid>(view.FindName("ScheduleList"));
+                ScrollViewer scroll = Visuals(list).OfType<ScrollViewer>().First();
+                Assert.True(scroll.ExtentWidth <= scroll.ViewportWidth + rounding, $"{scroll.ExtentWidth} > {scroll.ViewportWidth}");
+
+                FrameworkElement[] holders = Visuals(list)
+                    .Where(visual => visual is DataGridCell or System.Windows.Controls.Primitives.DataGridColumnHeader)
+                    .Cast<FrameworkElement>()
+                    .ToArray();
+                TextBlock[] texts = holders.SelectMany(holder => Visuals(holder).OfType<TextBlock>())
+                    .Where(text => text.Text.Length > 0)
+                    .ToArray();
+                Assert.Equal(Visibility.Visible, scroll.ComputedVerticalScrollBarVisibility);
+                Assert.Equal(25, texts.Length);
+                Assert.All(texts, text =>
+                {
+                    FrameworkElement holder = holders.First(candidate => candidate.IsAncestorOf(text));
+                    Rect bounds = text.TransformToAncestor(holder).TransformBounds(new Rect(text.RenderSize));
+                    Assert.True(bounds.Left >= 0 && bounds.Right <= holder.ActualWidth + rounding, $"{text.Text}: {bounds}");
+
+                    // Wrapping may only happen between words
+                    double longestWord = text.Text.Split(' ').Max(word => new FormattedText(
+                        word,
+                        CultureInfo.CurrentCulture,
+                        text.FlowDirection,
+                        new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+                        text.FontSize,
+                        Brushes.Black,
+                        1).Width);
+                    Assert.True(longestWord <= text.ActualWidth + rounding, $"{text.Text}: {longestWord} > {text.ActualWidth}");
+                });
+            }
+            finally
+            {
+                Loc.Culture = previous;
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("en", "Success", "Success")]
+    [InlineData("en", "Running", "Running")]
+    [InlineData("en", "Queued", "Never run")]
+    [InlineData("en", "Error (-1)", "Error (-1)")]
+    [InlineData("fr", "Success", "Succès")]
+    [InlineData("fr", "Running", "En cours")]
+    [InlineData("fr", "Queued", "Jamais exécuté")]
+    [InlineData("fr", "Error (-1)", "Erreur (-1)")]
+    [InlineData("fr", "Error (unexpected)", "Error (unexpected)")]
+    [InlineData("fr", null, null)]
+    public void LastResult_IsShownInTheCurrentLanguage(string language, string? result, string? shown)
+    {
+        CultureInfo? previous = Loc.Culture;
+        Loc.Culture = CultureInfo.GetCultureInfo(language);
+        try
+        {
+            ScheduledDeploymentModel schedule = new() { LastRunResult = result };
+
+            Assert.Equal(shown, schedule.LastRunResultDisplay);
+            Assert.Equal(result, schedule.LastRunResult);
+        }
+        finally
+        {
+            Loc.Culture = previous;
+        }
+    }
+
+    [Fact]
+    public void RemoveButton_IsReadableInEveryTheme()
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+            scope.Application.Resources = ApplicationEditorDialogXamlTests.LoadApplicationResources();
+            ThemeService themes = new(new MockAppSettingsService(), () => { });
+            SettingsViewModel page = Page(Scheduler(Outdated("old")).Object);
+            page.InitializeAsync().GetAwaiter().GetResult();
+            page.SelectedScheduledDeployment = page.ScheduledDeployments[0];
+
+            Assert.All(themes.AvailableThemes, theme =>
+            {
+                themes.ApplyTheme(theme.Name);
+
+                // A page outside a window is not told about a new theme, so each theme has its own
+                SettingsView view = Realize(page, 900);
+                Button remove = Assert.IsType<StackPanel>(view.FindName("ScheduleActions")).Children.OfType<Button>().Last();
+                Color background = Assert.IsType<SolidColorBrush>(remove.Background).Color;
+                Color foreground = Assert.IsType<SolidColorBrush>(remove.Foreground).Color;
+                double first = Luminance(foreground);
+                double second = Luminance(background);
+                double ratio = (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
+                Assert.True(ratio >= 4.5, $"{theme.Name}: {foreground} on {background} is {ratio:F2}");
+            });
+        });
+    }
+
+    [Fact]
+    public void Notice_OfTheSelectedRowIsReadableInEveryTheme()
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+            scope.Application.Resources = ApplicationEditorDialogXamlTests.LoadApplicationResources();
+            ThemeService themes = new(new MockAppSettingsService(), () => { });
+            SettingsViewModel page = Page(Scheduler(Outdated("old")).Object);
+            page.InitializeAsync().GetAwaiter().GetResult();
+            page.SelectedScheduledDeployment = page.ScheduledDeployments[0];
+            string notice = page.ScheduledDeployments[0].RecreationNotice;
+            Assert.NotEmpty(notice);
+
+            Assert.All(themes.AvailableThemes, theme =>
+            {
+                themes.ApplyTheme(theme.Name);
+                SettingsView view = Realize(page, 900);
+                DataGrid list = Assert.IsType<DataGrid>(view.FindName("ScheduleList"));
+                DataGridRow row = Visuals(list).OfType<DataGridRow>().Single();
+                Assert.True(row.IsSelected);
+                TextBlock text = Visuals(row).OfType<TextBlock>().Single(block => block.Text == notice);
+
+                Color under = Assert.IsType<SolidColorBrush>(list.Background).Color;
+                Color selection = Assert.IsType<SolidColorBrush>(row.Background).Color;
+                byte Mix(byte front, byte back) => (byte)Math.Round(((front * selection.A) + (back * (255 - selection.A))) / 255.0);
+                Color background = Color.FromRgb(Mix(selection.R, under.R), Mix(selection.G, under.G), Mix(selection.B, under.B));
+                Color foreground = Assert.IsType<SolidColorBrush>(text.Foreground).Color;
+                AssertReadable(theme.Name, foreground, background);
+            });
+        });
+    }
+
+    [Fact]
+    public void ScheduleList_HasNoCornerButtonNamesItsRowsAndSortsByTime()
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            Assert.NotNull(typeof(Wpf.Ui.Markup.ThemesDictionary).Assembly);
+            scope.Application.Resources = ApplicationEditorDialogXamlTests.LoadApplicationResources();
+
+            // As texts these two dates sort the other way round
+            ScheduledDeploymentModel october = Sound("october");
+            october.ProfileName = "Office";
+            october.ScheduledTime = new DateTime(2027, 10, 1, 9, 0, 0);
+            ScheduledDeploymentModel february = Sound("february");
+            february.ScheduledTime = new DateTime(2027, 2, 1, 9, 0, 0);
+            SettingsViewModel page = Page(Scheduler(october, february).Object);
+            page.InitializeAsync().GetAwaiter().GetResult();
+            SettingsView view = Realize(page, 900);
+            DataGrid list = Assert.IsType<DataGrid>(view.FindName("ScheduleList"));
+
+            Button corner = Visuals(list).OfType<Button>().Single(button => button.Command == DataGrid.SelectAllCommand);
+            Assert.Equal(0, VisualTreeHelper.GetChildrenCount(corner));
+            Assert.False(corner.Focusable);
+
+            AutomationPeer peer = UIElementAutomationPeer.CreatePeerForElement(list);
+            string[] rows = peer.GetChildren().OfType<DataGridItemAutomationPeer>().Select(row => row.GetName()).ToArray();
+            Assert.Equal(["Office", "Base"], rows);
+
+            list.Items.SortDescriptions.Add(new SortDescription(list.Columns[1].SortMemberPath, ListSortDirection.Ascending));
+            Assert.Equal([february, october], list.Items.Cast<ScheduledDeploymentModel>());
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LeavingHighContrast_TakesBackOnlyTheBadgeTextItSet(bool setByTheSwap)
+    {
+        WpfApplicationScope.RunOnStaThread(() =>
+        {
+            using WpfApplicationScope scope = WpfApplicationScope.Create();
+            ResourceDictionary resources = scope.Application.Resources;
+            scope.AddMergedDictionaryMarker("pack://application:,,,/WinForge.GUI;component/Resources/HighContrastTheme.xaml");
+            ResourceDictionary highContrast = resources.MergedDictionaries[^1];
+            object brush = setByTheSwap ? highContrast["HighContrastPrimaryForegroundBrush"] : new SolidColorBrush(Colors.White);
+            resources["BadgeTextBrush"] = brush;
+
+            WinForge.GUI.App.ApplyHighContrastMode(false);
+
+            Assert.Equal(!setByTheSwap, resources.Contains("BadgeTextBrush"));
+        });
+    }
+
+    private static void AssertReadable(string theme, Color foreground, Color background)
+    {
+        double first = Luminance(foreground);
+        double second = Luminance(background);
+        double ratio = (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
+        Assert.True(ratio >= 4.5, $"{theme}: {foreground} on {background} is {ratio:F2}");
+    }
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(byte channel)
+        {
+            double value = channel / 255.0;
+            return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        }
+
+        return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+    }
+
+    private static IEnumerable<DependencyObject> Visuals(DependencyObject root)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject descendant in Visuals(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     private static SettingsView Realize(SettingsViewModel page, double width)

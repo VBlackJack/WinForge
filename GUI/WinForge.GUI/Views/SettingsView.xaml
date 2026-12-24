@@ -679,31 +679,103 @@
                                           CanUserDeleteRows="False"
                                           IsReadOnly="True"
                                           SelectionMode="Single"
+                                          RowHeaderWidth="4"
+                                          HorizontalScrollBarVisibility="Auto"
                                           Visibility="{Binding ScheduledDeployments.Count, Converter={StaticResource NonZeroToVisibilityConverter}}"
                                           MaxHeight="300">
+                                    <DataGrid.Resources>
+                                        <!-- Wrapped cells with room around the text, so that nothing is cut in a narrow window -->
+                                        <Style x:Key="ScheduleCellText" TargetType="TextBlock">
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                            <Setter Property="Margin" Value="8,6,8,6"/>
+                                        </Style>
+                                        <Style x:Key="ScheduleNoticeText" TargetType="TextBlock" BasedOn="{StaticResource ScheduleCellText}">
+                                            <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
+                                            <Style.Triggers>
+                                                <!-- The warning colour is not readable on the selection background -->
+                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                        <!-- The selection bar needs the row headers, not the "select all" button they bring -->
+                                        <Style x:Key="{ComponentResourceKey TypeInTargetAssembly={x:Type DataGrid}, ResourceId=DataGridSelectAllButtonStyle}" TargetType="Button">
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="Button"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Setter Property="Focusable" Value="False"/>
+                                        </Style>
+                                        <DataTemplate x:Key="ScheduleHeaderText">
+                                            <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </DataGrid.Resources>
+                                    <!-- The selection bar is the row header: the star columns leave room for a header, not for a row border -->
+                                    <DataGrid.RowStyle>
+                                        <Style TargetType="DataGridRow" BasedOn="{StaticResource EnhancedDataGridRowStyle}">
+                                            <Style.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="BorderThickness" Value="0"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter Property="BorderThickness" Value="0"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </DataGrid.RowStyle>
+                                    <DataGrid.RowHeaderStyle>
+                                        <Style TargetType="DataGridRowHeader">
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="DataGridRowHeader">
+                                                        <Border x:Name="SelectionBar" Background="Transparent"/>
+                                                        <ControlTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                                <Setter TargetName="SelectionBar" Property="Background" Value="{DynamicResource SystemAccentColorPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                                <Setter TargetName="SelectionBar" Property="Background" Value="{DynamicResource SystemAccentColorPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </DataGrid.RowHeaderStyle>
+                                    <DataGrid.ColumnHeaderStyle>
+                                        <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                            <Setter Property="ContentTemplate" Value="{StaticResource ScheduleHeaderText}"/>
+                                            <Setter Property="Padding" Value="8,8"/>
+                                        </Style>
+                                    </DataGrid.ColumnHeaderStyle>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_Profile}"
                                                             Binding="{Binding ProfileName}"
+                                                            ElementStyle="{StaticResource ScheduleCellText}"
+                                                            MinWidth="80"
                                                             Width="*"/>
                                         <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_Schedule}"
                                                             Binding="{Binding ScheduledTimeDisplay}"
-                                                            Width="*"/>
+                                                            SortMemberPath="ScheduledTime"
+                                                            ElementStyle="{StaticResource ScheduleCellText}"
+                                                            MinWidth="112"
+                                                            Width="1.3*"/>
                                         <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_Status}"
                                                             Binding="{Binding StatusDisplay}"
+                                                            ElementStyle="{StaticResource ScheduleCellText}"
                                                             Width="Auto"/>
                                         <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_LastRun}"
-                                                            Binding="{Binding LastRunResult}"
-                                                            Width="Auto"/>
+                                                            Binding="{Binding LastRunResultDisplay}"
+                                                            ElementStyle="{StaticResource ScheduleCellText}"
+                                                            MinWidth="112"
+                                                            Width="0.9*"/>
                                         <DataGridTextColumn Header="{loc:Loc ScheduledDeployment_Col_Notice}"
                                                             Binding="{Binding RecreationNotice}"
-                                                            Width="2*">
-                                            <DataGridTextColumn.ElementStyle>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="TextWrapping" Value="Wrap"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
-                                                </Style>
-                                            </DataGridTextColumn.ElementStyle>
-                                        </DataGridTextColumn>
+                                                            ElementStyle="{StaticResource ScheduleNoticeText}"
+                                                            MinWidth="120"
+                                                            Width="2*"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
 
