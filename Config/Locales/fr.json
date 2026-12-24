@@ -2029,6 +2029,7 @@
       "upToDate": "Le déploiement planifié {Id} n'utilise pas de version plus ancienne de WinForge : il n'y a rien à mettre à jour.",
       "changed": "La tâche du déploiement planifié {Id} a été modifiée en dehors de WinForge : supprimez-le puis créez-le à nouveau.",
       "applicationsMissing": "Le déploiement planifié {Id} installe des applications que cette version de WinForge n'a pas : {Applications}. Ajoutez-les d'abord au catalogue, ou supprimez la planification et créez-la à nouveau.",
+      "profileRefused": "Le profil {Profile} du déploiement planifié {Id} est refusé par cette version de WinForge : {Reason} La planification a été conservée. Corrigez le profil, puis supprimez la planification et créez-la à nouveau.",
       "pastTime": "Le déploiement planifié {Id} était prévu à une heure passée : supprimez-le puis créez-le à nouveau.",
       "tooClose": "Le déploiement planifié {Id} démarre dans moins de {Minutes} minutes : réessayez après.",
       "ranMeanwhile": "Le déploiement planifié {Id} s'est exécuté pendant sa mise à jour et a été conservé : réessayez une fois l'exécution terminée.",

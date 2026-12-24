@@ -2029,6 +2029,7 @@
       "upToDate": "Scheduled deployment {Id} has no older version of WinForge to replace: there is nothing to update.",
       "changed": "The task of scheduled deployment {Id} was changed outside WinForge: remove it and create it again.",
       "applicationsMissing": "Scheduled deployment {Id} installs applications that this version of WinForge does not have: {Applications}. Add them to the catalogue first, or remove the schedule and create it again.",
+      "profileRefused": "The profile {Profile} of scheduled deployment {Id} is refused by this version of WinForge: {Reason} The schedule was kept. Correct the profile, then remove the schedule and create it again.",
       "pastTime": "Scheduled deployment {Id} was set for a time that has passed: remove it and create it again.",
       "tooClose": "Scheduled deployment {Id} starts in less than {Minutes} minutes: try again after it.",
       "ranMeanwhile": "Scheduled deployment {Id} ran while it was being updated, and was kept: try again once the run is over.",

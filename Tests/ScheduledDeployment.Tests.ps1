@@ -1408,6 +1408,44 @@ Describe 'ScheduledDeployment update' {
         }
     }
 
+    Context 'the profile the new schedule would run' {
+        It 'refuses a kept <Label> that does not match its schema, and names it' -ForEach @(
+            @{ Label = 'profile'; File = 'Child'; Content = '{"Name":"Child","Inherits":["Base"],"Applications":["AppB"],"Colour":"red"}' }
+            @{ Label = 'parent'; File = 'Base'; Content = '{"Name":"Base","Applications":["AppA"],"Colour":"red"}' }
+        ) {
+            $old = script:New-OldSchedule
+            $Content | Set-Content (Join-Path $script:SnapshotRoot "$($old.Id)\$File.json")
+
+            { Update-ScheduledDeployment -Id $old.Id } | Should -Throw "The profile $File of scheduled deployment $($old.Id) is refused*Colour*The schedule was kept*"
+
+            $script:Registrations | Should -Be 0
+            script:Assert-NothingChanged -Old $old
+        }
+
+        It 'accepts a profile as the application saves it, <Label>' -ForEach @(
+            @{ Label = 'with a parent'; Content = '{"Name":"Child","Description":"","Version":"2026122403","Inherits":["Base"],"Applications":["AppB"]}' }
+            @{ Label = 'without parent or application'; Content = '{"Name":"Child","Description":"d","Version":"2.6.0","Inherits":[],"Applications":[]}' }
+        ) {
+            $old = script:New-OldSchedule
+            $Content | Set-Content (Join-Path $script:SnapshotRoot "$($old.Id)\Child.json")
+
+            (Update-ScheduledDeployment -Id $old.Id).Id | Should -Not -Be $old.Id
+        }
+
+        It 'accepts every profile supplied with this version' {
+            $supplied = Join-Path $PSScriptRoot '..\Profiles'
+            $names = @(Get-ChildItem -LiteralPath $supplied -Filter '*.json' | ForEach-Object BaseName)
+            $names.Count | Should -BeGreaterThan 0
+
+            foreach ($name in $names) {
+                { InModuleScope ScheduledDeployment -Parameters @{ Name = $name; Folder = (Resolve-Path $supplied).Path; All = $names } {
+                        param($Name, $Folder, $All)
+                        Assert-ScheduledProfileRunnable -Id 'abcd1234' -ProfileName $Name -Directory $Folder -Names $All
+                    } } | Should -Not -Throw
+            }
+        }
+    }
+
     Context 'the next start of a recurring schedule' {
         It 'keeps the wall clock across a daylight saving change, on a selected day for a weekly one' {
             InModuleScope ScheduledDeployment {

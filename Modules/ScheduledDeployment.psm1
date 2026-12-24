@@ -668,6 +668,40 @@ function Get-ScheduledProfileApplicationId {
     }
 }
 
+function Assert-ScheduledProfileRunnable {
+    <#
+    .SYNOPSIS
+        Refuses a kept profile that the run of the new schedule would refuse.
+    .DESCRIPTION
+        Loads the profile and its parents as the command line and a scheduled run do. An
+        earlier version only warned about a profile that does not match its schema.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][string]$ProfileName,
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][string[]]$Names
+    )
+
+    # Loaded on first use: only an update needs it
+    if (-not (Get-Command -Name Get-DeploymentProfile -ErrorAction SilentlyContinue)) {
+        Import-Module -Name (Join-Path $script:ModuleRoot 'ProfileManager.psm1') -ErrorAction Stop
+    }
+    try {
+        # The interface reads the output of an update: no warning of the loading may reach it
+        $null = Get-DeploymentProfile -ProfileName (Join-Path $Directory "$ProfileName$($script:ProfileExtension)") -ProfilesDirectory $Directory 3>$null
+    }
+    catch {
+        $reason = $_.Exception.Message
+        # The reason carries the path of the file, which may be that of a parent
+        $refused = @($Names | Where-Object { $reason.IndexOf((Join-Path $Directory "$_$($script:ProfileExtension)"), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        $name = if ($refused.Count -gt 0) { $refused[0] } else { $ProfileName }
+        $msg = Get-LogString -Key 'scheduledDeployment.update.profileRefused' -DefaultValue 'The profile {Profile} of scheduled deployment {Id} is refused by this version of WinForge: {Reason} The schedule was kept. Correct the profile, then remove the schedule and create it again.' -Parameters @{ Profile = $name; Id = $Id; Reason = $reason }
+        throw [System.InvalidOperationException]::new($msg, $_.Exception)
+    }
+}
+
 function Get-ScheduledUpdatePlan {
     <#
     .SYNOPSIS
@@ -761,6 +795,7 @@ function Get-ScheduledUpdatePlan {
     }
 
     $bundle = Get-ScheduledProfileBundle -ProfileName $profileName -Directories @($directory)
+    Assert-ScheduledProfileRunnable -Id $Id -ProfileName $profileName -Directory $directory -Names @($bundle.Keys)
     $oldCatalogue = Join-Path $engine $script:CatalogueRelativePath
     if (-not (Test-Path -LiteralPath $oldCatalogue -PathType Leaf)) { throw [System.InvalidOperationException]::new($changed) }
     Assert-ScheduledPathHasNoReparsePoint -Path $oldCatalogue
