@@ -4493,7 +4493,7 @@ This action cannot be undone.</value>
     <value>Attention</value>
   </data>
   <data name="ScheduledDeployment_MissingPowerShell" xml:space="preserve">
-    <value>The PowerShell of this schedule is no longer on the PC: delete it, then create it again.</value>
+    <value>The PowerShell of this schedule is no longer on the PC: click Update.</value>
   </data>
   <data name="ScheduledDeployment_NeedsRecreation" xml:space="preserve">
     <value>Old, unprotected schedule: delete it, then create it again.</value>
@@ -4653,5 +4653,35 @@ This action cannot be undone.</value>
   </data>
   <data name="Command_NotVerified" xml:space="preserve">
     <value>Update not verified: {0} is not run in an elevated session.</value>
+  </data>
+  <data name="ScheduledDeployment_Update" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="ScheduledDeployment_UsesOldEngine" xml:space="preserve">
+    <value>Uses an older version of WinForge: click Update.</value>
+  </data>
+  <data name="ScheduledDeployment_ConfirmUpdateTitle" xml:space="preserve">
+    <value>Update Scheduled Deployment</value>
+  </data>
+  <data name="ScheduledDeployment_ConfirmUpdate" xml:space="preserve">
+    <value>The schedule keeps its profile, day and time and goes on with this version of WinForge. The profile is the one kept with the schedule: to use a profile changed since, remove the schedule and create it again. If a run was missed and is waiting, it is dropped.</value>
+  </data>
+  <data name="ScheduledDeployment_Updated" xml:space="preserve">
+    <value>Scheduled deployment updated</value>
+  </data>
+  <data name="ScheduledDeployment_UpdateError" xml:space="preserve">
+    <value>Failed to update scheduled deployment</value>
+  </data>
+  <data name="ScheduledDeployment_Warning_Single" xml:space="preserve">
+    <value>A schedule cannot install: {0}. Install it from the Applications page. Runs can still report it as failed: a schedule usually does not see what is installed for one account only.</value>
+  </data>
+  <data name="ScheduledDeployment_Warning_Multiple" xml:space="preserve">
+    <value>A schedule cannot install {0} applications: {1}. Install them from the Applications page. Runs can still report them as failed: a schedule usually does not see what is installed for one account only.</value>
+  </data>
+  <data name="ScheduledDeployment_Warning_More" xml:space="preserve">
+    <value>{0} and {1} more</value>
+  </data>
+  <data name="ScheduledDeployment_MissingPowerShellPast" xml:space="preserve">
+    <value>The PowerShell of this schedule is no longer on the PC: delete it, then create it again.</value>
   </data>
 </root>

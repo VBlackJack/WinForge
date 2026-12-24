@@ -15,8 +15,11 @@
  */
 
 using System.Windows;
+using System.ComponentModel;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace WinForge.GUI.Views;
 
@@ -25,11 +28,77 @@ namespace WinForge.GUI.Views;
 /// </summary>
 public partial class SettingsView : UserControl
 {
+    private bool _restoreScheduleFocus;
+
     public SettingsView()
     {
         InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
         // The page is cached: its last result would still be there at the next visit
         Unloaded += (_, _) => ForgetLastResult();
+    }
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is INotifyPropertyChanged previous)
+        {
+            previous.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        if (e.NewValue is INotifyPropertyChanged current)
+        {
+            current.PropertyChanged += OnViewModelPropertyChanged;
+        }
+    }
+
+    // A command disables its buttons and reloads the list: the keyboard would be left nowhere
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(ViewModels.SettingsViewModel.IsScheduleActionRunning)
+            || sender is not ViewModels.SettingsViewModel viewModel)
+        {
+            return;
+        }
+
+        if (viewModel.IsScheduleActionRunning)
+        {
+            _restoreScheduleFocus = ScheduleList.IsKeyboardFocusWithin || ScheduleActions.IsKeyboardFocusWithin;
+        }
+        else if (_restoreScheduleFocus)
+        {
+            _restoreScheduleFocus = false;
+            // Once the buttons are enabled again and the rows of the new list exist
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, RestoreScheduleFocus);
+        }
+    }
+
+    private void RestoreScheduleFocus()
+    {
+        // Not taken back from a user who has moved on meanwhile
+        if (Keyboard.FocusedElement is FrameworkElement focused and not Window
+            && !ScheduleList.IsKeyboardFocusWithin
+            && !ScheduleActions.IsKeyboardFocusWithin
+            && focused.IsEnabled
+            && focused.IsVisible)
+        {
+            return;
+        }
+
+        if (!ScheduleList.IsVisible)
+        {
+            _ = ScheduleRefreshButton.Focus();
+            return;
+        }
+
+        ScheduleList.UpdateLayout();
+        if (ScheduleList.SelectedItem is { } item
+            && ScheduleList.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow row
+            && row.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))
+        {
+            return;
+        }
+
+        _ = ScheduleList.Focus();
     }
 
     private void ScheduledTime_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) =>

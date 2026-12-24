@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -57,17 +58,35 @@ public partial class AppsView : UserControl
         }
     }
 
-    internal static void QueueLiveRegion(FrameworkElement element, bool bringIntoView)
+    // The elements whose announcement waits, and whether it has to scroll to them
+    private static readonly ConditionalWeakTable<FrameworkElement, StrongBox<bool>> PendingLiveRegions = new();
+
+    /// <summary>
+    /// Announces the element once, however many of its events ask for it before it is raised.
+    /// Returns false when an announcement was already waiting.
+    /// </summary>
+    internal static bool QueueLiveRegion(FrameworkElement element, bool bringIntoView)
     {
+        if (PendingLiveRegions.TryGetValue(element, out StrongBox<bool>? pending))
+        {
+            pending.Value |= bringIntoView;
+            return false;
+        }
+
+        StrongBox<bool> scroll = new(bringIntoView);
+        PendingLiveRegions.Add(element, scroll);
+
         // Wait for bindings and visibility to settle before exposing the announcement.
         element.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
+            PendingLiveRegions.Remove(element);
             if (!element.IsVisible) return;
-            if (bringIntoView) element.BringIntoView();
+            if (scroll.Value) element.BringIntoView();
             AutomationPeer? peer = UIElementAutomationPeer.FromElement(element)
                 ?? UIElementAutomationPeer.CreatePeerForElement(element);
             peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }));
+        return true;
     }
 
     private void SelectionCheckBox_Changed(object sender, RoutedEventArgs e)

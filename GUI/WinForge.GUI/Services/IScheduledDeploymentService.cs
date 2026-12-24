@@ -33,7 +33,15 @@ public interface IScheduledDeploymentService
     Task RemoveScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default);
 
     Task StartScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>A refusal of the engine is thrown.</summary>
+    Task<ScheduleUpdateResult> UpdateScheduledDeploymentAsync(string id, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// The id of the updated schedule, and what the engine has to say about it; empty when all is well.
+/// </summary>
+public sealed record ScheduleUpdateResult(string? Id, string Warning = "");
 
 public sealed record ScheduledDeploymentAvailability(bool TaskSchedulerAvailable, bool IsAdmin)
 {

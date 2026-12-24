@@ -3461,7 +3461,7 @@ Cette action est irréversible.</value>
     <value>Attention</value>
   </data>
   <data name="ScheduledDeployment_MissingPowerShell" xml:space="preserve">
-    <value>Le PowerShell de cette planification n'est plus sur le PC : supprimez-la, puis recréez-la.</value>
+    <value>Le PowerShell de cette planification n'est plus sur le PC : cliquez sur Mettre à jour.</value>
   </data>
   <data name="ScheduledDeployment_NeedsRecreation" xml:space="preserve">
     <value>Planification ancienne non protégée : supprimez-la, puis recréez-la.</value>
@@ -3621,5 +3621,35 @@ Cette action est irréversible.</value>
   </data>
   <data name="Command_NotVerified" xml:space="preserve">
     <value>Mise à jour non vérifiée : {0} n'est pas exécuté dans une session élevée.</value>
+  </data>
+  <data name="ScheduledDeployment_Update" xml:space="preserve">
+    <value>Mettre à jour</value>
+  </data>
+  <data name="ScheduledDeployment_UsesOldEngine" xml:space="preserve">
+    <value>Utilise une ancienne version de WinForge : cliquez sur Mettre à jour.</value>
+  </data>
+  <data name="ScheduledDeployment_ConfirmUpdateTitle" xml:space="preserve">
+    <value>Mettre à jour le déploiement planifié</value>
+  </data>
+  <data name="ScheduledDeployment_ConfirmUpdate" xml:space="preserve">
+    <value>La planification garde son profil, son jour et son heure, et continue avec cette version de WinForge. Le profil est celui conservé avec la planification : pour utiliser un profil modifié depuis, supprimez la planification et recréez-la. Si une exécution manquée est en attente, elle est abandonnée.</value>
+  </data>
+  <data name="ScheduledDeployment_Updated" xml:space="preserve">
+    <value>Déploiement planifié mis à jour</value>
+  </data>
+  <data name="ScheduledDeployment_UpdateError" xml:space="preserve">
+    <value>Échec de la mise à jour du déploiement planifié</value>
+  </data>
+  <data name="ScheduledDeployment_Warning_Single" xml:space="preserve">
+    <value>Une planification ne peut pas installer : {0}. Installez cette application depuis la page Applications. Les exécutions peuvent encore la signaler en échec : en général, une planification ne voit pas ce qui est installé pour un seul compte.</value>
+  </data>
+  <data name="ScheduledDeployment_Warning_Multiple" xml:space="preserve">
+    <value>Une planification ne peut pas installer {0} applications : {1}. Installez-les depuis la page Applications. Les exécutions peuvent encore les signaler en échec : en général, une planification ne voit pas ce qui est installé pour un seul compte.</value>
+  </data>
+  <data name="ScheduledDeployment_Warning_More" xml:space="preserve">
+    <value>{0} et {1} autres</value>
+  </data>
+  <data name="ScheduledDeployment_MissingPowerShellPast" xml:space="preserve">
+    <value>Le PowerShell de cette planification n'est plus sur le PC : supprimez-la, puis recréez-la.</value>
   </data>
 </root>
