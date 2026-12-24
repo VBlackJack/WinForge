@@ -18,6 +18,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -1637,7 +1638,8 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
             Dictionary<string, InstalledPackageInfo?> answers = await _ruleDetection.EvaluateRulesAsync([appId]);
             return answers.TryGetValue(appId, out InstalledPackageInfo? info) && info != null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException
+            or JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
             _logger.LogWarning($"Detection of {appId} around its removal failed: {ex.Message}");
             return false;
