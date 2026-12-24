@@ -1,0 +1,16 @@
+{
+  "Name": "Diagnostic",
+  "Description": "Installs hardware, disk, process, crash, network, firewall and file recovery tools. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
+  "Version": "3.7.2",
+  "Inherits": [],
+  "Applications": [
+    "HWiNFO64",
+    "CrystalDiskInfo",
+    "SystemInformer",
+    "BlueScreenView",
+    "AdvancedIPScanner",
+    "WiFiAnalyzer",
+    "WindowsFirewallControl",
+    "Recuva"
+  ]
+}

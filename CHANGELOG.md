@@ -6,11 +6,23 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Added
+
+- New supplied profile **Diagnostic**: HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control and Recuva. It inherits no other profile.
+- The catalog has PdfCraft, an open source PDF reader and editor. It is an early (alpha) version.
+
+### Changed
+
+- The **Base** profile is now the minimum after a fresh Windows, 10 applications instead of 30: Visual C++ (x64 and x86), .NET Desktop Runtime 10, 7-Zip, VLC, PdfCraft, Firefox, Brave, Notepad++ and PowerToys. Chrome, Paint.NET and ShareX go to **Office**, Chrome and Windows Sandbox to **Enterprise**, and MPC-HC, FastStone Image Viewer, Everything, KeePassXC, WinAero Tweaker, Windows Terminal Preview, WizTree, LockHunter and Windows Sandbox to **Personnel**. Quick Assist, Windows Terminal, Malwarebytes and Autoruns are in no supplied profile, and stay in the catalog.
+- The application keeps the copies of the supplied profiles made at its first start, so an update does not change them. To get the new ones, close WinForge and move the five old files together out of `%LOCALAPPDATA%\WinForge\Profiles`. The command line uses the new ones at once. A profile of your own that inherits **Base** then installs the shorter list.
+- A rollback never uninstalls a shared runtime (Visual C++, .NET Desktop Runtime, Java JRE): other programs may use it by then. It keeps it, says so, and removes the rest.
+
 ### Fixed
 
 - A profile name with a dot, such as "Dev 1.2", works everywhere: on the command line, in the console menu, in schedules and in the API. Before, the application saved such a profile and the rest refused it. The API also accepts spaces and accented letters.
 - The save window refuses a new profile name that starts or ends with a dot, or ends with `.json`, and says why. Profiles already saved under such a name stay available.
 - A profile named "x.json" is no longer mistaken for the profile "x".
+- A schedule installs Brave for all users. Before, Chocolatey installed it for the SYSTEM account only: the schedule reported a success, and nobody could start it.
 
 ## [2026122403] - 2026-12-24
 

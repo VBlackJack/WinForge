@@ -156,7 +156,7 @@ validation. It distinguishes the published package from the unpublished candidat
 ## Boundaries
 
 - Catalog source evidence is package-specific. Neither the VM results below nor the
-  acceptance workflow certify all 203 applications of the catalog. LDPlayer, Windsurf
+  acceptance workflow certify all 204 applications of the catalog. LDPlayer, Windsurf
   and Perplexity left the catalog.
 - Rollback uninstalls only newly installed supported packages. It does not restore
   prior versions or Windows configuration. Unsupported entries remain visible.

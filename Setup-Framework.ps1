@@ -209,7 +209,9 @@ $fileStructure = @{
         'Base.json',
         'Office.json',
         'Gaming.json',
-        'Personnel.json'
+        'Personnel.json',
+        'Enterprise.json',
+        'Diagnostic.json'
     )
     'Tools' = @(
         'Validate-Framework.ps1',

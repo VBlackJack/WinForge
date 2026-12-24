@@ -1,6 +1,6 @@
 {
   "Name": "Enterprise",
-  "Description": "Installs Base plus collaboration, remote administration, network and document tools. No hardening, password, audit or compliance policy is applied. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
+  "Description": "Installs Base plus collaboration, remote administration, network, document and browser tools, and Windows Sandbox. No hardening, password, audit or compliance policy is applied. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": ["Base"],
   "Applications": [
@@ -17,7 +17,9 @@
     "TreeSizeFree",
     "Greenshot",
     "AdobeAcrobatReader",
-    "LibreOffice"
+    "LibreOffice",
+    "GoogleChrome",
+    "WindowsSandbox"
   ],
   "SystemConfig": {
     "Explorer": {

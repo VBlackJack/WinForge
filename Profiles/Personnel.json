@@ -1,6 +1,6 @@
 {
   "Name": "Personnel",
-  "Description": "Installs Gaming plus development, network, cloud storage, privacy and media tools. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
+  "Description": "Installs Gaming plus development, network, cloud storage, privacy, media, file and system tools. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": ["Gaming"],
   "Applications": [
@@ -28,7 +28,16 @@
     "WinRAR",
     "Mp3tag",
     "MediaMonkey",
-    "TVRename"
+    "TVRename",
+    "MPCHC",
+    "FastStoneViewer",
+    "Everything",
+    "KeePassXC",
+    "WinAeroTweaker",
+    "WindowsTerminalPreview",
+    "WizTree",
+    "LockHunter",
+    "WindowsSandbox"
   ],
   "SystemConfig": {
     "Explorer": {

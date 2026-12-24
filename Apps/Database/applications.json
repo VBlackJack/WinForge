@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "DatabaseVersion": "3.7.4",
-  "LastUpdated": "2026-12-22",
-  "TotalApplications": 203,
+  "LastUpdated": "2026-12-24",
+  "TotalApplications": 204,
   "PriorityRanges": {
     "Description": "Priority ranges for application installation order",
     "Ranges": {
@@ -96,7 +96,7 @@
       "Description": "Privacy-focused browser with ad blocking",
       "Sources": {
         "Winget": "Brave.Brave",
-        "Chocolatey": "brave",
+        "Chocolatey": null,
         "Store": null,
         "DirectUrl": null
       },
@@ -111,8 +111,9 @@
         "browser",
         "privacy"
       ],
-      "LastVerified": "2025-10-03",
+      "LastVerified": "2026-12-24",
       "Verified": true,
+      "Notes": "No Chocolatey source: under a schedule its package installs for the SYSTEM account only.",
       "Homepage": "https://brave.com/"
     },
     "VLC": {
@@ -2554,6 +2555,38 @@
       "LastVerified": "2026-01-15",
       "Verified": true,
       "Homepage": "https://www.sumatrapdfreader.org/"
+    },
+    "PdfCraft": {
+      "Name": "PdfCraft",
+      "Category": "Productivity",
+      "Description": "Open source PDF reader and editor, early (alpha) version",
+      "Sources": {
+        "Winget": "ArtCraft.PdfCraft",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\ArtCraft\\PdfCraft\\pdfcraft.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\ArtCraft\\PdfCraft\\pdfcraft.exe"
+        ]
+      },
+      "DefaultPriority": 66,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "productivity",
+        "pdf",
+        "viewer",
+        "editor",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-24",
+      "Verified": true,
+      "Notes": "WinGet installs it for the current account unless it is asked for all users, as a schedule does; its authors call it alpha: editing text already in a PDF is not reliable yet.",
+      "Homepage": "https://getartcraft.com/apps/pdfcraft"
     },
     "FoxitReader": {
       "Name": "Foxit PDF Reader",
@@ -6040,7 +6073,7 @@
     "Productivity": {
       "Description": "Productivity and office applications",
       "DisplayName": "📊 Productivité",
-      "Count": 13
+      "Count": 14
     },
     "Communication": {
       "Description": "Communication and messaging applications",

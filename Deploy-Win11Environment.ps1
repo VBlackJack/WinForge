@@ -11,7 +11,7 @@
     - Comprehensive logging and reporting
 
 .PARAMETER ProfileName
-    Name of the deployment profile (Base, Office, Gaming, Personnel) or path to custom JSON
+    Name of the deployment profile (Base, Office, Gaming, Personnel, Enterprise, Diagnostic) or path to custom JSON
 
 .PARAMETER TestMode
     Run in test mode without actual installation or system change. The changes

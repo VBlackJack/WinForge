@@ -40,13 +40,14 @@ Start with a small selection if you want to try WinForge before applying a full 
 
 | Profile | Best for |
 | --- | --- |
-| **Base** | Everyday browsing, media and system utilities |
+| **Base** | The minimum after a fresh Windows: runtimes, browsers, video, PDF, archives, text editor and PowerToys |
 | **Office** | Productivity, documents, PDF and collaboration |
 | **Gaming** | Game platforms and communication |
 | **Personnel** | Development tools and an advanced personal workstation |
 | **Enterprise** | Collaboration, remote administration, network and document tools for professional workstations (no hardening policies) |
+| **Diagnostic** | Hardware, disk, network and recovery tools, alone, without Base |
 
-Profiles build on each other and install the applications of their parent too: Office includes Base, Gaming includes Office, Personnel includes Gaming, and Enterprise includes Base. Review the complete selection before installing; a profile is a starting point, not a requirement.
+Profiles build on each other and install the applications of their parent too: Office includes Base, Gaming includes Office, Personnel includes Gaming, and Enterprise includes Base. Diagnostic includes no other profile. Review the complete selection before installing; a profile is a starting point, not a requirement.
 
 To reuse your selection, click **Save Profile**. To change the selected profile, adjust its checkboxes and click **Update profile**. Inherited applications must be removed from their parent profile. [Learn about profiles](Docs/USER_GUIDE.md#profiles).
 
@@ -65,7 +66,7 @@ By name, the PowerShell scripts find only the profiles of the `Profiles` folder 
 
 ## What to expect
 
-- The catalog contains **203 applications**. Sources and installation support vary by application; the entire catalog is not certified.
+- The catalog contains **204 applications**. Sources and installation support vary by application; the entire catalog is not certified.
 - Installation and runtime validation are different. Virtualization applications are outside the runtime coverage of our disposable VM tests. Validate them on suitable physical hardware or a supported nested-virtualization setup.
 - The desktop application installs what you select and does not change Windows settings.
 - `Deploy-Win11Environment.ps1`, used on the command line and by scheduled deployments, first installs the missing tools and default runtimes (Chocolatey, PowerShell 7, .NET Desktop Runtime 10, Visual C++, Java 21), then the applications of the profile. `-SkipPrerequisites` skips that first step on the command line. A schedule also installs applications that only WinGet offers, with some limits ([details](Docs/USER_GUIDE.md#scheduled-deployments)). Windows settings and the Start menu change only with `-ApplySystemConfig`; `-TestMode` lists the changes and makes none. See the [command-line options](Docs/USER_GUIDE.md#command-line-options).
@@ -83,7 +84,7 @@ By name, the PowerShell scripts find only the profiles of the `Profiles` folder 
 Settings and profiles are stored in `%LOCALAPPDATA%\WinForge`, so the new version finds them. Then check three things:
 
 - **App Catalog**: applications you added or changed stay in the old folder. App Catalog selects one application at a time: in the old version, export the applications that you added one by one (**Export**, **Export Selected**), each in its own file, then **Import** each file in the new version and choose **Skip duplicates**. For a supplied application that you changed, make the change again in the new version: **Replace existing** brings back the complete old entry, with its download, its checksum and its detection.
-- **Profiles**: WinForge keeps using the copies of the supplied profiles made at its first start. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` and `Enterprise.json` out of `%LOCALAPPDATA%\WinForge\Profiles`. Make your own changes again afterwards with **Update profile**. Copy the profiles that you placed yourself in the `Profiles` folder of the old version to the same folder of the new one. A profile given by its full path on the command line needs its parents beside it: copy the new shipped ones it inherits from into its folder.
+- **Profiles**: WinForge keeps using the copies of the supplied profiles made at its first start. To get the new ones, close WinForge and move `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` and `Enterprise.json`, all five together, out of `%LOCALAPPDATA%\WinForge\Profiles`. Make your own changes again afterwards with **Update profile**. Copy the profiles that you placed yourself in the `Profiles` folder of the old version to the same folder of the new one. A profile given by its full path on the command line needs its parents beside it: copy the new shipped ones it inherits from into its folder.
 - **Scheduled deployments**: once your own applications are imported, in the new version, **Settings**, **Schedule** tab, select each schedule that uses an older version and click **Update**. If the **Attention** column says "Old, unprotected schedule", remove it and create it again.
 
 Read the [changelog](CHANGELOG.md) for changes affecting your workflow.

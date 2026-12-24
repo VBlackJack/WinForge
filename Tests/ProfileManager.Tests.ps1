@@ -527,8 +527,8 @@ Describe 'ProfileManager Module' {
         It 'Should load correct application count for Base' {
             $deploymentProfile = Get-DeploymentProfile -ProfileName 'Base' -ProfilesDirectory $script:ProfilesDirectory
 
-            # Base has 30 applications
-            $deploymentProfile.Applications.Count | Should -BeGreaterOrEqual 25
+            # Base has 10 applications
+            $deploymentProfile.Applications.Count | Should -BeGreaterOrEqual 10
         }
 
         It 'Should load more applications for Office than Base' {

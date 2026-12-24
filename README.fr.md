@@ -40,13 +40,14 @@ Pour découvrir WinForge, commencez par quelques applications avant d'appliquer 
 
 | Profil | Usage conseillé |
 | --- | --- |
-| **Base** | Navigation, multimédia et utilitaires du quotidien |
+| **Base** | Le minimum après une installation de Windows : runtimes, navigateurs, vidéo, PDF, archives, éditeur de texte et PowerToys |
 | **Office** | Bureautique, documents, PDF et collaboration |
 | **Gaming** | Plateformes de jeux et communication |
 | **Personnel** | Développement et poste personnel avancé |
 | **Enterprise** | Collaboration, administration à distance, réseau et documents pour poste professionnel (sans stratégies de durcissement) |
+| **Diagnostic** | Outils pour le matériel, les disques, le réseau et la récupération de fichiers, seuls, sans Base |
 
-Les profils s'appuient les uns sur les autres et installent aussi les applications de leur parent : Office inclut Base, Gaming inclut Office, Personnel inclut Gaming, et Enterprise inclut Base. Vérifiez la sélection complète avant l'installation : le profil est un point de départ, pas une obligation.
+Les profils s'appuient les uns sur les autres et installent aussi les applications de leur parent : Office inclut Base, Gaming inclut Office, Personnel inclut Gaming, et Enterprise inclut Base. Diagnostic n'inclut aucun autre profil. Vérifiez la sélection complète avant l'installation : le profil est un point de départ, pas une obligation.
 
 Pour réutiliser votre sélection, cliquez sur **Sauvegarder le profil**. Pour modifier le profil sélectionné, ajustez les cases puis cliquez sur **Mettre à jour le profil**. Les applications héritées doivent être retirées du profil parent. [Comprendre les profils](Docs/USER_GUIDE.fr.md#profils).
 
@@ -65,7 +66,7 @@ Par leur nom, les scripts PowerShell ne trouvent que les profils du dossier `Pro
 
 ## Ce qu'il faut savoir
 
-- Le catalogue contient **203 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
+- Le catalogue contient **204 applications**. Les sources et la prise en charge varient selon l'application ; le catalogue n'est pas entièrement certifié.
 - Installation et validation du fonctionnement sont distinctes. Le fonctionnement des applications de virtualisation est hors du périmètre des essais dans notre VM jetable. Il doit être vérifié sur du matériel physique adapté ou une configuration de virtualisation imbriquée prise en charge.
 - L'application de bureau installe ce que vous sélectionnez et ne modifie pas les réglages Windows.
 - `Deploy-Win11Environment.ps1`, utilisé en ligne de commande et par les déploiements planifiés, installe d'abord les outils et les runtimes par défaut qui manquent (Chocolatey, PowerShell 7, .NET Desktop Runtime 10, Visual C++, Java 21), puis les applications du profil. En ligne de commande, `-SkipPrerequisites` saute cette première étape. Une planification installe aussi les applications proposées seulement par WinGet, avec quelques limites ([détails](Docs/USER_GUIDE.fr.md#déploiements-planifiés)). Les réglages Windows et le menu Démarrer ne changent qu'avec `-ApplySystemConfig` ; `-TestMode` liste les modifications et n'en fait aucune. Voir les [options en ligne de commande](Docs/USER_GUIDE.fr.md#options-en-ligne-de-commande).
@@ -83,7 +84,7 @@ Par leur nom, les scripts PowerShell ne trouvent que les profils du dossier `Pro
 Les paramètres et les profils sont dans `%LOCALAPPDATA%\WinForge` : la nouvelle version les retrouve. Vérifiez ensuite trois points :
 
 - **Catalogue** : les applications ajoutées ou modifiées restent dans l'ancien dossier. Le catalogue sélectionne une seule application à la fois : dans l'ancienne version, exportez une par une les applications que vous avez ajoutées (**Exporter**, **Exporter la sélection**), chacune dans son propre fichier, puis utilisez **Importer** sur chaque fichier dans la nouvelle version et choisissez **Ignorer les doublons**. Pour une application fournie que vous avez modifiée, refaites la modification dans la nouvelle version : **Remplacer les existantes** ramène toute l'ancienne entrée, avec son téléchargement, son empreinte et sa détection.
-- **Profils** : WinForge continue d'utiliser les copies des profils fournis faites à son premier démarrage. Pour obtenir les nouveaux, fermez WinForge et déplacez `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` et `Enterprise.json` hors de `%LOCALAPPDATA%\WinForge\Profiles`. Refaites ensuite vos modifications avec **Mettre à jour le profil**. Copiez les profils que vous avez placés vous-même dans le dossier `Profiles` de l'ancienne version vers le même dossier de la nouvelle. Un profil donné par son chemin complet en ligne de commande a besoin de ses parents à côté de lui : copiez dans son dossier les nouveaux profils fournis dont il hérite.
+- **Profils** : WinForge continue d'utiliser les copies des profils fournis faites à son premier démarrage. Pour obtenir les nouveaux, fermez WinForge et déplacez `Base.json`, `Office.json`, `Gaming.json`, `Personnel.json` et `Enterprise.json`, les cinq ensemble, hors de `%LOCALAPPDATA%\WinForge\Profiles`. Refaites ensuite vos modifications avec **Mettre à jour le profil**. Copiez les profils que vous avez placés vous-même dans le dossier `Profiles` de l'ancienne version vers le même dossier de la nouvelle. Un profil donné par son chemin complet en ligne de commande a besoin de ses parents à côté de lui : copiez dans son dossier les nouveaux profils fournis dont il hérite.
 - **Déploiements planifiés** : une fois vos propres applications importées, dans la nouvelle version, **Paramètres**, onglet **Planifier**, sélectionnez chaque planification qui utilise une ancienne version et cliquez sur **Mettre à jour**. Si la colonne **Attention** indique "Planification ancienne non protégée", supprimez-la et recréez-la.
 
 Consultez le [journal des changements](CHANGELOG.fr.md) pour les changements qui touchent votre usage.

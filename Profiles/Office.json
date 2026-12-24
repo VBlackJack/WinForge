@@ -1,6 +1,6 @@
 {
   "Name": "Office",
-  "Description": "Installs Base plus office, PDF, messaging and recording applications. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
+  "Description": "Installs Base plus office, PDF, messaging, recording, browser, image and screenshot applications. Windows settings and the Start menu are changed only on request (-ApplySystemConfig).",
   "Version": "3.7.2",
   "Inherits": ["Base"],
   "Applications": [
@@ -8,7 +8,10 @@
     "PDFXChangeEditor",
     "SignalDesktop",
     "WhatsAppDesktop",
-    "OBSStudio"
+    "OBSStudio",
+    "GoogleChrome",
+    "PaintNET",
+    "ShareX"
   ],
   "SystemConfig": {
     "Performance": {

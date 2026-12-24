@@ -58,7 +58,7 @@ Clients send the key in `X-API-Key`. `/api/deploy` and `/api/rollback` need the 
 - `GET /api/cache/stats`: Returns cache statistics.
 - `GET /api/csrf-token`: Returns a CSRF token for the current API key.
 - `POST /api/deploy`: Starts a deployment.
-- `POST /api/rollback`: Returns what can be rolled back, and removes nothing. With the body `{"force":true}`, it uninstalls the listed applications that were installed with WinGet or Chocolatey. The others stay on the PC and are reported as errors.
+- `POST /api/rollback`: Returns what can be rolled back, and removes nothing. With the body `{"force":true}`, it uninstalls the listed applications that were installed with WinGet or Chocolatey. The others stay on the PC and are reported as errors. Shared runtimes (Visual C++, .NET Desktop Runtime, Java JRE) are always kept, listed in `appsKept`, and are not errors.
 
 ## Security Defaults
 - Local binding by default.

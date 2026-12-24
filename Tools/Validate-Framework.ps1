@@ -196,7 +196,9 @@ function Test-ProfileFiles {
         'Base.json',
         'Office.json',
         'Gaming.json',
-        'Personnel.json'
+        'Personnel.json',
+        'Enterprise.json',
+        'Diagnostic.json'
     )
 
     foreach ($profileName in $profiles) {

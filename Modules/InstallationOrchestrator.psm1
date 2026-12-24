@@ -199,6 +199,20 @@ function script:Get-ConfiguredJobCheckInterval {
 # (imported above at line 104-106). Only orchestration-specific functions
 # that add UI/coordination logic beyond pure state management are defined here.
 
+function Test-KeptRollbackRecord {
+    # A catalogue that cannot be loaded must not stop a rollback: nothing is kept then
+    param([string]$Name, [string]$Method, [string]$Identifier)
+    try {
+        if (-not (Get-Command -Name Test-SharedRuntimeApplication -ErrorAction SilentlyContinue)) {
+            Import-Module -Name (Join-Path $script:ModuleRoot 'ApplicationDatabase.psm1') -ErrorAction Stop
+        }
+        return Test-SharedRuntimeApplication -Name $Name -Method $Method -Identifier $Identifier
+    } catch {
+        Write-Verbose (Get-LogString -Key 'database.load.failed' -Parameters @{ Error = $_.Exception.Message })
+        return $false
+    }
+}
+
 function Invoke-Rollback {
     <#
     .SYNOPSIS
@@ -210,7 +224,8 @@ function Invoke-Rollback {
     .PARAMETER Force
         Skip confirmation prompts.
     .OUTPUTS
-        [hashtable] with Success, RolledBack, and Failed arrays.
+        [hashtable] with Success, and RolledBack, Failed and Kept arrays. Kept lists the
+        shared runtimes, which are not uninstalled and do not count as failed.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -222,6 +237,7 @@ function Invoke-Rollback {
         Success = $true
         RolledBack = @()
         Failed = @()
+        Kept = @()
     }
 
     $rollbackState = Get-RollbackState
@@ -236,6 +252,15 @@ function Invoke-Rollback {
         $uninstalled = $false
 
         try {
+            # Decided now, so that a record of an earlier version is protected too
+            if (Test-KeptRollbackRecord -Name $app.AppName -Method $app.Method -Identifier $app.Identifier) {
+                Write-Status -Message (Get-LogString -Key 'rollback.kept_runtime' -Parameters @{ AppName = $app.AppName }) -Level 'Info'
+                # Its record goes too: a later summary must not list it as still to roll back
+                Remove-RollbackEntry -Entry $app
+                $result.Kept += $app.AppName
+                continue
+            }
+
             switch ($app.Method) {
                 'Winget' {
                     if ($app.Identifier) {

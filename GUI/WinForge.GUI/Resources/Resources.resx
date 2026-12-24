@@ -4346,6 +4346,7 @@ This action cannot be undone.</value>
 <data name="Preflight_Possible" xml:space="preserve"><value>Possible</value></data>
 <data name="Preflight_NotSupportedForExistingApplication" xml:space="preserve"><value>Existing software is preserved; downgrade is not supported.</value></data>
 <data name="Preflight_UninstallIfInstalledBySupportedSource" xml:space="preserve"><value>Uninstall only if newly installed through Winget or Chocolatey.</value></data>
+<data name="Preflight_KeptSharedRuntime" xml:space="preserve"><value>Kept on rollback: other programs may use this runtime.</value></data>
 <data name="Preflight_SavedAt" xml:space="preserve"><value>Plan saved to</value></data>
 <data name="Preflight_MissingDefinition" xml:space="preserve"><value>Recovery stopped: application missing from the catalog and no frozen definition is available.</value></data>
 <data name="Preflight_History" xml:space="preserve"><value>Execution history</value></data>
