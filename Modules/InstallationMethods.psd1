@@ -51,6 +51,7 @@
         'Test-InstallerSignature',
         'Invoke-FileDownloadWithProgress',
         'Format-FileSize',
+        'Get-DownloadSilenceParameter',
         'Install-ViaWinget',
         'Install-ViaChocolatey',
         'Install-ViaStore',
