@@ -426,10 +426,12 @@
                             <label for="inheritFrom">Hériter d'un profil existant (optionnel)</label>
                             <select id="inheritFrom" class="inherit-select">
                                 <option value="">-- Aucun (profil vide) --</option>
-                                <option value="Base">Base (30 apps - Fondation)</option>
-                                <option value="Office">Office (35 apps - Base + Productivité)</option>
-                                <option value="Gaming">Gaming (39 apps - Office + Gaming)</option>
-                                <option value="Personnel">Personnel (64 apps - Gaming + Dev)</option>
+                                <option value="Base">Base (10 apps - Fondation)</option>
+                                <option value="Office">Office (18 apps - Base + Productivité)</option>
+                                <option value="Gaming">Gaming (22 apps - Office + Gaming)</option>
+                                <option value="Personnel">Personnel (56 apps - Gaming + Dev)</option>
+                                <option value="Enterprise">Enterprise (26 apps - Base + Entreprise)</option>
+                                <option value="Diagnostic">Diagnostic (8 apps - Dépannage)</option>
                             </select>
                         </div>
 
@@ -759,10 +761,12 @@
 
         const inheritCounts = {
             "": 0,
-            "Base": 30,
-            "Office": 35,
-            "Gaming": 39,
-            "Personnel": 64
+            "Base": 10,
+            "Office": 18,
+            "Gaming": 22,
+            "Personnel": 56,
+            "Enterprise": 26,
+            "Diagnostic": 8
         };
 
         function showStep(step) {

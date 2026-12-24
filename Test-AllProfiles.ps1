@@ -30,7 +30,7 @@
 Write-Host '=== WinForge Profile Validation Test ===' -ForegroundColor Cyan
 Write-Host "Testing all profiles in TestMode + Parallel mode`n" -ForegroundColor Yellow
 
-$profiles = @('Base', 'Office', 'Gaming', 'Personnel')
+$profiles = @('Base', 'Office', 'Gaming', 'Personnel', 'Enterprise', 'Diagnostic')
 $results = @()
 
 foreach ($deploymentProfile in $profiles) {
