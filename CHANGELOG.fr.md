@@ -6,6 +6,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+## [2026122501] - 2026-12-25
+
 ### Ajouté
 
 - Nouveau profil fourni **Diagnostic** : HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control et Recuva. Il n'hérite d'aucun autre profil.

@@ -6,6 +6,8 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+## [2026122501] - 2026-12-25
+
 ### Added
 
 - New supplied profile **Diagnostic**: HWiNFO, CrystalDiskInfo, System Informer, BlueScreenView, Advanced IP Scanner, WiFi Analyzer, Windows Firewall Control and Recuva. It inherits no other profile.
