@@ -69,6 +69,9 @@ $script:ProgramsFolder = Join-Path $script:StartMenuPaths.Common 'Programs'
 $script:LayoutPath = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Shell\LayoutModification.json'
 $script:DefaultLayoutPath = "$env:SystemDrive\Users\Default\AppData\Local\Microsoft\Windows\Shell\LayoutModification.json"
 
+# A shorter name found inside a longer word is taken for chance ("Jan" in "Janitor")
+$script:MinimumPartialNameLength = 5
+
 # === HELPER FUNCTIONS ===
 
 <#
@@ -96,6 +99,63 @@ function Get-DesktopShortcuts {
     }
 
     return $shortcuts
+}
+
+<#
+.SYNOPSIS
+    Tells whether a text holds some words, not cut out of longer ones
+.DESCRIPTION
+    Without regard to case. A letter or a digit on either side means a longer word, so that
+    "Jan" is not found in "Janitor".
+#>
+function Test-WholeWordMatch {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Text,
+
+        [Parameter(Mandatory)]
+        [string]$Words
+    )
+
+    return $Text -match "(?<![\p{L}\p{N}])$([regex]::Escape($Words))(?![\p{L}\p{N}])"
+}
+
+<#
+.SYNOPSIS
+    Tells whether a shortcut name stands for a catalogue name, at one rank of closeness
+.DESCRIPTION
+    Exact: the same name. WholeWord: one name holds the other as whole words. Partial: one
+    name holds the other anywhere, and the shorter one is long enough not to be a chance
+    piece of another word ("HWiNFO" in "HWiNFO64"). Without regard to case.
+#>
+function Test-ApplicationNameMatch {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$ShortcutName,
+
+        [Parameter(Mandatory)]
+        [string]$CatalogueName,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Exact', 'WholeWord', 'Partial')]
+        [string]$Rank
+    )
+
+    if ($Rank -eq 'Exact') {
+        return $ShortcutName -eq $CatalogueName
+    }
+    if ($Rank -eq 'WholeWord') {
+        return (Test-WholeWordMatch -Text $ShortcutName -Words $CatalogueName) -or
+            (Test-WholeWordMatch -Text $CatalogueName -Words $ShortcutName)
+    }
+
+    $shorter, $longer = @($ShortcutName, $CatalogueName) | Sort-Object -Property Length
+    return $shorter.Length -ge $script:MinimumPartialNameLength -and
+        $longer.IndexOf($shorter, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
 <#
@@ -130,16 +190,11 @@ function Get-ApplicationCategory {
             return 'Other'
         }
 
-        # Try to find matching application in database
-        foreach ($app in $database.Applications.PSObject.Properties) {
-            $appData = $app.Value
-
-            # Match by exact name or if shortcut name contains app name
-            if ($appData.Name -eq $ApplicationName -or
-                $ApplicationName -like "*$($appData.Name)*" -or
-                $appData.Name -like "*$ApplicationName*") {
-
-                if ($appData.Category) {
+        # The closest match wins, whatever the order of the catalogue
+        $candidates = @($database.Applications.PSObject.Properties | ForEach-Object { $_.Value } | Where-Object { $_.Category })
+        foreach ($rank in 'Exact', 'WholeWord', 'Partial') {
+            foreach ($appData in $candidates) {
+                if (Test-ApplicationNameMatch -ShortcutName $ApplicationName -CatalogueName $appData.Name -Rank $rank) {
                     return $appData.Category
                 }
             }
