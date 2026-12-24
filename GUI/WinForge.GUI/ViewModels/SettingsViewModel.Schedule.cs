@@ -14,7 +14,11 @@
  * limitations under the License.
  */
 
+using System.ComponentModel;
 using System.Globalization;
+using System.IO;
+using System.Security;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WinForge.GUI.Models;
@@ -83,7 +87,7 @@ public partial class SettingsViewModel
                     ScheduleCoverage.NamesOutOfReach(profile.Applications, catalogue, listed));
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             _logger.LogWarning($"Could not tell what a schedule of '{profileName}' cannot install: {ex.Message}");
             if (request == _scheduleWarningRequest)
@@ -92,6 +96,20 @@ public partial class SettingsViewModel
             }
         }
     }
+
+    // A file or data that cannot be read: profile, catalogue or list, and what is in them
+    private static bool IsFileOrDataFailure(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or SecurityException
+            or ArgumentException or NotSupportedException
+            or InvalidOperationException or JsonException;
+
+    // The list of the applications out of reach may also lack a key
+    private static bool IsReadFailure(Exception ex) =>
+        IsFileOrDataFailure(ex) || ex is KeyNotFoundException;
+
+    // A command may also not start, not end in time or be cancelled
+    private static bool IsEngineCallFailure(Exception ex) =>
+        IsFileOrDataFailure(ex) || ex is Win32Exception or TimeoutException or OperationCanceledException;
 
     private static string? DescribeOutOfReach(IReadOnlyList<string> names)
     {
@@ -167,7 +185,7 @@ public partial class SettingsViewModel
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (IsEngineCallFailure(ex))
             {
                 StatusMessage = $"{Resources.Resources.ScheduledDeployment_UpdateError}: {ex.Message}";
             }

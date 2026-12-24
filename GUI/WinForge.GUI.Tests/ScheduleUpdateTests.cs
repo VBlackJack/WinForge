@@ -15,8 +15,11 @@
  */
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Security;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -416,6 +419,85 @@ public sealed class ScheduleUpdateTests
         Assert.Equal(
             string.Format(CultureInfo.CurrentCulture, Loc.ScheduledDeployment_Warning_Single, "New"),
             page.ScheduleWarning);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(FileNotFoundException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(SecurityException))]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(NotSupportedException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(JsonException))]
+    [InlineData(typeof(KeyNotFoundException))]
+    public async Task Warning_AnyReadFailure_ShowsNothing(Type failure)
+    {
+        Mock<IPowerShellBridge> bridge = CatalogueBridge(App("Old", "Store"));
+        bridge.Setup(value => value.GetResolvedProfileAsync("Broken"))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
+        SettingsViewModel page = Page(bridge: bridge.Object);
+
+        page.NewScheduledProfile = "Broken";
+        await page.ScheduleWarningTask;
+
+        Assert.Null(page.ScheduleWarning);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("not json")]
+    [InlineData(null)]
+    public async Task Warning_UnreadableList_ShowsNothing(string? content)
+    {
+        using TestWorkspace workspace = new();
+        if (content is not null)
+        {
+            string config = Path.Join(workspace.RepositoryRoot, "Config");
+            Directory.CreateDirectory(config);
+            File.WriteAllText(Path.Join(config, ScheduleCoverage.ListFileName), content);
+        }
+
+        Mock<IPowerShellBridge> bridge = CatalogueBridge(App("Old", "Store"));
+        bridge.SetupGet(value => value.RepositoryRoot).Returns(workspace.RepositoryRoot);
+        bridge.Setup(value => value.GetResolvedProfileAsync("Office")).ReturnsAsync(Profile("Office", "Old"));
+        SettingsViewModel page = Page(bridge: bridge.Object);
+
+        page.NewScheduledProfile = "Office";
+        await page.ScheduleWarningTask;
+
+        Assert.Null(page.ScheduleWarning);
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(Win32Exception))]
+    [InlineData(typeof(TimeoutException))]
+    [InlineData(typeof(OperationCanceledException))]
+    [InlineData(typeof(TaskCanceledException))]
+    [InlineData(typeof(JsonException))]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(SecurityException))]
+    [InlineData(typeof(ArgumentException))]
+    [InlineData(typeof(NotSupportedException))]
+    public async Task Update_AnyFailureOfTheCall_EndsInTheStatusText(Type failure)
+    {
+        Exception thrown = (Exception)Activator.CreateInstance(failure)!;
+        Mock<IScheduledDeploymentService> scheduler = Scheduler(Outdated("old"));
+        scheduler.Setup(service => service.UpdateScheduledDeploymentAsync("old", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(thrown);
+        TestDialogService dialogs = new();
+        dialogs.QueueConfirmResult(true);
+        SettingsViewModel page = Page(scheduler.Object, dialogs);
+        await page.InitializeAsync();
+        page.SelectedScheduledDeployment = page.ScheduledDeployments[0];
+
+        await page.UpdateScheduledDeploymentCommand.ExecuteAsync(null);
+
+        Assert.Equal($"{Loc.ScheduledDeployment_UpdateError}: {thrown.Message}", page.StatusMessage);
+        Assert.False(page.IsScheduleActionRunning);
     }
 
     [Fact]

@@ -39,7 +39,7 @@ internal static class ScheduleCoverage
     /// </summary>
     public static async Task<IReadOnlySet<string>> ReadListedAsync(string repositoryRoot)
     {
-        string path = Path.Combine(repositoryRoot, WinForgePathNames.ConfigDirectoryName, ListFileName);
+        string path = Path.Join(repositoryRoot, WinForgePathNames.ConfigDirectoryName, ListFileName);
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(path));
 
         return document.RootElement.GetProperty("applications").EnumerateArray()
