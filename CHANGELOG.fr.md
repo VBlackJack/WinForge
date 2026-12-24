@@ -16,6 +16,7 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 - Avec `-Parallel`, le journal du déploiement nomme chaque application avec son résultat, et donne la raison d'un échec. Avant, il ne faisait que les compter.
 - Dans le menu console, choisir les applications d'un nouveau profil dans la base fonctionne : **Terminé** ne finissait jamais la sélection, ou fermait le menu avec une erreur.
 - Le menu console ne se ferme plus avec une erreur sur un profil sans `Version`, `Inherits` ou `Description`, sur un fichier qui n'est pas du JSON valide, ou sur une liste ou une recherche qui donne un seul résultat ou aucun. Pour un nouveau profil, il redemande un nom que WinForge ne pourrait pas charger, et `0` pour le profil parent veut dire aucun parent ; il prenait le dernier.
+- Les lignes du README qui vérifient le téléchargement répondaient `OK` quand les fichiers n'étaient pas dans le dossier.
 
 ## [2026122401] - 2026-12-24
 

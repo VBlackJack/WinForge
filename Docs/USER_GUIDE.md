@@ -241,7 +241,7 @@ For this, the PC needs App Installer (WinGet) 1.26.510 or later, which arrives a
 
 In the Base profile, which the other shipped profiles inherit, a schedule installs PowerToys and System Informer. Windows Terminal Preview was installed on Windows 11 ARM64 only, not on Windows Server 2025. Windows 11 already has Windows Terminal and Quick Assist, and the schedule sees them. WiFi Analyzer comes only from the Store and is reported as failed on a physical PC; in a Hyper-V or VMware virtual machine or in Windows Sandbox, it is skipped. Quick Assist is reported as failed when Windows does not have it. Install them from the application or the command line, and schedule your own profile without them, so that the run does not end with code 1.
 
-A schedule made with an earlier version keeps the earlier engine: create it again. The list does not warn you about those of the version of December 23, 2026.
+A schedule made with an earlier version keeps the earlier engine: create it again. The list does not warn you about those made since the version of December 23, 2026.
 
 Scheduling is refused when a folder under `%ProgramData%\WinForgeProtected` is owned by another account, or can be changed by anybody other than administrators and SYSTEM. The message names the folder: an administrator must delete it, then create the schedules again. Schedules made by a version older than December 23, 2026 read their profile from `%ProgramData%\WinForge\ScheduledProfiles`. New schedules do not use that folder, and WinForge never changes it, even when such a schedule is removed. Keep it, and the old installation folder, until you have recreated these schedules; an administrator can then delete it.
 

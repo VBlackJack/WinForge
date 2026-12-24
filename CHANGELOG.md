@@ -16,6 +16,7 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 - With `-Parallel`, the log of the deployment names each application with its result, and gives the reason of a failure. Before, it only counted them.
 - In the console menu, choosing the applications of a new profile from the database works: **Done** never ended the selection, or closed the menu with an error.
 - The console menu no longer closes with an error on a profile without `Version`, `Inherits` or `Description`, on a file that is not valid JSON, or on a list or a search with one result or none. For a new profile, it asks again for a name that WinForge could not load, and `0` for the parent profile means no parent; it took the last one.
+- The lines of the README that check the download answered `OK` when the files were not in the folder.
 
 ## [2026122401] - 2026-12-24
 

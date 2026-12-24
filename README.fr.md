@@ -95,7 +95,7 @@ Ouvrez PowerShell dans le dossier contenant les deux fichiers téléchargés, pu
 ```powershell
 $expected = ((Get-Content .\WinForge_v2026122402.zip.sha256 -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash .\WinForge_v2026122402.zip -Algorithm SHA256).Hash
-if ($expected -eq $actual) { 'OK' } else { 'CHECKSUM MISMATCH' }
+if ($actual -and $expected -eq $actual) { 'OK' } else { 'CHECKSUM MISMATCH' }
 ```
 
 Extrayez et lancez WinForge uniquement si le résultat est **OK**. Sinon, téléchargez à nouveau les deux fichiers depuis la même release.
