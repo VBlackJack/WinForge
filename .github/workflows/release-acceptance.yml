@@ -36,7 +36,7 @@ jobs:
           - case: without-powershell-7
             name: Engine acceptance without PowerShell 7
             artifact: release-acceptance-without-powershell-7
-    timeout-minutes: 150
+    timeout-minutes: 200
     steps:
       # The deployment installs PowerShell 7 with winget. An upgrade made then would replace
       # the pwsh that runs the harness, so it is made before the first pwsh step.
@@ -181,6 +181,62 @@ jobs:
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
           .\Tools\Test-ScheduledAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -RootPath $env:PACKAGE_ROOT `
             -ReportDirectory results\scheduled -IdentityPath results\engine\package-identity.json -Confirm:$false
+
+      # A schedule of the previous release, updated by the package: the same checks of the
+      # download as in the application job
+      - name: Fetch the previous release for the schedule update
+        id: previous
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' && steps.clean.outcome == 'success' && matrix.case == 'complete' }}
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Without a tag, gh answers with the latest release that is neither a draft nor a prerelease
+          $json = gh release view --repo $env:GITHUB_REPOSITORY --json tagName,assets
+          if ($LASTEXITCODE -ne 0) { throw "gh release view ended with $LASTEXITCODE." }
+          $release = $json | ConvertFrom-Json
+          $tag = [string]$release.tagName
+          if ($tag -cnotmatch '^v[0-9]+$') { throw "Unexpected release tag: $tag" }
+          $tested = (Get-Content results\engine\package-identity.json -Raw | ConvertFrom-Json).PackageVersion
+          if ($tag -ceq "v$tested") { throw "The latest release $tag is the version under test." }
+
+          $name = "WinForge_$tag.zip"
+          $download = Join-Path $env:RUNNER_TEMP 'previous-release'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $download --pattern $name --pattern "$name.sha256"
+          if ($LASTEXITCODE -ne 0) { throw "gh release download ended with $LASTEXITCODE." }
+          $archive = Join-Path $download $name
+          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw "Checksum mismatch for ${name}: expected $expected, got $actual." }
+          $asset = @($release.assets | Where-Object { $_.name -ceq $name })
+          if ($asset.Count -ne 1 -or $asset[0].digest -ine "sha256:$actual") {
+            throw "The digest GitHub gives for $name is not sha256:$actual."
+          }
+
+          # Its own folder, and no Internet mark: the update is tested, not the first download
+          $previous = Join-Path $env:USERPROFILE 'Downloads\WinForge previous release'
+          Expand-Archive -LiteralPath $archive -DestinationPath $previous
+          $module = Join-Path $previous 'Modules\ScheduledDeployment.psm1'
+          if (-not (Test-Path -LiteralPath $module)) { throw "$name has no Modules\ScheduledDeployment.psm1." }
+
+          $null = New-Item -ItemType Directory -Force results\schedule-update
+          [ordered]@{ Tag = $tag; ZipSha256 = $actual } | ConvertTo-Json |
+            Set-Content -LiteralPath results\schedule-update\previous-version.json -Encoding utf8
+          "PREVIOUS_ROOT=$previous" >> $env:GITHUB_ENV
+
+      - name: Update a schedule of the previous release
+        if: ${{ !cancelled() && steps.previous.outcome == 'success' && matrix.case == 'complete' }}
+        # The script watches the updated tasks 11 minutes, waits up to 15 for the run and then
+        # writes its results
+        timeout-minutes: 40
+        shell: pwsh
+        run: |
+          # Files marked as downloaded would be refused or prompted for otherwise
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          .\Tools\Test-ScheduleUpdateAcceptance.ps1 -ExpectedComputerName $env:COMPUTERNAME -PreviousRootPath $env:PREVIOUS_ROOT `
+            -RootPath $env:PACKAGE_ROOT -ReportDirectory results\schedule-update `
+            -IdentityPath results\engine\package-identity.json -Confirm:$false
 
       # The case without PowerShell 7. From the removal on, every step runs in Windows PowerShell
       - name: Remove the preinstalled 7-Zip and PowerShell 7
