@@ -1219,6 +1219,9 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="Validation_ProfileNameInvalidChars" xml:space="preserve">
     <value>Le nom du profil contient des caractères invalides</value>
   </data>
+  <data name="Validation_ProfileNameDotOrJson" xml:space="preserve">
+    <value>Le nom d'un nouveau profil ne peut pas commencer ni finir par un point, ni se terminer par .json</value>
+  </data>
   <data name="Validation_ProfileNameTooLong" xml:space="preserve">
     <value>Le nom du profil ne doit pas dépasser {0} caractères</value>
   </data>

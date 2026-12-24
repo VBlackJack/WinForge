@@ -92,6 +92,18 @@
                             Margin="{StaticResource BlockGap}"
                             AutomationProperties.Name="{loc:Loc A11y_Profile_Name}"/>
 
+                <!-- Why the name is refused -->
+                <TextBlock Text="{Binding NameError, Mode=OneWay}"
+                           AutomationProperties.AutomationId="SaveProfileNameError"
+                           AutomationProperties.Name="{Binding NameError, Mode=OneWay}"
+                           AutomationProperties.LiveSetting="Polite"
+                           IsVisibleChanged="LiveRegion_IsVisibleChanged"
+                           Visibility="{Binding HasNameError, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           TextWrapping="Wrap"
+                           FontSize="{StaticResource FontSizeCaption}"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                           Margin="{StaticResource BlockGap}"/>
+
                 <!-- Parent Profile -->
                 <TextBlock Text="{loc:Loc Editor_Lbl_Parent}"
                            FontSize="{StaticResource FontSizeCaption}"

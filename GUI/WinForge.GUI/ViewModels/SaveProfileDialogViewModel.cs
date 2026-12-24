@@ -16,6 +16,7 @@
 
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using WinForge.GUI.Configuration;
 using WinForge.GUI.Services.PowerShell;
 
 namespace WinForge.GUI.ViewModels;
@@ -51,6 +52,9 @@ public class SaveProfileResult
 /// </summary>
 public partial class SaveProfileDialogViewModel : ObservableObject
 {
+    /// <summary>A dot at either end of a name makes a file name the engine refuses or misreads.</summary>
+    private const char ProfileNameDot = '.';
+
     private readonly TaskCompletionSource<SaveProfileResult?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<SaveProfileResult?> Completion => _completion.Task;
@@ -110,12 +114,35 @@ public partial class SaveProfileDialogViewModel : ObservableObject
     private int _selectedAppsCount;
 
     /// <summary>
+    /// Why the new name is refused, or null. An existing profile is never refused here, so that
+    /// one saved earlier under such a name can still be overwritten.
+    /// </summary>
+    public string? NameError
+    {
+        get
+        {
+            if (OverwriteExisting) return null;
+            string name = NewProfileName.Trim();
+            bool refused = name.StartsWith(ProfileNameDot)
+                || name.EndsWith(ProfileNameDot)
+                || name.EndsWith(WinForgePathNames.JsonFileExtension, StringComparison.OrdinalIgnoreCase);
+            return refused ? Resources.Resources.Validation_ProfileNameDotOrJson : null;
+        }
+    }
+
+    /// <summary>
+    /// Whether <see cref="NameError"/> has a message to show.
+    /// </summary>
+    public bool HasNameError => NameError != null;
+
+    /// <summary>
     /// Whether the save button should be enabled.
     /// </summary>
     public bool CanSave
     {
         get
         {
+            if (HasNameError) return false;
             try
             {
                 PowerShellValidation.ValidateProfileName(OverwriteExisting ? ExistingProfileName : NewProfileName.Trim());
@@ -152,11 +179,15 @@ public partial class SaveProfileDialogViewModel : ObservableObject
 
     partial void OnOverwriteExistingChanged(bool value)
     {
+        OnPropertyChanged(nameof(NameError));
+        OnPropertyChanged(nameof(HasNameError));
         OnPropertyChanged(nameof(CanSave));
     }
 
     partial void OnNewProfileNameChanged(string value)
     {
+        OnPropertyChanged(nameof(NameError));
+        OnPropertyChanged(nameof(HasNameError));
         OnPropertyChanged(nameof(CanSave));
     }
 
