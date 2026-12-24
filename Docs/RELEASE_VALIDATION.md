@@ -4,7 +4,21 @@
 
 ## v2026122401: acceptance on a disposable machine
 
-The result of v2026122401 is added here once it is published.
+Published on 2026-12-24. The [acceptance run](https://github.com/VBlackJack/WinForge/actions/runs/51505700067) tested the ZIP built by the [run of the tag](https://github.com/VBlackJack/WinForge/actions/runs/51503317634) on commit `7e043c909d0f1f098c2864f8968f1938716c2e4f`, and that exact file was published. SHA256: `B805C513975C43AC2225BDC36EC31D21D073E65D5A7BCE652DDBF6B7088279EE`.
+
+| Part | Result |
+|---|---|
+| Engine | 41 checks of 41 |
+| Installation, update, partial rollback, task as SYSTEM | 4 scenarios of 4 |
+| Real scheduled deployment as SYSTEM, with PowerShell 7 and Chocolatey | 14 checks of 14 |
+| Real scheduled deployment as SYSTEM, without them | 22 checks of 22 |
+| Application, upgrade from the published v2026122301 included | 9 tests of 9 |
+
+SYSTEM installed LocalSend, which only WinGet provides, for all users in both cases. The screenshots of the main pages were looked at in both languages.
+
+Before the build of this ZIP, with the same schedule code, the [schedule tests](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) passed on Windows Server and on Windows 11 ARM64, including a Chocolatey that never ends and that WinForge stops after 10 minutes.
+
+Not covered: an installation started from the application window, the installation of runtimes from the Prerequisites page, Windows 10, Windows 11 x64. The command line was tested with `-ExecutionPolicy Bypass`.
 
 The workflow `Release acceptance` tests the package built by a CI run. It is started by hand with the run id and the artifact name, and it is not a required check. It has two jobs, engine and application. The engine job runs twice, the second time without PowerShell 7. Each run has its own disposable GitHub machine (`windows-latest`, a Windows Server image, not Windows 11). Each job extracts the archive and marks every file as downloaded from the Internet.
 
@@ -18,7 +32,7 @@ Each job records the run, the commit, the version and the SHA256 of the ZIP in i
 
 ### Engine
 
-`Tools/Test-ReleaseAcceptance.ps1` starts the deployment script of the package from Windows PowerShell 5.1, with `-ExecutionPolicy Bypass`:
+`Tools/Test-ReleaseAcceptance.ps1` starts the deployment script of the package from Windows PowerShell 5.1, with `-ExecutionPolicy Bypass`. The runner's own Java is first taken out of PATH: it lies in a folder that any user can change, so WinForge does not run it. The first deployment has to install Java:
 
 - Test mode: it lists the three applications, installs nothing and changes no setting.
 - Three real installations, one per source: Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (direct download with its SHA256). The program, its uninstall entry and its source are checked without WinForge, then with the detection of the package. The direct download must have been prepared in `%ProgramFiles%\WinForge-staging`. .NET Desktop 10, Visual C++ and Java must be present.

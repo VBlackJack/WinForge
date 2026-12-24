@@ -4,7 +4,21 @@
 
 ## v2026122401 : recette sur une machine jetable
 
-Le résultat de v2026122401 est ajouté ici après sa publication.
+Publiée le 2026-12-24. L'[exécution de la recette](https://github.com/VBlackJack/WinForge/actions/runs/51505700067) a testé le ZIP construit par l'[exécution de l'étiquette](https://github.com/VBlackJack/WinForge/actions/runs/51503317634) sur le commit `7e043c909d0f1f098c2864f8968f1938716c2e4f`, et c'est ce fichier exact qui a été publié. SHA256 : `B805C513975C43AC2225BDC36EC31D21D073E65D5A7BCE652DDBF6B7088279EE`.
+
+| Partie | Résultat |
+|---|---|
+| Moteur | 41 contrôles sur 41 |
+| Installation, mise à jour, retour arrière partiel, tâche SYSTEM | 4 scénarios sur 4 |
+| Vrai déploiement planifié sous SYSTEM, avec PowerShell 7 et Chocolatey | 14 contrôles sur 14 |
+| Vrai déploiement planifié sous SYSTEM, sans eux | 22 contrôles sur 22 |
+| Application, dont la mise à jour depuis la v2026122301 publiée | 9 tests sur 9 |
+
+SYSTEM a installé LocalSend, que seul WinGet fournit, pour tous les utilisateurs dans les deux cas. Les captures des pages principales ont été regardées dans les deux langues.
+
+Avant la fabrication de ce ZIP, avec le même code des planifications, les [essais des planifications](https://github.com/VBlackJack/WinForge/actions/runs/51459843685) ont réussi sur Windows Server et sur Windows 11 ARM64, dont un Chocolatey qui ne finit jamais et que WinForge arrête au bout de 10 minutes.
+
+Non couvert : une installation lancée depuis la fenêtre de l'application, l'installation des runtimes depuis la page Prérequis, Windows 10, Windows 11 x64. La ligne de commande a été testée avec `-ExecutionPolicy Bypass`.
 
 Le workflow `Release acceptance` teste le paquet construit par une exécution de la CI. Il se lance à la main avec l'identifiant de l'exécution et le nom de l'artefact, et n'est pas un contrôle obligatoire. Il a deux travaux, moteur et application. Le travail du moteur s'exécute deux fois, la seconde sans PowerShell 7. Chaque exécution a sa propre machine GitHub jetable (`windows-latest`, une image Windows Server, pas Windows 11). Chaque travail extrait l'archive et marque chaque fichier comme téléchargé d'Internet.
 
@@ -18,7 +32,7 @@ Chaque travail note dans ses résultats l'exécution, le commit, la version et l
 
 ### Moteur
 
-`Tools/Test-ReleaseAcceptance.ps1` lance le script de déploiement du paquet depuis Windows PowerShell 5.1, avec `-ExecutionPolicy Bypass` :
+`Tools/Test-ReleaseAcceptance.ps1` lance le script de déploiement du paquet depuis Windows PowerShell 5.1, avec `-ExecutionPolicy Bypass`. Le Java de la machine est d'abord retiré du PATH : il est dans un dossier que tout utilisateur peut modifier, donc WinForge ne le lance pas. Le premier déploiement doit installer Java :
 
 - Mode test : il liste les trois applications, n'installe rien et ne change aucun réglage.
 - Trois installations réelles, une par source : Notepad++ (WinGet), WinMerge (Chocolatey), WinDirStat (téléchargement direct avec son SHA256). Le programme, son entrée de désinstallation et sa source sont contrôlés sans WinForge, puis avec la détection du paquet. Le téléchargement direct doit avoir été préparé dans `%ProgramFiles%\WinForge-staging`. .NET Desktop 10, Visual C++ et Java doivent être présents.
