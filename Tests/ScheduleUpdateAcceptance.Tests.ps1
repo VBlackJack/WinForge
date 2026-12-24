@@ -253,6 +253,46 @@ Describe 'Schedule update acceptance judgements' {
     }
 }
 
+Describe 'Schedule update acceptance of two updates in sequence' {
+    BeforeAll {
+        $sources = foreach ($wanted in 'Invoke-ScheduleUpdate', 'Test-UpdatedSchedule', 'Assert-TaskSet') {
+            $script:Ast.Find({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $wanted
+                }, $true).Extent.Text
+        }
+        . ([scriptblock]::Create($sources -join "`n"))
+
+        # Stubs: a folder of task names, and an update that replaces one of them
+        function Get-FolderTaskName { $script:Names }
+        function Get-KeptProfileHash { param([string]$Id) "hash of $Id" }
+        function Update-ScheduledDeployment {
+            param([string]$Id)
+            $script:Names = @($script:Names | Where-Object { $_ -ne "task-$Id" }) + "task-new-$Id"
+            [pscustomobject]@{ Id = "new-$Id"; TaskName = "task-new-$Id" }
+        }
+        function Get-ScheduledTask { }
+        # Only the check of the task names: the others need a real task
+        function Invoke-ScheduledCheck {
+            param($Report, [string]$Name, [scriptblock]$Test)
+            if ($Name -like '*with a new id') { & $Test }
+        }
+    }
+
+    It 'judges each update by the tasks there were right after it' {
+        $script:Names = @('task-daily', 'task-weekly', 'task-spare')
+        $script:report = $null
+        $script:taskFolder = '\f\'
+        $daily = Invoke-ScheduleUpdate -Old ([pscustomobject]@{ Id = 'daily'; TaskName = 'task-daily' })
+        $weekly = Invoke-ScheduleUpdate -Old ([pscustomobject]@{ Id = 'weekly'; TaskName = 'task-weekly' })
+
+        foreach ($update in $daily, $weekly) {
+            Test-UpdatedSchedule -Update $update -Label 'The' -Start (Get-Date) -State 'Ready' |
+                Should -Match "task-new-$($update.Old.Id)"
+        }
+    }
+}
+
 Describe 'Schedule update acceptance workflow' {
     BeforeAll {
         $workflow = (Get-Content -LiteralPath (Join-Path $script:RepoRoot '.github\workflows\release-acceptance.yml') -Raw -Encoding UTF8) -replace "`r", ''

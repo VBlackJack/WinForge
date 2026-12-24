@@ -432,7 +432,7 @@ function Invoke-ScheduleUpdate {
     # Updates one schedule and records what was there before
     param([Parameter(Mandatory)]$Old)
     $namesBefore = @(Get-FolderTaskName)
-    $result = [pscustomobject]@{ Old = $Old; New = $null; Error = $null; Expected = @(); ProfileHash = $null }
+    $result = [pscustomobject]@{ Old = $Old; New = $null; Error = $null; Expected = @(); NamesAfter = @(); ProfileHash = $null }
     try {
         $result.ProfileHash = Get-KeptProfileHash -Id $Old.Id
         $answer = @(Update-ScheduledDeployment -Id $Old.Id)
@@ -442,6 +442,8 @@ function Invoke-ScheduleUpdate {
     } catch {
         $result.Error = $_.Exception.Message
     }
+    # Read now: the next update changes the folder again
+    $result.NamesAfter = @(Get-FolderTaskName)
     $result
 }
 
@@ -451,7 +453,7 @@ function Test-UpdatedSchedule {
     Invoke-ScheduledCheck $report "$Label update replaces the task by one with a new id" {
         if (-not $Update.New) { throw "The update failed: $($Update.Error)" }
         if ($Update.New.Id -eq $Update.Old.Id) { throw "The id is unchanged: $($Update.New.Id)" }
-        Assert-TaskSet -Actual @(Get-FolderTaskName) -Expected $Update.Expected
+        Assert-TaskSet -Actual $Update.NamesAfter -Expected $Update.Expected
     }
     if (-not $Update.New) { return }
     $task = Get-ScheduledTask -TaskName $Update.New.TaskName -TaskPath $taskFolder
