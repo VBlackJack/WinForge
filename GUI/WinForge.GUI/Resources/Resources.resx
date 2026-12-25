@@ -2309,6 +2309,26 @@ Please ensure WinForge is extracted correctly with all folders (Config/, Modules
     <value>Failed to update profile '{0}': {1}</value>
     <comment>Error message when updating an existing profile fails. {0} = profile name, {1} = error details.</comment>
   </data>
+  <data name="Profile_Update_Confirm_Title" xml:space="preserve">
+    <value>Update profile?</value>
+    <comment>Title of the question asked before a profile is updated.</comment>
+  </data>
+  <data name="Profile_Update_Confirm_Message" xml:space="preserve">
+    <value>Profile '{0}': {1} application(s) will be added to its own list and {2} removed from it. Only one copy of the previous version is kept (.bak file): it replaces any earlier copy.</value>
+    <comment>Question before updating a profile. {0} = profile name, {1} = added count, {2} = removed count.</comment>
+  </data>
+  <data name="Profile_Update_InheritedNote" xml:space="preserve">
+    <value>{0} application(s) will stay selected because they come from a parent profile.</value>
+    <comment>{0} = inherited app count that stays selected.</comment>
+  </data>
+  <data name="Profile_Update_Unchanged" xml:space="preserve">
+    <value>Profile '{0}' already has this list. Nothing was saved.</value>
+    <comment>Shown when the update would change nothing. {0} = profile name.</comment>
+  </data>
+  <data name="Profile_Update_Stopped" xml:space="preserve">
+    <value>Profile '{0}' was not updated: it changed, or an operation started, before the save. Try again.</value>
+    <comment>Error when the save is abandoned after the question. {0} = profile name.</comment>
+  </data>
   <!-- Dashboard Hero Section -->
   <data name="Dashboard_Hero_Checking" xml:space="preserve">
     <value>Checking system status...</value>

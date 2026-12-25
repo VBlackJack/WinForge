@@ -158,7 +158,7 @@ Expected:
 2. Edit an App Catalog entry, then use Undo and Redo on the App Catalog page. The header shows its two buttons only while there is something to undo.
 3. Open the Logs and Applications pages and confirm no functional regression in filtering.
 4. Apply a profile, manually change the selection, then switch profiles and confirm Replace/Merge/Cancel appears.
-5. Apply a profile, change the selected applications, click `Update profile`, reselect the same profile, and confirm the saved selection is restored.
+5. Apply a profile, change the selected applications, click `Update profile`, cancel once and confirm nothing changed, then confirm the question, reselect the same profile, and confirm the saved selection is restored.
 6. Save an unchanged App Catalog entry and confirm no visible metadata reset.
 
 ## WinSight Smoke

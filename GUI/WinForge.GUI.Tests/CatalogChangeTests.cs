@@ -361,7 +361,11 @@ public sealed class CatalogChangeTests : IDisposable
     [Fact]
     public void ADeletionThenItsUndo_GivesTheRowBack_AndTheProfileKeepsIt() => OnOneThread(async () =>
     {
-            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "Gone");
+            Mock<IDialogService> dialogs = new Mock<IDialogService>();
+            dialogs.Setup(x => x.ShowConfirmAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(true);
+            AppsViewModel viewModel = await OfficePage(dialogs, "Keep", "Gone");
             ApplicationModel gone = Shown(viewModel).Single(app => app.AppId == "Gone");
             gone.Status = ApplicationStatus.Installed;
 
@@ -387,7 +391,11 @@ public sealed class CatalogChangeTests : IDisposable
     public void AnImportedApplicationOfTheAppliedProfile_IsTicked_AndManualTicksStay() => OnOneThread(async () =>
     {
             _catalog = ["Keep", "Extra"];
-            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "New");
+            Mock<IDialogService> dialogs = new Mock<IDialogService>();
+            dialogs.Setup(x => x.ShowConfirmAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(true);
+            AppsViewModel viewModel = await OfficePage(dialogs, "Keep", "New");
             Shown(viewModel).Single(app => app.AppId == "Keep").IsSelected = false;
             Shown(viewModel).Single(app => app.AppId == "Extra").IsSelected = true;
 
@@ -463,7 +471,11 @@ public sealed class CatalogChangeTests : IDisposable
     [Fact]
     public void ARowComingBackAfterItsProfileWasAppliedAgain_IsTicked_AndTheProfileKeepsIt() => OnOneThread(async () =>
     {
-            AppsViewModel viewModel = await OfficePage(new Mock<IDialogService>(), "Keep", "Gone");
+            Mock<IDialogService> dialogs = new Mock<IDialogService>();
+            dialogs.Setup(x => x.ShowConfirmAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(true);
+            AppsViewModel viewModel = await OfficePage(dialogs, "Keep", "Gone");
             Shown(viewModel).Single(app => app.AppId == "Gone").IsSelected = false;
 
             _catalog = ["Keep"];

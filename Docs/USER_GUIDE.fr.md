@@ -156,6 +156,7 @@ clé peut contenir `{...}`) :
 2. Choisir le profil dans le sélecteur `Profil`.
 3. Cocher ou décocher les applications dans la grille.
 4. Cliquer sur `Mettre à jour le profil`.
+5. Lire combien d'applications sont ajoutées et retirées, puis confirmer.
 
 Le fichier du profil est mis à jour avec les applications cochées. Si le profil hérite d'un autre profil, les applications héritées restent sélectionnées car elles appartiennent au parent. Modifier le profil parent pour les retirer, ou enregistrer un nouveau profil sans ce parent.
 
@@ -176,7 +177,7 @@ Sur la page **Applications** :
 - Une installation reprise ou relancée ne s'exécute que si l'application est toujours la même dans le catalogue. Sinon, le message demande de la sélectionner de nouveau sur la page **Applications**.
 - **Installé, WinForge ne peut pas le mettre à jour** signifie qu'aucune source du catalogue ne peut mettre à jour cette copie. Quand la raison est connue, par exemple un paquet épinglé, elle est affichée à la place. Sinon, utiliser l'outil de mise à jour de l'application.
 - Une seule opération s'exécute à la fois. Fermer WinForge pendant un travail demande d'abord confirmation. WinForge ne s'ouvre qu'une fois par session.
-- **Mettre à jour le profil** conserve l'ancien fichier du profil en `.bak`.
+- **Mettre à jour le profil** demande d'abord confirmation, puis conserve l'ancien fichier du profil en `.bak`. Il n'y en a qu'un : la mise à jour suivante le remplace. Si la liste est déjà la même, rien n'est enregistré.
 
 ## Raccourcis clavier et colonnes
 

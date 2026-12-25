@@ -606,6 +606,11 @@ public class Resources
     public static string Profile_Update_Success => ResourceManager.GetString("Profile_Update_Success", resourceCulture);
     public static string Profile_Update_InheritedWarning => ResourceManager.GetString("Profile_Update_InheritedWarning", resourceCulture);
     public static string Profile_Update_Error => ResourceManager.GetString("Profile_Update_Error", resourceCulture);
+    public static string Profile_Update_Confirm_Title => ResourceManager.GetString("Profile_Update_Confirm_Title", resourceCulture);
+    public static string Profile_Update_Confirm_Message => ResourceManager.GetString("Profile_Update_Confirm_Message", resourceCulture);
+    public static string Profile_Update_InheritedNote => ResourceManager.GetString("Profile_Update_InheritedNote", resourceCulture);
+    public static string Profile_Update_Unchanged => ResourceManager.GetString("Profile_Update_Unchanged", resourceCulture);
+    public static string Profile_Update_Stopped => ResourceManager.GetString("Profile_Update_Stopped", resourceCulture);
 
     // Dashboard - Hero Section (Action-First Design)
     public static string Dashboard_Hero_Checking => ResourceManager.GetString("Dashboard_Hero_Checking", resourceCulture);

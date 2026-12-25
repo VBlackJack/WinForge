@@ -1496,6 +1496,21 @@ Veuillez vous assurer que WinForge est extrait correctement avec tous les dossie
   <data name="Profile_Update_Error" xml:space="preserve">
     <value>Échec de la mise à jour du profil « {0} » : {1}</value>
   </data>
+  <data name="Profile_Update_Confirm_Title" xml:space="preserve">
+    <value>Mettre à jour le profil ?</value>
+  </data>
+  <data name="Profile_Update_Confirm_Message" xml:space="preserve">
+    <value>Profil « {0} » : {1} application(s) seront ajoutées à sa propre liste et {2} en seront retirées. Une seule copie de la version précédente est conservée (fichier .bak) : elle remplace toute copie antérieure.</value>
+  </data>
+  <data name="Profile_Update_InheritedNote" xml:space="preserve">
+    <value>{0} application(s) resteront sélectionnées car elles viennent d'un profil parent.</value>
+  </data>
+  <data name="Profile_Update_Unchanged" xml:space="preserve">
+    <value>Le profil « {0} » a déjà cette liste. Rien n'a été enregistré.</value>
+  </data>
+  <data name="Profile_Update_Stopped" xml:space="preserve">
+    <value>Le profil « {0} » n'a pas été mis à jour : il a changé, ou une opération a démarré, avant l'enregistrement. Réessayez.</value>
+  </data>
   <!-- Dashboard Hero Section -->
   <data name="Dashboard_Hero_Checking" xml:space="preserve">
     <value>Vérification du système...</value>

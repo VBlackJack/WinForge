@@ -581,10 +581,12 @@ public partial class AppsViewModel
             return;
         }
 
+        HashSet<string> selectedAppIds = CaptureSelectedAppIds();
         try
         {
+            // Parents may have been edited outside the application since they were last read.
+            await ReloadProfileCachesAsync(profileName);
             ProfileEditSnapshot profile = await ReadProfileEditSnapshotAsync(profileName);
-            HashSet<string> selectedAppIds = CaptureSelectedAppIds();
             HashSet<string> inheritedAppIds = await ResolveInheritedAppIdsAsync(profile.InheritedFrom);
             List<string> directAppIds = _allApplications
                 .Where(app => selectedAppIds.Contains(app.AppId) && !inheritedAppIds.Contains(app.AppId))
@@ -592,16 +594,87 @@ public partial class AppsViewModel
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            int inheritedAppsStillSelected = inheritedAppIds.Count(appId => !selectedAppIds.Contains(appId));
+            object[] entries = MergeProfileEntries(profile.SourceJson, directAppIds, selectedAppIds);
+            HashSet<string> before = ReadDirectAppIds(profile.SourceJson)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> after = ReadDirectAppIds(JsonSerializer.Serialize(new { Applications = entries }))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int added = after.Except(before, StringComparer.OrdinalIgnoreCase).Count();
+            HashSet<string> removed = before.Except(after, StringComparer.OrdinalIgnoreCase)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            await WriteProfileEditSnapshotAsync(
-                profile, MergeProfileEntries(profile.SourceJson, directAppIds, selectedAppIds));
-            await ReloadProfileCachesAsync(profile.Name);
+            // A parent keeps these selected: unticked by the user, or leaving this profile's own list.
+            // An id without a card can never be ticked, so it is not counted.
+            int inheritedAppsStillSelected = _allApplications.Count(app =>
+                inheritedAppIds.Contains(app.AppId) &&
+                (!selectedAppIds.Contains(app.AppId) || removed.Contains(app.AppId)));
+            string inheritedNote = inheritedAppsStillSelected > 0
+                ? FormatLocalized(
+                    "Profile_Update_InheritedNote",
+                    "{0} application(s) will stay selected because they come from a parent profile.",
+                    inheritedAppsStillSelected)
+                : string.Empty;
 
-            ApplyResolvedProfileToSelection(profile.Name);
-            _lastAppliedProfile = profile.Name;
-            StoreLastAppliedProfileSelectionSnapshot();
-            ApplyFilter();
+            if (added == 0 && removed.Count == 0)
+            {
+                string unchanged = FormatLocalized(
+                    "Profile_Update_Unchanged",
+                    "Profile '{0}' already has this list. Nothing was saved.",
+                    profile.Name);
+                // Even without a note: the file may have changed since it was applied.
+                await ReapplySavedProfileAsync(profile.Name);
+                if (inheritedAppsStillSelected > 0)
+                {
+                    unchanged = $"{unchanged} {inheritedNote}";
+                }
+
+                StatusMessage = unchanged;
+                ErrorMessage = null;
+                _toastService?.ShowInfo(unchanged);
+                return;
+            }
+
+            string question = FormatLocalized(
+                "Profile_Update_Confirm_Message",
+                "Profile '{0}': {1} application(s) will be added to its own list and {2} removed from it. Only one copy of the previous version is kept (.bak file): it replaces any earlier copy.",
+                profile.Name,
+                added,
+                removed.Count);
+            if (inheritedAppsStillSelected > 0)
+            {
+                question = $"{question}{Environment.NewLine}{Environment.NewLine}{inheritedNote}";
+            }
+
+            bool confirmed = await _dialogService.ShowConfirmAsync(
+                GetLocalizedString("Profile_Update_Confirm_Title", "Update profile?"),
+                question,
+                Resources.Resources.Apps_UpdateProfile,
+                Resources.Resources.Common_Cancel);
+            if (!confirmed)
+            {
+                return;
+            }
+
+            // The question can stay open for long: what it described must still be true.
+            await ReloadProfileCachesAsync(profileName);
+            ProfileEditSnapshot current = await ReadProfileEditSnapshotAsync(profileName);
+            HashSet<string> currentInheritedAppIds = await ResolveInheritedAppIdsAsync(current.InheritedFrom);
+            if (!string.Equals(SelectedProfile, profileName, StringComparison.Ordinal) ||
+                !CanUpdateCurrentProfile() ||
+                !string.Equals(current.SourceJson, profile.SourceJson, StringComparison.Ordinal) ||
+                !currentInheritedAppIds.SetEquals(inheritedAppIds))
+            {
+                string stopped = FormatLocalized(
+                    "Profile_Update_Stopped",
+                    "Profile '{0}' was not updated: it changed, or an operation started, before the save. Try again.",
+                    profile.Name);
+                ErrorMessage = stopped;
+                _toastService?.ShowError(stopped);
+                return;
+            }
+
+            await WriteProfileEditSnapshotAsync(profile, entries);
+            await ReapplySavedProfileAsync(profile.Name);
 
             string message = inheritedAppsStillSelected > 0
                 ? FormatLocalized(
@@ -633,6 +706,18 @@ public partial class AppsViewModel
             _toastService?.ShowError(message);
             _logger.LogError("Unexpected exception in UpdateCurrentProfileAsync", ex);
         }
+    }
+
+    /// <summary>
+    /// Ticks what the profile now resolves to, as the selection the user last applied.
+    /// </summary>
+    private async Task ReapplySavedProfileAsync(string profileName)
+    {
+        await ReloadProfileCachesAsync(profileName);
+        ApplyResolvedProfileToSelection(profileName);
+        _lastAppliedProfile = profileName;
+        StoreLastAppliedProfileSelectionSnapshot();
+        ApplyFilter();
     }
 
     private bool CanUpdateCurrentProfile()

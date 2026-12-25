@@ -2003,7 +2003,10 @@ public class AppsViewModelTests
         MockPowerShellBridge bridge = CreateMockBridge();
         bridge.AvailableProfiles = ["Work"];
         TestToastService toastService = new TestToastService();
-        AppsViewModel viewModel = CreateViewModel(bridge, toastService: toastService, pathService: profiles.PathService);
+        TestDialogService dialogService = new TestDialogService();
+        dialogService.QueueConfirmResult(true);
+        AppsViewModel viewModel = CreateViewModel(
+            bridge, dialogService: dialogService, toastService: toastService, pathService: profiles.PathService);
         await viewModel.InitializeAsync();
         ClearSelection(viewModel);
 
@@ -2052,7 +2055,10 @@ public class AppsViewModelTests
         MockPowerShellBridge bridge = CreateMockBridge();
         bridge.AvailableProfiles = ["Base", "Developer"];
         TestToastService toastService = new TestToastService();
-        AppsViewModel viewModel = CreateViewModel(bridge, toastService: toastService, pathService: profiles.PathService);
+        TestDialogService dialogService = new TestDialogService();
+        dialogService.QueueConfirmResult(true);
+        AppsViewModel viewModel = CreateViewModel(
+            bridge, dialogService: dialogService, toastService: toastService, pathService: profiles.PathService);
         await viewModel.InitializeAsync();
         ClearSelection(viewModel);
 
@@ -2459,18 +2465,23 @@ public class AppsViewModelTests
         using TestProfilesDirectory profiles = new(("Work", [], ["Git.Git", "Gone.App"]));
         MockPowerShellBridge bridge = CreateMockBridge();
         bridge.AvailableProfiles = ["Work"];
-        AppsViewModel viewModel = CreateViewModel(bridge, pathService: profiles.PathService);
+        TestDialogService dialogService = new TestDialogService();
+        dialogService.QueueConfirmResult(true);
+        AppsViewModel viewModel = CreateViewModel(bridge, dialogService: dialogService, pathService: profiles.PathService);
         await viewModel.InitializeAsync();
         ClearSelection(viewModel);
         viewModel.SelectedProfile = "Work";
         await WaitForConditionAsync(() => FindApp(viewModel, "Git.Git").IsSelected);
+
+        FindApp(viewModel, "Mozilla.Firefox").IsSelected = true;
+        viewModel.UpdateSelectedCount();
 
         await viewModel.UpdateCurrentProfileCommand.ExecuteAsync(null);
 
         string savedPath = Path.Join(profiles.PathService.UserProfilesDirectory, "Work.json");
         using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(savedPath));
         Assert.Equal(
-            ["Git.Git", "Gone.App"],
+            ["Git.Git", "Gone.App", "Mozilla.Firefox"],
             document.RootElement.GetProperty("Applications").EnumerateArray()
                 .Select(element => element.GetString()!)
                 .ToArray());
