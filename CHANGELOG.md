@@ -10,6 +10,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - **Update profile** asks before it saves, and says how many applications it adds and removes. If the list is already the same, it saves nothing and keeps the earlier `.bak` file. If the profile file changed while the question was open, it stops and says so.
 
+### Fixed
+
+- The short messages at the bottom of the window are readable in every theme. The success, warning and error messages had pale text on a light color.
+
 ## [2026122501] - 2026-12-25
 
 ### Added

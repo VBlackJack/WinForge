@@ -505,7 +505,10 @@ public partial class App : Application
         Application app = Current;
         if (app?.Resources == null) return;
 
-        Uri highContrastUri = new Uri("Resources/HighContrastTheme.xaml", UriKind.Relative);
+        // Names the assembly: a relative address is looked up in the assembly of the process.
+        Uri highContrastUri = new Uri(
+            "pack://application:,,,/WinForge.GUI;component/Resources/HighContrastTheme.xaml",
+            UriKind.Absolute);
 
         ResourceDictionary? existingDict = null;
         foreach (ResourceDictionary? dict in app.Resources.MergedDictionaries)

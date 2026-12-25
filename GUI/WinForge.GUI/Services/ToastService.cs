@@ -15,6 +15,7 @@
  */
 
 using System.Windows;
+using System.Windows.Media;
 using Wpf.Ui.Controls;
 
 namespace WinForge.GUI.Services;
@@ -43,6 +44,9 @@ public class ToastService : IToastService
     public void SetSnackbarControl(Snackbar snackbar)
     {
         _snackbar = snackbar;
+        // Only the close button of an info toast reads this key inside the control. Its fill
+        // follows high contrast while the toast does not, so it shows the toast instead.
+        snackbar.Resources["SubtleFillColorSecondaryBrush"] = Brushes.Transparent;
     }
 
     /// <inheritdoc/>
@@ -55,6 +59,7 @@ public class ToastService : IToastService
             _snackbar.Title = string.Empty;
             _snackbar.Content = message;
             _snackbar.Appearance = ToLevelAppearance(level);
+            ApplyTextBrush(_snackbar, ToLevelTextBrushKey(level));
             _snackbar.Icon = ToLevelIcon(level);
             _snackbar.Timeout = TimeSpan.FromMilliseconds(durationMs);
             _snackbar.Show();
@@ -100,6 +105,32 @@ public class ToastService : IToastService
         ToastLevel.Error => ControlAppearance.Danger,
         _ => ControlAppearance.Secondary
     };
+
+    // WPF UI writes white on the level colors, which the themes keep light. Each of these
+    // brushes is computed against its level color and follows a theme change.
+    private static string? ToLevelTextBrushKey(ToastLevel level) => level switch
+    {
+        ToastLevel.Success => "OnSuccessBrush",
+        ToastLevel.Warning => "BadgeWarningForegroundBrush",
+        ToastLevel.Error => "OnErrorBrush",
+        _ => null
+    };
+
+    private static void ApplyTextBrush(Snackbar snackbar, string? brushKey)
+    {
+        foreach (DependencyProperty property in new[] { Snackbar.ForegroundProperty, Snackbar.ContentForegroundProperty })
+        {
+            if (brushKey is null)
+            {
+                // The control style gives the colors of a level without a fill of its own.
+                snackbar.ClearValue(property);
+            }
+            else
+            {
+                snackbar.SetResourceReference(property, brushKey);
+            }
+        }
+    }
 
     private static SymbolIcon ToLevelIcon(ToastLevel level) => level switch
     {
