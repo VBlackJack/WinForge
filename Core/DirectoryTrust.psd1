@@ -18,7 +18,7 @@
 
 @{
     RootModule = 'DirectoryTrust.psm1'
-    ModuleVersion = '1.0.1225.1'
+    ModuleVersion = '1.0.1225.2'
     GUID = '3de0d164-5828-441f-9921-89f689662917'
     Author = 'Julien Bombled'
     CompanyName = 'WinForge'
@@ -35,7 +35,7 @@
             Tags = @('WinForge', 'Core', 'Security', 'FileSystem')
             LicenseUri = 'https://www.apache.org/licenses/LICENSE-2.0'
             ProjectUri = 'https://github.com/VBlackJack/WinForge'
-            ReleaseNotes = 'WinForge v2026122501'
+            ReleaseNotes = 'WinForge v2026122502'
         }
     }
 }
