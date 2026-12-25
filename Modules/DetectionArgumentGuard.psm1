@@ -19,7 +19,7 @@ Set-StrictMode -Version Latest
 # Import DetectionAllowlist here rather than relying on the caller having imported it.
 # A function defined in this module resolves commands against this module's scope and the
 # global scope only: when a parallel runspace imports this module indirectly (through
-# ParallelDetection), the allowlist module lands in that module's scope, not here, and the
+# ApplicationDetection), the allowlist module lands in that module's scope, not here, and the
 # lookup below would fail closed and silently report every application as not installed.
 $script:ModuleRoot = Split-Path -Parent $PSCommandPath
 $script:DetectionAllowlistModulePath = Join-Path $script:ModuleRoot 'DetectionAllowlist.psm1'

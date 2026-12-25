@@ -138,7 +138,6 @@ function Enable-WindowsOptionalFeature { param([switch]$Online,$FeatureName,[swi
         'function Get-LogString { param($Key,$Parameters) return $Key }' | Set-Content "$fixture/Core/Localization.psm1"
         'function Get-RunnableChocolatey { [pscustomobject]@{ Program = $null; Refusal = $null } }' | Set-Content "$fixture/Core/ChocolateyTrust.psm1"
         'function Get-RunnableWinGet { [pscustomobject]@{ Program = $null; Refusal = $null; MachineScope = $false; ScopeArguments = @(); QueryTimeoutSeconds = 0 } }' | Set-Content "$fixture/Core/PackagedProgramTrust.psm1"
-        'function Test-AppInstalledParallel { param($App) return $App.Name -eq "Existing" }' | Set-Content "$fixture/Modules/ParallelDetection.psm1"
         $apps = @('First','Second','Existing') | ForEach-Object {
             [pscustomobject]@{ Name=$_; Priority=1; EnvironmentRestrictions=@(); InstallMethod='WindowsFeature'; Detection=[pscustomobject]@{ Feature='InertFixture' } }
         }

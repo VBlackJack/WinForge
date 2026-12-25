@@ -173,8 +173,7 @@ not come from a place that a standard user can change.
   and the registry are asked. If they show nothing, the application counts as not installed, and
   the engine logs a warning. A rule without an expected text asks only whether the command is
   there: a program that is not run then proves the application.
-- `winget` does not go through that function. `Modules/ParallelDetection.psm1`, which nothing
-  calls, does not use it either.
+- `winget` does not go through that function.
 - `Core/PackagedProgramTrust.psm1` judges a program of a Microsoft package before an account
   without a profile runs it. `Get-RunnableWinGet` is how the engine finds WinGet. A session that
   is not SYSTEM runs `winget` by name. A schedule never uses that name: its prerequisites use

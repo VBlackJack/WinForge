@@ -1673,31 +1673,6 @@
     "dashboard_opened": "Opening telemetry dashboard...",
     "clear_requires_confirm": "Use -Confirm to clear all telemetry data"
   },
-  "userProfiles": {
-    "saved": "Profile saved: {Name}",
-    "loaded": "Profile loaded: {Name}",
-    "removed": "Profile removed: {Name}",
-    "not_found": "Profile not found: {Name}",
-    "already_exists": "Profile already exists: {Name}",
-    "exported": "Profile exported: {Path}",
-    "imported": "Profile imported: {Name}",
-    "copied": "Profile copied: {Source} -> {Destination}",
-    "merged": "Profiles merged: {Names} -> {Output}",
-    "stats_title": "User Profile Statistics",
-    "total_profiles": "Total profiles: {Count}",
-    "unique_apps": "Unique applications: {Count}",
-    "directory": "Profiles directory: {Path}",
-    "error": {
-      "createDirFailed": "The user profiles folder could not be created: {Error}",
-      "removeFailed": "The user profile could not be removed: {Error}",
-      "exportFailed": "The user profile could not be exported: {Error}",
-      "confirmRequired": "Removal needs confirmation: use -Confirm or -Force.",
-      "invalidFormat": "The file is not a WinForge user profile.",
-      "loadFailed": "The user profile could not be loaded: {Error}",
-      "saveFailed": "The user profile could not be saved: {Error}",
-      "alreadyExistsOverwrite": "A profile named '{Name}' already exists: use -Force to replace it."
-    }
-  },
   "plugins": {
     "initialized": "Plugin manager initialized",
     "loading": "Loading plugin: {Name}",

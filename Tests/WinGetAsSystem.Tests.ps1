@@ -493,7 +493,6 @@ Describe 'No script starts or looks up winget by name' {
         $script:Allowed = @{
             'ApplicationDatabase.psm1'      = 1
             'DeploymentPlanning.psm1'       = 1
-            'ParallelDetection.psm1'        = 4
             'Prerequisites.psm1'            = 5
             'SourceHealthCheck.psm1'        = 2
             'UpdateManager.psm1'            = 2

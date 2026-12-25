@@ -14,6 +14,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 - The short messages at the bottom of the window are readable in every theme. The success, warning and error messages had pale text on a light color.
 
+### Removed
+
+- Two PowerShell modules that neither the application nor the command line used: `UserProfileManager` and `ParallelDetection`. A script of yours that imports one of them no longer finds it.
+
 ## [2026122501] - 2026-12-25
 
 ### Added
