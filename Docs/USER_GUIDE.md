@@ -162,6 +162,7 @@ WinForge itself. In an elevated PowerShell, keeping the single quotes (a key can
 2. Select the profile in the `Profile` selector.
 3. Check or uncheck applications in the grid.
 4. Click `Update profile`.
+5. Read how many applications are added and removed, then confirm.
 
 The profile file is updated with the current checked applications. If the
 profile inherits from another profile, inherited applications remain selected
@@ -185,7 +186,7 @@ On the **Applications** page:
 - An installation resumed or retried runs only when the application is still the same in the catalog. Otherwise the message asks you to select it again on the **Applications** page.
 - **Installed, WinForge cannot update it** means that no source of the catalog can update this copy. When the reason is known, for example a pinned package, it is shown instead. Otherwise, use the updater of the application.
 - Only one operation runs at a time. Closing WinForge during work asks first. WinForge opens once per session.
-- **Update profile** keeps the previous profile file as a `.bak` file.
+- **Update profile** asks first, and keeps the previous profile file as a `.bak` file. There is only one: the next update replaces it. If the list is already the same, nothing is saved.
 
 ## Keyboard Shortcuts and Columns
 

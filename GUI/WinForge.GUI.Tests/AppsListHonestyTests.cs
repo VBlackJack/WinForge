@@ -304,7 +304,9 @@ public sealed class AppsListHonestyTests
                 Path.Join(paths.LegacyInstallProfilesDirectory, "Child" + WinForgePathNames.JsonFileExtension),
                 """{"Name":"Child","Inherits":["Work"],"Applications":[]}""");
             MockPowerShellBridge bridge = new MockPowerShellBridge { AvailableProfiles = ["Work", "Child"] };
-            AppsViewModel viewModel = Create(bridge, paths: paths);
+            TestDialogService dialogs = new TestDialogService();
+            dialogs.QueueConfirmResult(true);
+            AppsViewModel viewModel = Create(bridge, dialogs: dialogs, paths: paths);
             await viewModel.InitializeAsync();
             // The child is read once before the parent changes.
             Select(viewModel);
@@ -602,7 +604,10 @@ public sealed class AppsListHonestyTests
             const string original = """{"Name":"Work","Inherits":[],"Applications":["Git.Git"]}""";
             await File.WriteAllTextAsync(profile, original);
             MockPowerShellBridge bridge = new MockPowerShellBridge { AvailableProfiles = ["Work"] };
-            AppsViewModel viewModel = Create(bridge, paths: paths);
+            TestDialogService dialogs = new TestDialogService();
+            dialogs.QueueConfirmResult(true);
+            dialogs.QueueConfirmResult(true);
+            AppsViewModel viewModel = Create(bridge, dialogs: dialogs, paths: paths);
             await viewModel.InitializeAsync();
             Select(viewModel);
             viewModel.SelectedProfile = "Work";
@@ -728,7 +733,10 @@ public sealed class AppsListHonestyTests
                 child,
                 """{"Name":"Child","Inherits":["Work"],"Applications":[{"AppId":"Git.Git","Priority":1},{"Name":"Old","Sources":{"Winget":"a.b"}}]}""");
             MockPowerShellBridge bridge = new MockPowerShellBridge { AvailableProfiles = ["Work", "Child"] };
-            AppsViewModel viewModel = Create(bridge, paths: paths);
+            TestDialogService dialogs = new TestDialogService();
+            dialogs.QueueConfirmResult(true);
+            dialogs.QueueConfirmResult(true);
+            AppsViewModel viewModel = Create(bridge, dialogs: dialogs, paths: paths);
             await viewModel.InitializeAsync();
             Select(viewModel);
             viewModel.SelectedProfile = "Child";

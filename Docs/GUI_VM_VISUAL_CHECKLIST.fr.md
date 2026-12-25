@@ -57,7 +57,7 @@ Parcourir les actions avec Tab, Maj+Tab, Entrée et Espace. Vérifier le focus v
 2. Modifier une entrée du catalogue, puis tester Annuler et Rétablir sur la page Catalogue. L'en-tête n'affiche ses deux boutons que s'il reste une action à annuler.
 3. Vérifier les filtres dans Journaux et Applications.
 4. Appliquer un profil, modifier la sélection et changer de profil : vérifier Remplacer/Fusionner/Annuler.
-5. Mettre à jour un profil, le sélectionner à nouveau et vérifier la sélection enregistrée.
+5. Mettre à jour un profil : annuler une fois et vérifier que rien ne change, puis confirmer, le sélectionner à nouveau et vérifier la sélection enregistrée.
 6. Enregistrer une entrée inchangée du catalogue et vérifier la conservation des métadonnées.
 
 ## Captures WinSight

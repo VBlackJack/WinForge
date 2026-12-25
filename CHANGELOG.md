@@ -6,6 +6,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Changed
+
+- **Update profile** asks before it saves, and says how many applications it adds and removes. If the list is already the same, it saves nothing and keeps the earlier `.bak` file. If the profile file changed while the question was open, it stops and says so.
+
 ## [2026122501] - 2026-12-25
 
 ### Added
