@@ -6,7 +6,7 @@
 
 This folder contains the PowerShell/Pester test suite for the framework modules. GUI unit tests live under `GUI/WinForge.GUI.Tests`, and opt-in desktop UI smoke tests are documented in `GUI/WinForge.GUI.UITests/README.md`.
 
-Current framework display version: `2026122501` (`Config/version.json`).
+Current framework display version: `2026122502` (`Config/version.json`).
 
 - Pester runner: `Tests/Invoke-Tests.ps1`
 - Normal output artifacts: `Tests/Results/`

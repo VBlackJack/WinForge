@@ -6,6 +6,8 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+## [2026122502] - 2026-12-25
+
 ### Modifié
 
 - **Mettre à jour le profil** demande confirmation avant d'enregistrer, et dit combien d'applications sont ajoutées et retirées. Si la liste est déjà la même, rien n'est enregistré et l'ancien fichier `.bak` est gardé. Si le fichier du profil a changé pendant la question, l'enregistrement s'arrête et le dit.

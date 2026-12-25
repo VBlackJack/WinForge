@@ -10,7 +10,7 @@ on:
         description: 'Run id of the CI run that built the package'
         required: true
       artifact_name:
-        description: 'Name of the package artifact, for example WinForge_v2026122501'
+        description: 'Name of the package artifact, for example WinForge_v2026122502'
         required: true
 
 permissions:
