@@ -147,10 +147,6 @@ $modules = @{
         Description = 'JSON Schema validation for configuration files'
         Tags = @('WinForge', 'JSON', 'Schema', 'Validation')
     }
-    'Modules\ParallelDetection' = @{
-        Description = 'Parallel application detection using PowerShell 7+ features'
-        Tags = @('WinForge', 'Detection', 'Parallel', 'Performance')
-    }
     'Modules\Prerequisites' = @{
         Description = 'Prerequisites checking and installation'
         Tags = @('WinForge', 'Prerequisites', 'Dependencies')
@@ -186,10 +182,6 @@ $modules = @{
     'Modules\UpdateManager' = @{
         Description = 'Application update detection and management'
         Tags = @('WinForge', 'Updates', 'Management')
-    }
-    'Modules\UserProfileManager' = @{
-        Description = 'User-specific profile and settings management'
-        Tags = @('WinForge', 'UserProfile', 'Settings')
     }
     'Modules\WinForgeGUI' = @{
         Description = 'GUI launcher and integration utilities'

@@ -1673,31 +1673,6 @@
     "dashboard_opened": "Ouverture du tableau de bord de télémétrie...",
     "clear_requires_confirm": "Utilisez -Confirm pour effacer toutes les donnees de telemetrie"
   },
-  "userProfiles": {
-    "saved": "Profil sauvegardé : {Name}",
-    "loaded": "Profil chargé : {Name}",
-    "removed": "Profil supprimé : {Name}",
-    "not_found": "Profil non trouvé : {Name}",
-    "already_exists": "Le profil existe déjà : {Name}",
-    "exported": "Profil exporté : {Path}",
-    "imported": "Profil importé : {Name}",
-    "copied": "Profil copié : {Source} -> {Destination}",
-    "merged": "Profils fusionnés : {Names} -> {Output}",
-    "stats_title": "Statistiques des profils utilisateur",
-    "total_profiles": "Total des profils : {Count}",
-    "unique_apps": "Applications uniques : {Count}",
-    "directory": "Répertoire des profils : {Path}",
-    "error": {
-      "createDirFailed": "Impossible de créer le dossier des profils utilisateur : {Error}",
-      "removeFailed": "Impossible de supprimer le profil utilisateur : {Error}",
-      "exportFailed": "Impossible d'exporter le profil utilisateur : {Error}",
-      "confirmRequired": "La suppression demande une confirmation : utiliser -Confirm ou -Force.",
-      "invalidFormat": "Le fichier n'est pas un profil utilisateur WinForge.",
-      "loadFailed": "Impossible de charger le profil utilisateur : {Error}",
-      "saveFailed": "Impossible d'enregistrer le profil utilisateur : {Error}",
-      "alreadyExistsOverwrite": "Un profil nommé '{Name}' existe déjà : utiliser -Force pour le remplacer."
-    }
-  },
   "plugins": {
     "initialized": "Gestionnaire de plugins initialisé",
     "loading": "Chargement du plugin : {Name}",

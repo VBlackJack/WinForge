@@ -1115,3 +1115,90 @@ Describe 'Get-InstalledAppVersion reads the column after the exact winget id' {
         Get-InstalledAppVersion -WingetId 'Vendor.App' -ChocolateyId 'fixture' | Should -Be '3.4.5'
     }
 }
+
+Describe 'ApplicationDetection - what a rule may run and read' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1') -Force
+        $script:EmptyState = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = ''; AppxPackages = @{}; CommandOutputs = @{} }
+
+        function New-RuleFixture {
+            param([hashtable]$Detection)
+            [PSCustomObject]@{ Name = 'WinForgeRuleFixture-7f3a'; Sources = $null; Detection = [PSCustomObject]$Detection }
+        }
+    }
+
+    BeforeEach {
+        Mock Write-Status { } -ModuleName ApplicationDetection
+        Mock Test-ApplicationByName { $false } -ModuleName ApplicationDetection
+        # Every program would be found and would succeed: only the guards can refuse it
+        $script:Host7f3a = (Get-Process -Id $PID).Path
+        Mock Resolve-ElevatedCommand { [PSCustomObject]@{ State = 'Trusted'; Program = $script:Host7f3a; Refusal = $null } } -ModuleName ApplicationDetection
+        Mock Invoke-NativeCommandUtf8 { [PSCustomObject]@{ Output = 'ok'; ExitCode = 0 } } -ModuleName ApplicationDetection
+    }
+
+    It '<Case>: <Runs> run(s), detected <Expected>' -ForEach @(
+        @{ Case = 'an allowlisted command'; Command = 'git --version'; Expected = $true; Runs = 2 }
+        @{ Case = 'a program outside the allowlist'; Command = 'cmd'; Expected = $false; Runs = 0 }
+        @{ Case = 'arguments with a shell metacharacter'; Command = 'git ; calc'; Expected = $false; Runs = 0 }
+        @{ Case = 'arguments outside the allowlist'; Command = 'git -c core.quotepath=off --version'; Expected = $false; Runs = 0 }
+    ) {
+        $app = New-RuleFixture -Detection @{ Method = 'Command'; Command = $Command }
+
+        Test-ApplicationInstalled -Application $app | Should -Be $Expected
+        (Test-ApplicationInstalledFast -Application $app -Cache $script:EmptyState).IsInstalled | Should -Be $Expected
+        Should -Invoke Invoke-NativeCommandUtf8 -ModuleName ApplicationDetection -Times $Runs -Exactly
+    }
+
+    It 'resolves nothing for a <Method> rule without a path' -ForEach @(
+        @{ Method = 'File' }
+        @{ Method = 'Registry' }
+    ) {
+        Resolve-DetectionPath -Detection ([PSCustomObject]@{ Method = $Method }) -Method $Method | Should -BeNullOrEmpty
+    }
+
+    It 'reports a Windows capability that is <State> as detected: <Expected>' -ForEach @(
+        @{ State = 'Installed'; Expected = $true }
+        @{ State = 'NotPresent'; Expected = $false }
+    ) {
+        $script:CapabilityState = $State
+        Mock Get-WindowsCapability { [PSCustomObject]@{ Name = 'OpenSSH.Client~~~~0.0.1.0'; State = $script:CapabilityState } } -ModuleName ApplicationDetection
+        $app = New-RuleFixture -Detection @{ Method = 'WindowsCapability'; Capability = 'OpenSSH.Client' }
+
+        Test-ApplicationInstalled -Application $app | Should -Be $Expected
+        (Test-ApplicationInstalledFast -Application $app -Cache $script:EmptyState).IsInstalled | Should -Be $Expected
+        Should -Invoke Get-WindowsCapability -ModuleName ApplicationDetection -Times 2 -Exactly -ParameterFilter { $Name -eq '*OpenSSH.Client*' }
+    }
+
+    It 'evaluates a Store rule without a package name' {
+        $app = New-RuleFixture -Detection @{ Method = 'StoreApp' }
+        $cache = [PSCustomObject]@{ RegistryApps = @{}; WingetOutput = 'Name Id'; AppxPackages = @{}; CommandOutputs = @{} }
+
+        Test-ApplicationInstalled -Application $app | Should -BeFalse
+        (Test-ApplicationInstalledFast -Application $app -Cache $cache).IsInstalled | Should -BeFalse
+    }
+}
+
+Describe 'ApplicationDetection - the guards hold in a parallel runspace' -Skip:($PSVersionTable.PSVersion.Major -lt 7) {
+    It 'blocks a sensitive hive and refused arguments, and still runs an allowlisted command' {
+        $module = Join-Path $PSScriptRoot '..\Modules\ApplicationDetection.psm1'
+        $actual = 1 | ForEach-Object -Parallel {
+            Import-Module $using:module -Force
+            $rules = @{
+                Hive      = @{ Method = 'Registry'; Path = 'HKLM:\SYSTEM\CurrentControlSet' }
+                # git would accept it and exit with success: only the argument allowlist refuses it
+                Arguments = @{ Method = 'Command'; Command = 'git -c core.quotepath=off --version' }
+                Allowed   = @{ Method = 'Command'; Command = 'git --version' }
+            }
+            $answers = @{}
+            foreach ($key in $rules.Keys) {
+                $app = [PSCustomObject]@{ Name = "WinForgeRunspaceFixture-$key"; Sources = $null; Detection = [PSCustomObject]$rules[$key] }
+                $answers[$key] = Test-ApplicationInstalled -Application $app
+            }
+            [PSCustomObject]$answers
+        }
+
+        $actual.Hive | Should -BeFalse
+        $actual.Arguments | Should -BeFalse
+        $actual.Allowed | Should -BeTrue
+    }
+}

@@ -14,6 +14,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 - Les courts messages en bas de la fenêtre sont lisibles dans tous les thèmes. Les messages de réussite, d'avertissement et d'erreur avaient un texte pâle sur une couleur claire.
 
+### Supprimé
+
+- Deux modules PowerShell que ni l'application ni la ligne de commande n'utilisaient : `UserProfileManager` et `ParallelDetection`. Un de vos scripts qui importe l'un d'eux ne le trouve plus.
+
 ## [2026122501] - 2026-12-25
 
 ### Ajouté

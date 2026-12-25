@@ -277,14 +277,6 @@ Describe 'A copy that an earlier schedule installed for SYSTEM alone' {
         Test-Path -LiteralPath (Join-Path $script:Profile 'Programs\Tabby\Tabby.exe') | Should -BeTrue
     }
 
-    It 'is not proven either by the detection of the parallel jobs' {
-        Import-Module (Join-Path $script:RepositoryRoot 'Modules\ParallelDetection.psm1') -Force
-        script:New-OldCopy 'file', 'Chocolatey'
-        Mock Test-SystemAccount { $true } -ModuleName ApplicationDetection
-        Mock Get-ParallelWingetList { '' } -ModuleName ParallelDetection
-
-        Test-AppInstalledParallel -App (script:New-App 'Tabby') | Should -BeFalse
-    }
 }
 
 Describe 'The scheduled copy of the engine' {

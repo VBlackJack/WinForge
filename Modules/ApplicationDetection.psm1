@@ -985,8 +985,6 @@ function Resolve-DetectionPath {
         The catalogue detection rule.
     .PARAMETER Method
         'File' or 'Registry'.
-    .PARAMETER RequireDriveLetter
-        Rejects file paths that do not start with a drive letter.
     .PARAMETER ForAllUsers
         Passes over the profile of SYSTEM and its registry hive (see Test-ForAllUsersProofOnly).
     #>
@@ -999,9 +997,6 @@ function Resolve-DetectionPath {
         [Parameter(Mandatory)]
         [ValidateSet('File', 'Registry')]
         [string]$Method,
-
-        [Parameter()]
-        [switch]$RequireDriveLetter,
 
         [Parameter()]
         [switch]$ForAllUsers
@@ -1030,7 +1025,6 @@ function Resolve-DetectionPath {
         $expandedPath = Expand-DetectionPath -Path $candidate
         if (-not $expandedPath) { continue }
         if ($ForAllUsers -and $expandedPath -match $script:SystemProfilePathPattern) { continue }
-        if ($RequireDriveLetter -and $expandedPath -notmatch '^[A-Za-z]:[\\/]') { continue }
 
         if ($expandedPath -match $script:WildcardPathPattern) {
             $file = Get-Item -Path $expandedPath -Force -ErrorAction SilentlyContinue |
@@ -1991,7 +1985,7 @@ Export-ModuleMember -Function @(
     'Test-RegistryKey',
     'Expand-DetectionPath',
     'Resolve-DetectionPath',
-    # Identity matching, shared with the parallel detection
+    # Identity matching
     'ConvertTo-ComparableName',
     'Get-InstalledNameCandidates',
     'Get-DetectionAliases',

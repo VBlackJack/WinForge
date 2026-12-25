@@ -217,13 +217,6 @@ Describe 'Readers of an entry that omits its unused fields' {
         Should -Invoke Add-RollbackEntry -ModuleName StateManager -Times 1 -Exactly -ParameterFilter { -not $Identifier }
     }
 
-    It 'evaluates a Store application without a package name' {
-        Import-Module (Join-Path $script:Root 'Modules\ParallelDetection.psm1') -Force
-        $application = [pscustomobject]@{ Name = 'Short'; Detection = [pscustomobject]@{ Method = 'StoreApp' } }
-
-        Test-StoreAppDetection -App $application -WingetListCache 'Name Id' | Should -BeFalse
-    }
-
     It 'validates the catalogue from a strict script such as Run-All-Checks' {
         # The validator reads the catalogue next to it, so it runs on a copy of the tree
         $repo = Join-Path $TestDrive 'repo'
