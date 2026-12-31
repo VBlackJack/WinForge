@@ -3726,4 +3726,85 @@ et {1} autre(s)</value>
   <data name="UninstallProgress_WaitingForClick" xml:space="preserve">
     <value>Désinstallation via Winget : {0}. Le programme de désinstallation attend peut-être un clic dans une autre fenêtre.</value>
   </data>
+  <data name="Menu_IgnoreVersion" xml:space="preserve">
+    <value>Ignorer cette version</value>
+  </data>
+  <data name="Menu_IgnoreAllUpdates" xml:space="preserve">
+    <value>Ignorer toutes les mises à jour</value>
+  </data>
+  <data name="Menu_StopIgnoringUpdates" xml:space="preserve">
+    <value>Ne plus ignorer les mises à jour</value>
+  </data>
+  <data name="Apps_UpdateIgnored" xml:space="preserve">
+    <value>Mise à jour ignorée</value>
+  </data>
+  <data name="Apps_UpdateIgnoredVersion" xml:space="preserve">
+    <value>Mise à jour ignorée ({0})</value>
+  </data>
+  <data name="Apps_HeldUpdatesCount" xml:space="preserve">
+    <value>Mises à jour ignorées : {0}</value>
+  </data>
+  <data name="Apps_UpdateTooRecent" xml:space="preserve">
+    <value>Trop récente ({0}), proposée à partir du {1:d}</value>
+  </data>
+  <data name="Apps_TooRecentUpdatesCount" xml:space="preserve">
+    <value>Mises à jour trop récentes : {0}</value>
+  </data>
+  <data name="Apps_HeldUpdatesBoth" xml:space="preserve">
+    <value>{0}. {1}</value>
+  </data>
+  <data name="Settings_UpdateDelay" xml:space="preserve">
+    <value>Délai pour les nouvelles versions (jours)</value>
+  </data>
+  <data name="Settings_UpdateDelay_Desc" xml:space="preserve">
+    <value>Une version est proposée une fois sortie depuis ce nombre de jours. Cela retarde aussi les mises à jour de sécurité. Les dates de version sont lues à la prochaine recherche de mises à jour. La ligne de commande et les planifications ne lisent pas ce réglage.</value>
+  </data>
+  <data name="Settings_UpdateDelay_Off" xml:space="preserve">
+    <value>Désactivé</value>
+  </data>
+  <data name="Settings_UpdateDelayApplied" xml:space="preserve">
+    <value>Délai pour les nouvelles versions appliqué</value>
+  </data>
+  <data name="Settings_IgnoredUpdates" xml:space="preserve">
+    <value>Mises à jour ignorées</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_Desc" xml:space="preserve">
+    <value>Une mise à jour ignorée n'est pas comptée, et aucune mise à jour groupée ne la prend.</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_Empty" xml:space="preserve">
+    <value>Aucune mise à jour n'est ignorée.</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_AllVersions" xml:space="preserve">
+    <value>Toutes les versions</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_Stop" xml:space="preserve">
+    <value>Ne plus ignorer</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_StopName" xml:space="preserve">
+    <value>Ne plus ignorer les mises à jour de {0}</value>
+  </data>
+  <data name="UpdateFailure_InUseByOne" xml:space="preserve">
+    <value>{0} utilise ses fichiers. Fermez-le et réessayez.</value>
+  </data>
+  <data name="UpdateFailure_InUseByMany" xml:space="preserve">
+    <value>{0} utilisent ses fichiers. Fermez-les et réessayez.</value>
+  </data>
+  <data name="UpdateFailure_InUseByWinForge" xml:space="preserve">
+    <value>WinForge lui-même utilise ses fichiers. Redémarrez WinForge et réessayez.</value>
+  </data>
+  <data name="LockingProcess_Service" xml:space="preserve">
+    <value>{0} (service Windows)</value>
+  </data>
+  <data name="LockingProcess_Unnamed" xml:space="preserve">
+    <value>processus {0}</value>
+  </data>
+  <data name="LockingProcess_AndOneOther" xml:space="preserve">
+    <value>{0} et {1} autre</value>
+  </data>
+  <data name="LockingProcess_AndOthers" xml:space="preserve">
+    <value>{0} et {1} autres</value>
+  </data>
+  <data name="UpdateProgress_InstallerBusy" xml:space="preserve">
+    <value>Une autre installation est en cours. Nouvel essai dans {0} secondes.</value>
+  </data>
 </root>

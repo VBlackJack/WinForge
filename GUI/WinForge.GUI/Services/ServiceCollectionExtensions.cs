@@ -14,10 +14,13 @@
  * limitations under the License.
  */
 
+using System.IO;
 using Microsoft.Extensions.DependencyInjection;
+using WinForge.GUI.Configuration;
 using WinForge.GUI.Services.Coordinators;
 using WinForge.GUI.Services.Implementations;
 using WinForge.GUI.Services.PowerShell;
+using WinForge.GUI.Services.ReleaseAges;
 using WinForge.GUI.Services.Resume;
 using WinForge.GUI.ViewModels;
 
@@ -100,6 +103,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IClipboardService, ClipboardService>();
         services.AddSingleton<IPauseGate, PauseGate>();
         services.AddSingleton<IUpdateScanStateService, UpdateScanStateService>();
+        services.AddSingleton((IServiceProvider serviceProvider) => CreateReleaseAgeCheck(serviceProvider));
+        services.AddSingleton<IgnoredUpdateStore>();
         services.AddSingleton<IBatchResumeService, BatchResumeService>();
         services.AddSingleton<IAppScanCoordinator, AppScanCoordinator>();
         services.AddSingleton<IAppInstallationCoordinator, AppInstallationCoordinator>();
@@ -121,5 +126,17 @@ public static class ServiceCollectionExtensions
         services.AddTransient<PrerequisitesViewModel>();
 
         return services;
+    }
+
+    // The ages live beside the settings, in the data folder of the user
+    private static ReleaseAgeCheck CreateReleaseAgeCheck(IServiceProvider serviceProvider)
+    {
+        string settingsPath = serviceProvider.GetRequiredService<IRepositoryPathService>().SettingsFilePath;
+        ILoggerFactory loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
+        ReleaseAgeStore ages = new ReleaseAgeStore(
+            Path.Join(Path.GetDirectoryName(settingsPath), WinForgePathNames.ReleaseAgesFileName),
+            loggerFactory: loggerFactory);
+
+        return new ReleaseAgeCheck(ages, new WingetReleaseDateSource(), loggerFactory);
     }
 }

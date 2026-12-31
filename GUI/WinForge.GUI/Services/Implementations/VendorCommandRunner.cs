@@ -97,12 +97,17 @@ internal sealed class VendorCommandRunner
     /// <param name="arguments">Arguments passed to the executable.</param>
     /// <param name="operationLabel">Label used only in the timeout message.</param>
     /// <param name="logBuilder">The deployment log being built.</param>
+    /// <param name="timeLeft">
+    /// What the command may still take, when it shares a time limit with others. Null gives it
+    /// the whole installation timeout.
+    /// </param>
     /// <returns>The command result.</returns>
     public async Task<VendorCommandResult> RunAsync(
         string command,
         string arguments,
         string operationLabel,
-        StringBuilder logBuilder)
+        StringBuilder logBuilder,
+        TimeSpan? timeLeft = null)
     {
         try
         {
@@ -115,6 +120,12 @@ internal sealed class VendorCommandRunner
                 }
 
                 command = chocolatey.Path;
+            }
+
+            // Nothing is started only to be stopped at once.
+            if (timeLeft <= TimeSpan.Zero)
+            {
+                return TimedOut(operationLabel, logBuilder);
             }
 
             using Process process = new Process { StartInfo = CreateStartInfo(command, arguments) };
@@ -131,7 +142,8 @@ internal sealed class VendorCommandRunner
             Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
             Task<string> errorTask = process.StandardError.ReadToEndAsync();
 
-            using CancellationTokenSource timeoutCts = new CancellationTokenSource(_executionService.InstallationTimeoutMs);
+            using CancellationTokenSource timeoutCts = new CancellationTokenSource(
+                timeLeft ?? TimeSpan.FromMilliseconds(_executionService.InstallationTimeoutMs));
             try
             {
                 await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(timeoutCts.Token)).WaitAsync(timeoutCts.Token);
@@ -139,9 +151,7 @@ internal sealed class VendorCommandRunner
             catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
             {
                 KillQuietly(process);
-                logBuilder.AppendLine(
-                    $"[ERROR] {operationLabel} timed out after {_executionService.InstallationTimeoutMs / 60000} minutes");
-                return new VendorCommandResult(false, -1, $"{operationLabel} timed out", TimedOut: true);
+                return TimedOut(operationLabel, logBuilder);
             }
 
             string output = await outputTask;
@@ -334,6 +344,13 @@ internal sealed class VendorCommandRunner
         }
 
         return string.Join("\n", cleanLines);
+    }
+
+    private VendorCommandResult TimedOut(string operationLabel, StringBuilder logBuilder)
+    {
+        logBuilder.AppendLine(
+            $"[ERROR] {operationLabel} timed out after {_executionService.InstallationTimeoutMs / 60000} minutes");
+        return new VendorCommandResult(false, -1, $"{operationLabel} timed out", TimedOut: true);
     }
 
     // Chocolatey is refused or absent: nothing was started.

@@ -733,7 +733,13 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
     private async Task InitializeAppsAsync()
     {
         AppsViewModel? appsViewModel = _viewModel?.AppsViewModel;
-        if (_appsInitialized || appsViewModel == null) return;
+        if (appsViewModel == null) return;
+
+        if (_appsInitialized)
+        {
+            appsViewModel.RefreshHeldUpdates();
+            return;
+        }
 
         await appsViewModel.InitializeAsync();
         _appsInitialized = true;
@@ -742,7 +748,13 @@ public partial class MainWindow : FluentWindow, INotifyPropertyChanged, IDisposa
     private async Task InitializeSettingsAsync()
     {
         SettingsViewModel? settingsViewModel = _viewModel?.SettingsViewModel;
-        if (_settingsInitialized || settingsViewModel == null) return;
+        if (settingsViewModel == null) return;
+
+        if (_settingsInitialized)
+        {
+            await settingsViewModel.RefreshIgnoredUpdatesAsync();
+            return;
+        }
 
         await settingsViewModel.InitializeAsync();
         _settingsInitialized = true;

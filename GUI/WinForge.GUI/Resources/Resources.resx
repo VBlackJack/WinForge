@@ -4764,4 +4764,93 @@ and {1} more</value>
   <data name="UninstallProgress_WaitingForClick" xml:space="preserve">
     <value>Uninstalling via Winget: {0}. The uninstaller may be waiting for a click in another window.</value>
   </data>
+  <data name="Menu_IgnoreVersion" xml:space="preserve">
+    <value>Ignore this version</value>
+  </data>
+  <data name="Menu_IgnoreAllUpdates" xml:space="preserve">
+    <value>Ignore all updates</value>
+  </data>
+  <data name="Menu_StopIgnoringUpdates" xml:space="preserve">
+    <value>Stop ignoring updates</value>
+  </data>
+  <data name="Apps_UpdateIgnored" xml:space="preserve">
+    <value>Update ignored</value>
+  </data>
+  <data name="Apps_UpdateIgnoredVersion" xml:space="preserve">
+    <value>Update ignored ({0})</value>
+  </data>
+  <data name="Apps_HeldUpdatesCount" xml:space="preserve">
+    <value>Updates ignored: {0}</value>
+  </data>
+  <data name="Apps_UpdateTooRecent" xml:space="preserve">
+    <value>Too recent ({0}), offered from {1:d}</value>
+  </data>
+  <data name="Apps_TooRecentUpdatesCount" xml:space="preserve">
+    <value>Updates too recent: {0}</value>
+  </data>
+  <data name="Apps_HeldUpdatesBoth" xml:space="preserve">
+    <value>{0}. {1}</value>
+  </data>
+  <data name="Settings_UpdateDelay" xml:space="preserve">
+    <value>Delay for new versions (days)</value>
+  </data>
+  <data name="Settings_UpdateDelay_Desc" xml:space="preserve">
+    <value>A version is offered once it has been out for this many days. This also holds back security updates. Release dates are read at the next search for updates. The command line and schedules do not read this setting.</value>
+  </data>
+  <data name="Settings_UpdateDelay_Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Settings_UpdateDelayApplied" xml:space="preserve">
+    <value>Delay for new versions applied</value>
+  </data>
+  <data name="Settings_IgnoredUpdates" xml:space="preserve">
+    <value>Ignored updates</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_Desc" xml:space="preserve">
+    <value>An ignored update is not counted, and no grouped update takes it.</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_Empty" xml:space="preserve">
+    <value>No update is ignored.</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_AllVersions" xml:space="preserve">
+    <value>All versions</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_Stop" xml:space="preserve">
+    <value>Stop ignoring</value>
+  </data>
+  <data name="Settings_IgnoredUpdates_StopName" xml:space="preserve">
+    <value>Stop ignoring updates of {0}</value>
+  </data>
+  <data name="UpdateFailure_InUseByOne" xml:space="preserve">
+    <value>{0} uses its files. Close it and try again.</value>
+    <comment>Update failure reason (0=program name)</comment>
+  </data>
+  <data name="UpdateFailure_InUseByMany" xml:space="preserve">
+    <value>{0} use its files. Close them and try again.</value>
+    <comment>Update failure reason (0=list of program names)</comment>
+  </data>
+  <data name="UpdateFailure_InUseByWinForge" xml:space="preserve">
+    <value>WinForge itself holds its files. Restart WinForge and try again.</value>
+    <comment>Update failure reason</comment>
+  </data>
+  <data name="LockingProcess_Service" xml:space="preserve">
+    <value>{0} (Windows service)</value>
+    <comment>A program that is a Windows service (0=name)</comment>
+  </data>
+  <data name="LockingProcess_Unnamed" xml:space="preserve">
+    <value>process {0}</value>
+    <comment>A program without a name (0=process id)</comment>
+  </data>
+  <data name="LockingProcess_AndOneOther" xml:space="preserve">
+    <value>{0} and {1} other</value>
+    <comment>End of a program list (0=names, 1=count)</comment>
+  </data>
+  <data name="LockingProcess_AndOthers" xml:space="preserve">
+    <value>{0} and {1} others</value>
+    <comment>End of a program list (0=names, 1=count)</comment>
+  </data>
+  <data name="UpdateProgress_InstallerBusy" xml:space="preserve">
+    <value>Another installation is running. Next attempt in {0} seconds.</value>
+    <comment>Update progress message (0=seconds)</comment>
+  </data>
 </root>

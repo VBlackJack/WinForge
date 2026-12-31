@@ -31,18 +31,21 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
     private readonly IBatchResumeService _resumeService;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILoggingService _logger;
+    private readonly IgnoredUpdateStore _ignoredUpdates;
 
     public AppUpdateCoordinator(
         IPowerShellBridge powerShellBridge,
         IAppSettingsService settingsService,
         IBatchResumeService resumeService,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        IgnoredUpdateStore? ignoredUpdates = null)
     {
         _powerShellBridge = powerShellBridge ?? throw new ArgumentNullException(nameof(powerShellBridge));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _resumeService = resumeService ?? throw new ArgumentNullException(nameof(resumeService));
         _loggerFactory = loggerFactory ?? new LoggerFactory();
         _logger = _loggerFactory.CreateLogger<AppUpdateCoordinator>();
+        _ignoredUpdates = ignoredUpdates ?? new IgnoredUpdateStore(settingsService, _loggerFactory);
     }
 
     /// <inheritdoc/>
@@ -67,6 +70,8 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         List<ApplicationModel> apps = installedApps.ToList();
         int maxParallelScans = Math.Clamp(_settingsService.LoadSettings().MaxParallelScans, 1, 20);
         AppOperationRunner runner = new AppOperationRunner(maxParallelScans, _loggerFactory);
+        // The counts below leave the held updates out
+        apps.ForEach(_ignoredUpdates.Track);
 
         try
         {
@@ -77,19 +82,23 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
                 progress,
                 cancellationToken).ConfigureAwait(false);
 
+            int failedChecks = itemResults.Count(result => result.CheckFailed);
+            await _ignoredUpdates.CheckReleaseAgesAsync(apps, _ => failedChecks == 0, cancellationToken)
+                .ConfigureAwait(false);
+
             return new AppUpdateScanResult(
                 apps.Count,
-                itemResults.Count(result => result.HasUpdate),
+                apps.Count(InstalledState.IsUpdatable),
                 cancellationToken.IsCancellationRequested)
             {
-                FailedCount = itemResults.Count(result => result.CheckFailed)
+                FailedCount = failedChecks
             };
         }
         catch (OperationCanceledException)
         {
             return new AppUpdateScanResult(
                 apps.Count,
-                apps.Count(app => app.Status == ApplicationStatus.UpdateAvailable),
+                apps.Count(InstalledState.IsUpdatable),
                 WasCancelled: true);
         }
     }

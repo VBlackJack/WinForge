@@ -787,6 +787,7 @@ function Get-UpgradeFailureReason {
         $script:WingetCodes.InstallerHashMismatch { 'orchestrator.upgrade.reason_hash' }
         $script:WingetCodes.PackageInUse { 'orchestrator.upgrade.reason_in_use' }
         $script:WingetCodes.FileInUse { 'orchestrator.upgrade.reason_in_use' }
+        $script:WingetCodes.PackageInUseByApplication { 'orchestrator.upgrade.reason_in_use' }
         $script:WingetCodes.NoApplicableInstaller { 'orchestrator.upgrade.reason_no_installer' }
         default { 'orchestrator.upgrade.reason_exit_code' }
     }

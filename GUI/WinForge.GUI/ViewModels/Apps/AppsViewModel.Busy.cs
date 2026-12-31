@@ -109,6 +109,7 @@ public partial class AppsViewModel
             _watchedApplications.ForEach(app => app.PropertyChanged -= NoteChangedByOperation);
             _operationGate.Exit(this);
             ApplyDeferredScan();
+            RecountHeldUpdates();
         }
 
         NotifyOperationCommands();

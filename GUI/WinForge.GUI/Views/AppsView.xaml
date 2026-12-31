@@ -738,6 +738,44 @@
                         </TextBlock.Style>
                     </TextBlock>
 
+                    <TextBlock x:Name="HeldUpdatesNoticeText"
+                               Text="{Binding HeldUpdatesNotice}"
+                               AutomationProperties.Name="{Binding HeldUpdatesNotice}"
+                               AutomationProperties.LiveSetting="Polite"
+                               IsVisibleChanged="LiveRegion_IsVisibleChanged"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSizeCaption}"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               VerticalAlignment="Center"
+                               Margin="{StaticResource InlineGapSmall}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HeldUpdatesNotice}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- Separates the notice from what follows; its own element, so the notice's name stays clean. -->
+                    <TextBlock x:Name="HeldUpdatesNoticeSeparator"
+                               Text="{StaticResource AppsCounterSeparator}"
+                               FontSize="{StaticResource FontSizeCaption}"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HeldUpdatesNotice}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
                     <!-- Active filter badges -->
                     <Border Style="{StaticResource HoverBadgeStyle}"
                             Background="{DynamicResource PrimaryHueMidBrush}"
@@ -1072,7 +1110,7 @@
                           AutomationProperties.Name="{loc:Loc A11y_AppPicker_AppList}">
                     <DataGrid.RowStyle>
                         <Style TargetType="DataGridRow" BasedOn="{StaticResource EnhancedDataGridRowStyle}">
-                            <Setter Property="Background" Value="{Binding Status, Converter={StaticResource StatusToRowBackgroundConverter}}"/>
+                            <Setter Property="Background" Value="{Binding DisplayStatus, Converter={StaticResource StatusToRowBackgroundConverter}}"/>
                             <Setter Property="MinHeight" Value="56"/>
                         </Style>
                     </DataGrid.RowStyle>
@@ -1117,6 +1155,29 @@
                                       CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                                 <MenuItem.Icon>
                                     <ui:SymbolIcon Symbol="ArrowSync24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem x:Name="MenuIgnoreVersion"
+                                      Header="{loc:Loc Menu_IgnoreVersion}"
+                                      Command="{Binding IgnoreVersionCommand}"
+                                      CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                      Visibility="{Binding PlacementTarget.SelectedItem.CanIgnoreUpdate, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                                <MenuItem.Icon>
+                                    <ui:SymbolIcon Symbol="EyeOff24"/>
+                                </MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem x:Name="MenuIgnoreAllUpdates"
+                                      Header="{loc:Loc Menu_IgnoreAllUpdates}"
+                                      Command="{Binding IgnoreAllVersionsCommand}"
+                                      CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                      Visibility="{Binding PlacementTarget.SelectedItem.CanIgnoreUpdate, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                            <MenuItem x:Name="MenuStopIgnoringUpdates"
+                                      Header="{loc:Loc Menu_StopIgnoringUpdates}"
+                                      Command="{Binding StopIgnoringUpdatesCommand}"
+                                      CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                      Visibility="{Binding PlacementTarget.SelectedItem.IsUpdateIgnored, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                                <MenuItem.Icon>
+                                    <ui:SymbolIcon Symbol="Eye24"/>
                                 </MenuItem.Icon>
                             </MenuItem>
                             <Separator/>
@@ -1274,6 +1335,16 @@
                                                    TextTrimming="CharacterEllipsis"
                                                    HorizontalAlignment="Left"
                                                    MaxWidth="350"/>
+                                        <!-- Said under the name, which no column setting hides -->
+                                        <TextBlock x:Name="HeldUpdateMention"
+                                                   Text="{Binding HeldUpdateText}"
+                                                   AutomationProperties.Name="{Binding HeldUpdateText}"
+                                                   ToolTip="{Binding HeldUpdateText}"
+                                                   TextWrapping="Wrap"
+                                                   FontSize="{StaticResource FontSizeCaption}"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   HorizontalAlignment="Left"
+                                                   Visibility="{Binding ShowsHeldUpdate, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                         <!-- Install Notes -->
                                         <TextBlock Text="{Binding InstallNotes}"
                                                    FontSize="{StaticResource FontSizeCaption}"
@@ -1304,8 +1375,17 @@
                                                    FontFamily="Consolas"
                                                    VerticalAlignment="Center"/>
                                         <!-- Arrow and New Version (only if update available) -->
-                                        <StackPanel Orientation="Horizontal"
-                                                    Visibility="{Binding AvailableVersion, Converter={StaticResource NullableToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Setter Property="Visibility" Value="{Binding AvailableVersion, Converter={StaticResource NullableToVisibilityConverter}}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ShowsHeldUpdate}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
                                             <ui:SymbolIcon Symbol="ChevronRight24"
                                                            Width="16"
                                                            Height="16"
@@ -1333,16 +1413,16 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate DataType="{x:Type models:ApplicationModel}">
                                     <StackPanel Orientation="Horizontal">
-                                        <ui:SymbolIcon Symbol="{Binding Status, Converter={StaticResource StatusToIconConverter}}"
+                                        <ui:SymbolIcon Symbol="{Binding DisplayStatus, Converter={StaticResource StatusToIconConverter}}"
                                                        Width="18"
                                                        Height="18"
-                                                       Foreground="{Binding Status, Converter={StaticResource StatusToColorConverter}}"
+                                                       Foreground="{Binding DisplayStatus, Converter={StaticResource StatusToColorConverter}}"
                                                        VerticalAlignment="Center"/>
                                         <StackPanel VerticalAlignment="Center" Margin="6,0,0,0">
-                                            <TextBlock Text="{Binding StatusMessage}"
+                                            <TextBlock Text="{Binding DisplayStatusMessage}"
                                                        FontSize="{StaticResource FontSizeCaption}"
                                                        TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding StatusMessage}"/>
+                                                       ToolTip="{Binding DisplayStatusMessage}"/>
                                             <TextBlock Text="{Binding ErrorMessage}"
                                                        MaxWidth="240"
                                                        FontSize="{StaticResource FontSizeCaption}"

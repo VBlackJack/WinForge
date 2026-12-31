@@ -9,6 +9,20 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 ### Added
 
 - The catalog has UniGetUI, an open source interface for WinGet, Scoop, Chocolatey and other package managers, from WinGet. It was not tried with a schedule.
+- You can ignore an update. On the **Applications** page, the right-click menu offers **Ignore this version**, **Ignore all updates** and **Stop ignoring updates**. An ignored update is not counted and no grouped update takes it. The page says how many are ignored, and **Settings**, **Data** tab, lists them. The command line and the schedules do not read this choice.
+- When an update fails because files are in use, the message names the programs that use them, when they can be found. WinForge never closes or stops a program.
+- An update started in the application waits when another installation is running, and tries again after 15, 30 then 60 seconds, as the command line does. The row says when the next attempt is.
+- A new version can wait before it is offered: **Settings**, **Data** tab, **Delay for new versions**. It is off by default. It also holds back security updates. The row says from which date the version is offered, and **Update** in the menu of the application installs it anyway. The command line and the schedules do not read this setting.
+- The package has `THIRD-PARTY-NOTICES.txt`: the search for the programs using files is adapted from UniGetUI (MIT).
+
+### Changed
+
+- The time limit of an update now covers all its commands and waits together, instead of each command.
+- When WinGet fails and less than a minute of the time limit is left, Chocolatey is not started, as on the command line.
+
+### Fixed
+
+- An installation that WinGet refuses because the application is running is no longer reported as a success when an older copy is there.
 
 ## [2026122502] - 2026-12-25
 

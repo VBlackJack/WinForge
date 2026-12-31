@@ -153,6 +153,7 @@ $script:WingetFinalFailureExitCodes = @(
     $script:WingetCodes.NoApplicableInstaller,
     $script:WingetCodes.PackageInUse,
     $script:WingetCodes.FileInUse,
+    $script:WingetCodes.PackageInUseByApplication,
     $script:WingetCodes.Downgrade,
     $script:WingetCodes.BlockedByPolicy,
     $script:WingetCodes.ArchiveExtractFailed

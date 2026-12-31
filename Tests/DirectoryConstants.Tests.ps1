@@ -259,6 +259,7 @@ Describe 'DirectoryConstants Module' {
             $codes.PackageAlreadyInstalled | Should -Be -1978335135
             $codes.NoApplicableInstaller | Should -Be -1978335216
             $codes.PackageInUse | Should -Be -1978334975
+            $codes.PackageInUseByApplication | Should -Be -1978334959
             $codes.InstallInProgress | Should -Be -1978334974
             $codes.NoPackageFound | Should -Be -1978335212
         }

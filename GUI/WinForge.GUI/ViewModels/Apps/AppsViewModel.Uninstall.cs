@@ -43,6 +43,7 @@ public partial class AppsViewModel
         SingleOperation = RunningOperation.Uninstall;
         long startTimestamp = Stopwatch.GetTimestamp();
         bool hadUpdate = InstalledState.IsUpdatable(app);
+        Action<int> discountRemoved = CountBeforeUpdate(hadUpdate ? [app] : []);
         bool wasPresent = InstalledState.IsStillInstalled(app);
         bool cancelled = false;
         AppUninstallResult? result = null;
@@ -50,7 +51,7 @@ public partial class AppsViewModel
         {
             result = await _uninstallCoordinator.UninstallAsync([app]);
             InstalledCount = Math.Max(0, InstalledCount - result.UninstalledCount);
-            ForgetRemovedUpdates(hadUpdate && IsUpdateGone(app) ? 1 : 0);
+            discountRemoved(hadUpdate && IsUpdateGone(app) ? 1 : 0);
             RefreshSelectionActionState();
         }
         catch (OperationCanceledException)
@@ -132,6 +133,7 @@ public partial class AppsViewModel
         List<ApplicationModel> appsWithUpdates = selectedApps
             .Where(InstalledState.IsUpdatable)
             .ToList();
+        Action<int> discountRemoved = CountBeforeUpdate(appsWithUpdates);
         List<ApplicationModel> presentApps = selectedApps.Where(InstalledState.IsStillInstalled).ToList();
         bool cancelled = false;
         AppUninstallResult? result = null;
@@ -144,7 +146,7 @@ public partial class AppsViewModel
 
             CompleteUninstallProgress(new AppOperationProgress(result.Total, result.Total, Current: null));
             InstalledCount = Math.Max(0, InstalledCount - result.UninstalledCount);
-            ForgetRemovedUpdates(appsWithUpdates.Count(IsUpdateGone));
+            discountRemoved(appsWithUpdates.Count(IsUpdateGone));
             SuccessCount = result.UninstalledCount;
             FailedCount = result.FailedCount;
             SkippedCount = result.SkippedCount;
@@ -204,9 +206,6 @@ public partial class AppsViewModel
 
     private static bool IsUpdateGone(ApplicationModel app) =>
         !InstalledState.IsInstalled(app.Status) && !InstalledState.IsUpdatable(app);
-
-    private void ForgetRemovedUpdates(int removedCount) =>
-        UpdatesAvailableCount = Math.Max(0, UpdatesAvailableCount - removedCount);
 
     /// <summary>Writes the history entry of an uninstall, also when it ended on an error.</summary>
     private void RecordUninstall(

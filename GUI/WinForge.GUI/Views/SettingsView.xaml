@@ -390,6 +390,82 @@
                     </StackPanel>
                     </Border>
 
+                    <!-- Ignored Updates Section -->
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Loc Settings_IgnoredUpdates}"
+                                       FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold"/>
+                            <TextBlock Text="{loc:Loc Settings_IgnoredUpdates_Desc}"
+                                       FontSize="{StaticResource FontSizeCaption}"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="{StaticResource BlockGap}"/>
+                            <TextBlock x:Name="IgnoredUpdatesEmptyText"
+                                       Text="{loc:Loc Settings_IgnoredUpdates_Empty}"
+                                       FontSize="{StaticResource FontSizeBody}"
+                                       Visibility="{Binding HasNoIgnoredUpdates, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <ItemsControl x:Name="IgnoredUpdatesList"
+                                          ItemsSource="{Binding IgnoredUpdateItems}"
+                                          Focusable="False"
+                                          AutomationProperties.Name="{loc:Loc Settings_IgnoredUpdates}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="{StaticResource FontSizeBody}"
+                                                           FontWeight="Medium"
+                                                           TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding VersionText}"
+                                                           FontSize="{StaticResource FontSizeCaption}"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            </StackPanel>
+                                            <ui:Button Grid.Column="1"
+                                                       Content="{loc:Loc Settings_IgnoredUpdates_Stop}"
+                                                       Command="{Binding DataContext.StopIgnoringCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                       CommandParameter="{Binding}"
+                                                       Style="{StaticResource SecondaryButton}"
+                                                       AutomationProperties.Name="{Binding StopActionName}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Delay For New Versions Section -->
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="0,16,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="{loc:Loc Settings_UpdateDelay}"
+                                           FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold"/>
+                                <TextBlock Text="{loc:Loc Settings_UpdateDelay_Desc}"
+                                           FontSize="{StaticResource FontSizeCaption}"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding UpdateDelayOptions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Days"
+                                      SelectedValue="{Binding UpdateDelayDays}"
+                                      AutomationProperties.Name="{loc:Loc Settings_UpdateDelay}"
+                                      VerticalAlignment="Center"
+                                      Margin="16,0,0,0"
+                                      Width="100"/>
+                        </Grid>
+                    </Border>
+
                     <!-- Error History Section -->
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0,16,0,0">
                         <Expander IsExpanded="{Binding HasErrors}">

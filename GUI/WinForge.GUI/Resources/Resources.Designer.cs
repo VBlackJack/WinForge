@@ -1198,4 +1198,58 @@ public class Resources
     public static string UninstallProgress_WaitingForClick => ResourceManager.GetString("UninstallProgress_WaitingForClick", resourceCulture);
 
     public static string RemovedApp_Notice_Import => ResourceManager.GetString("RemovedApp_Notice_Import", resourceCulture);
+
+    public static string Menu_IgnoreVersion => ResourceManager.GetString("Menu_IgnoreVersion", resourceCulture);
+
+    public static string Menu_IgnoreAllUpdates => ResourceManager.GetString("Menu_IgnoreAllUpdates", resourceCulture);
+
+    public static string Menu_StopIgnoringUpdates => ResourceManager.GetString("Menu_StopIgnoringUpdates", resourceCulture);
+
+    public static string Apps_UpdateIgnored => ResourceManager.GetString("Apps_UpdateIgnored", resourceCulture);
+
+    public static string Apps_UpdateIgnoredVersion => ResourceManager.GetString("Apps_UpdateIgnoredVersion", resourceCulture);
+
+    public static string Apps_HeldUpdatesCount => ResourceManager.GetString("Apps_HeldUpdatesCount", resourceCulture);
+
+    public static string Apps_UpdateTooRecent => ResourceManager.GetString("Apps_UpdateTooRecent", resourceCulture);
+
+    public static string Apps_TooRecentUpdatesCount => ResourceManager.GetString("Apps_TooRecentUpdatesCount", resourceCulture);
+
+    public static string Apps_HeldUpdatesBoth => ResourceManager.GetString("Apps_HeldUpdatesBoth", resourceCulture);
+
+    public static string Settings_UpdateDelay => ResourceManager.GetString("Settings_UpdateDelay", resourceCulture);
+
+    public static string Settings_UpdateDelay_Desc => ResourceManager.GetString("Settings_UpdateDelay_Desc", resourceCulture);
+
+    public static string Settings_UpdateDelay_Off => ResourceManager.GetString("Settings_UpdateDelay_Off", resourceCulture);
+
+    public static string Settings_UpdateDelayApplied => ResourceManager.GetString("Settings_UpdateDelayApplied", resourceCulture);
+
+    public static string Settings_IgnoredUpdates => ResourceManager.GetString("Settings_IgnoredUpdates", resourceCulture);
+
+    public static string Settings_IgnoredUpdates_Desc => ResourceManager.GetString("Settings_IgnoredUpdates_Desc", resourceCulture);
+
+    public static string Settings_IgnoredUpdates_Empty => ResourceManager.GetString("Settings_IgnoredUpdates_Empty", resourceCulture);
+
+    public static string Settings_IgnoredUpdates_AllVersions => ResourceManager.GetString("Settings_IgnoredUpdates_AllVersions", resourceCulture);
+
+    public static string Settings_IgnoredUpdates_Stop => ResourceManager.GetString("Settings_IgnoredUpdates_Stop", resourceCulture);
+
+    public static string Settings_IgnoredUpdates_StopName => ResourceManager.GetString("Settings_IgnoredUpdates_StopName", resourceCulture);
+
+    public static string UpdateFailure_InUseByOne => ResourceManager.GetString("UpdateFailure_InUseByOne", resourceCulture);
+
+    public static string UpdateFailure_InUseByMany => ResourceManager.GetString("UpdateFailure_InUseByMany", resourceCulture);
+
+    public static string UpdateFailure_InUseByWinForge => ResourceManager.GetString("UpdateFailure_InUseByWinForge", resourceCulture);
+
+    public static string LockingProcess_Service => ResourceManager.GetString("LockingProcess_Service", resourceCulture);
+
+    public static string LockingProcess_Unnamed => ResourceManager.GetString("LockingProcess_Unnamed", resourceCulture);
+
+    public static string LockingProcess_AndOneOther => ResourceManager.GetString("LockingProcess_AndOneOther", resourceCulture);
+
+    public static string LockingProcess_AndOthers => ResourceManager.GetString("LockingProcess_AndOthers", resourceCulture);
+
+    public static string UpdateProgress_InstallerBusy => ResourceManager.GetString("UpdateProgress_InstallerBusy", resourceCulture);
 }

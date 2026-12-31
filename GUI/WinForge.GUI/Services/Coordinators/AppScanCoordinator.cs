@@ -36,18 +36,21 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
     private readonly IAppSettingsService _settingsService;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILoggingService _logger;
+    private readonly IgnoredUpdateStore _ignoredUpdates;
 
     public AppScanCoordinator(
         IPowerShellBridge powerShellBridge,
         IApplicationDetectionService detectionService,
         IAppSettingsService settingsService,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        IgnoredUpdateStore? ignoredUpdates = null)
     {
         _powerShellBridge = powerShellBridge ?? throw new ArgumentNullException(nameof(powerShellBridge));
         _detectionService = detectionService ?? throw new ArgumentNullException(nameof(detectionService));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _loggerFactory = loggerFactory ?? new LoggerFactory();
         _logger = _loggerFactory.CreateLogger<AppScanCoordinator>();
+        _ignoredUpdates = ignoredUpdates ?? new IgnoredUpdateStore(settingsService, _loggerFactory);
     }
 
     private volatile bool _updateCheckFailed;
@@ -78,6 +81,8 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         _updateCheckFailed = false;
         _batchCheckFailed = false;
         _uncheckedIds.Clear();
+        // The counts below leave the held updates out
+        apps.ForEach(_ignoredUpdates.Track);
 
         try
         {
@@ -100,7 +105,9 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
                 progress,
                 cancellationToken).ConfigureAwait(false);
 
-            return BuildResult(apps.Count, itemResults, WasCancelled: false) with
+            await CheckReleaseAgesAsync(apps, _ => true, cancellationToken).ConfigureAwait(false);
+
+            return BuildResult(apps, itemResults, WasCancelled: false) with
             {
                 UpdateCheckFailed = _updateCheckFailed,
                 UncheckedIds = LastUncheckedIds
@@ -121,6 +128,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         List<ApplicationModel> installedApps = new List<ApplicationModel>();
         int installedCount = 0;
         int completed = 0;
+        HashSet<ApplicationModel> unsure = [];
 
         foreach (ApplicationModel app in apps)
         {
@@ -128,6 +136,11 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
 
             if (batchResults.TryGetValue(app.AppId, out BatchAppStatus? batchStatus))
             {
+                if (batchStatus.IsInconclusive)
+                {
+                    unsure.Add(app);
+                }
+
                 app.Status = batchStatus.Status;
                 if (InstalledState.IsInstalled(batchStatus.Status))
                 {
@@ -147,6 +160,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             }
             else
             {
+                unsure.Add(app);
                 app.Status = ApplicationStatus.Pending;
                 app.StatusMessage = Resources.Resources.Status_Missing;
             }
@@ -155,9 +169,14 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             progress?.Report(new AppOperationProgress(completed, apps.Count, app));
         }
 
-        int updatesCount = installedApps.Count > 0
-            ? await CheckBatchUpdatesAsync(installedApps, cancellationToken).ConfigureAwait(false)
-            : 0;
+        if (installedApps.Count > 0)
+        {
+            await CheckBatchUpdatesAsync(installedApps, cancellationToken).ConfigureAwait(false);
+        }
+
+        await CheckReleaseAgesAsync(apps, app => !unsure.Contains(app), cancellationToken).ConfigureAwait(false);
+
+        int updatesCount = installedApps.Count(InstalledState.IsUpdatable);
 
         return new AppScanResult(apps.Count, installedCount, updatesCount, WasCancelled: false)
         {
@@ -166,7 +185,17 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         };
     }
 
-    private async Task<int> CheckBatchUpdatesAsync(
+    // A check that failed says nothing about whether an application still has an update
+    private Task CheckReleaseAgesAsync(
+        IReadOnlyList<ApplicationModel> apps,
+        Func<ApplicationModel, bool> isSure,
+        CancellationToken cancellationToken) =>
+        _ignoredUpdates.CheckReleaseAgesAsync(
+            apps,
+            app => !_batchCheckFailed && !_uncheckedIds.ContainsKey(app.AppId) && isSure(app),
+            cancellationToken);
+
+    private async Task CheckBatchUpdatesAsync(
         IReadOnlyList<ApplicationModel> installedApps,
         CancellationToken cancellationToken)
     {
@@ -184,7 +213,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
                 int matchedUpdates = ApplyBatchUpdates(installedApps, batchUpdates, cancellationToken);
                 matchedUpdates += await CheckCutUpdatesAsync(installedApps, batchUpdates, cancellationToken).ConfigureAwait(false);
                 _logger.LogInfo($"Batch update check: {batchUpdates.Count} updates found, {matchedUpdates} matched");
-                return matchedUpdates;
+                return;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -200,18 +229,16 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
 
         if (appsNeedingIndividualCheck.Count == 0)
         {
-            return 0;
+            return;
         }
 
         AppOperationRunner runner = CreateRunner();
-        IReadOnlyList<AppScanItemResult> updateResults = await runner.RunAsync(
+        await runner.RunAsync(
             appsNeedingIndividualCheck,
             CheckAppUpdateAsync,
             app => app,
             progress: null,
             cancellationToken).ConfigureAwait(false);
-
-        return updateResults.Count(result => result.HasUpdate);
     }
 
     /// <summary>
@@ -390,14 +417,14 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
     }
 
     private static AppScanResult BuildResult(
-        int total,
+        IReadOnlyList<ApplicationModel> apps,
         IReadOnlyList<AppScanItemResult> itemResults,
         bool WasCancelled)
     {
         return new AppScanResult(
-            total,
+            apps.Count,
             itemResults.Count(result => result.IsInstalled),
-            itemResults.Count(result => result.HasUpdate),
+            apps.Count(InstalledState.IsUpdatable),
             WasCancelled);
     }
 
@@ -408,7 +435,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         return new AppScanResult(
             apps.Count,
             apps.Count(app => InstalledState.IsInstalled(app.Status) || app.Status == ApplicationStatus.UpdateAvailable),
-            apps.Count(app => app.Status == ApplicationStatus.UpdateAvailable),
+            apps.Count(InstalledState.IsUpdatable),
             WasCancelled);
     }
 

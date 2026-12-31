@@ -17,7 +17,9 @@
 #nullable enable
 
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using WinForge.GUI.Services.Coordinators;
 
 namespace WinForge.GUI.Models;
 
@@ -81,13 +83,80 @@ public partial class ApplicationModel : ObservableValidator
 
     /// <summary>Current installation status.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsHeldUpdate))]
+    [NotifyPropertyChangedFor(nameof(CanIgnoreUpdate))]
+    [NotifyPropertyChangedFor(nameof(DisplayStatus))]
+    [NotifyPropertyChangedFor(nameof(DisplayStatusMessage))]
     private ApplicationStatus _status = ApplicationStatus.Pending;
+
+    /// <summary>
+    /// Why the updates of this application are held. Set by IgnoredUpdateStore only.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUpdateHeld))]
+    [NotifyPropertyChangedFor(nameof(IsUpdateIgnored))]
+    [NotifyPropertyChangedFor(nameof(ShowsHeldUpdate))]
+    [NotifyPropertyChangedFor(nameof(CanIgnoreUpdate))]
+    [NotifyPropertyChangedFor(nameof(HeldUpdateText))]
+    [NotifyPropertyChangedFor(nameof(DisplayStatus))]
+    [NotifyPropertyChangedFor(nameof(DisplayStatusMessage))]
+    private UpdateHoldReason _updateHold;
+
+    /// <summary>The date from which a too recent update is offered.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeldUpdateText))]
+    private DateOnly? _offeredFrom;
+
+    /// <summary>Whether an update of this application would not be offered.</summary>
+    public bool IsUpdateHeld => UpdateHold != UpdateHoldReason.None;
+
+    /// <summary>Whether the user chose to ignore the update.</summary>
+    public bool IsUpdateIgnored =>
+        UpdateHold is UpdateHoldReason.IgnoredVersion or UpdateHoldReason.IgnoredAllVersions;
+
+    /// <summary>Whether there is an update right now that is held.</summary>
+    public bool ShowsHeldUpdate => IsUpdateHeld && InstalledState.HasUpdate(this);
+
+    /// <summary>Whether the row offers to ignore its update.</summary>
+    public bool CanIgnoreUpdate => !IsUpdateIgnored && InstalledState.HasUpdate(this);
+
+    /// <summary>The mention shown in the place of a held update.</summary>
+    public string HeldUpdateText => UpdateHold == UpdateHoldReason.TooRecent
+        ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.Apps_UpdateTooRecent, AvailableVersion, OfferedFrom)
+        : string.IsNullOrEmpty(AvailableVersion)
+            ? Resources.Resources.Apps_UpdateIgnored
+            : string.Format(CultureInfo.CurrentCulture, Resources.Resources.Apps_UpdateIgnoredVersion, AvailableVersion);
+
+    /// <summary>The status as the row shows it: a held update does not look like an update.</summary>
+    public ApplicationStatus DisplayStatus => IsUpdateHeld && Status == ApplicationStatus.UpdateAvailable
+        ? ApplicationStatus.Installed
+        : Status;
+
+    /// <summary>The status text as the row shows it.</summary>
+    public string DisplayStatusMessage =>
+        DisplayStatus != Status && StatusMessage == Resources.Resources.Status_UpdateAvailable
+            ? Resources.Resources.Status_Installed
+            : StatusMessage;
 
     /// <summary>
     /// Whether the last failure was an update of an application that was already there,
     /// which therefore stays updatable. Meaningful only while the status is Failed.
     /// </summary>
-    public bool IsPresentAfterFailedUpdate { get; set; }
+    public bool IsPresentAfterFailedUpdate
+    {
+        get => _isPresentAfterFailedUpdate;
+        set
+        {
+            // It is set after the status in places, and decides what the row shows
+            if (SetProperty(ref _isPresentAfterFailedUpdate, value))
+            {
+                OnPropertyChanged(nameof(ShowsHeldUpdate));
+                OnPropertyChanged(nameof(CanIgnoreUpdate));
+            }
+        }
+    }
+
+    private bool _isPresentAfterFailedUpdate;
 
     /// <summary>
     /// Whether the last failure was a removal, which left the application there.
@@ -125,6 +194,7 @@ public partial class ApplicationModel : ObservableValidator
 
     /// <summary>Status message displayed during installation.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayStatusMessage))]
     [StringLength(1024, ErrorMessageResourceName = "Validation_StringTooLong", ErrorMessageResourceType = typeof(Resources.Resources))]
     private string _statusMessage = string.Empty;
 
@@ -159,6 +229,7 @@ public partial class ApplicationModel : ObservableValidator
 
     /// <summary>Available version for update (when update is available).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeldUpdateText))]
     [StringLength(128, ErrorMessageResourceName = "Validation_StringTooLong", ErrorMessageResourceType = typeof(Resources.Resources))]
     private string _availableVersion = string.Empty;
 
