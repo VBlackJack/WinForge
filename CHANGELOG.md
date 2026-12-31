@@ -6,6 +6,10 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 
 ## [Unreleased]
 
+### Added
+
+- The catalog has UniGetUI, an open source interface for WinGet, Scoop, Chocolatey and other package managers, from WinGet. It was not tried with a schedule.
+
 ## [2026122502] - 2026-12-25
 
 ### Changed

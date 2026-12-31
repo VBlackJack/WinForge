@@ -6,6 +6,10 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Ajouté
+
+- Le catalogue contient UniGetUI, une interface open source pour WinGet, Scoop, Chocolatey et d'autres gestionnaires de paquets, par WinGet. Il n'a pas été essayé avec une planification.
+
 ## [2026122502] - 2026-12-25
 
 ### Modifié
