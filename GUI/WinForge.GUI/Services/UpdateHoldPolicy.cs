@@ -42,7 +42,7 @@ public static class UpdateHoldPolicy
     public const int MaximumDelayDays = 90;
 
     // An application that releases often is offered once held this many delays in total
-    private const int LongestHoldInDelays = 2;
+    private const double LongestHoldInDelays = 2;
 
     /// <summary>A delay as it is read: a file may hold any number.</summary>
     public static int ClampDelayDays(int days) => Math.Clamp(days, 0, MaximumDelayDays);

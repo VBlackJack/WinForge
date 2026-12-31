@@ -42,7 +42,7 @@ public class IgnoredUpdateTests
         string directory = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            string path = Path.Combine(directory, "settings.json");
+            string path = Path.Join(directory, "settings.json");
             IgnoredUpdateStore store = new(new AppSettingsService(path));
             Assert.True(store.Ignore("App.One", "2.0"));
             Assert.True(store.Ignore("app.one", "3.0"));

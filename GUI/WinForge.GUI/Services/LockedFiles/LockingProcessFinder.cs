@@ -18,6 +18,7 @@
 // Copyright (c) 2025 Martí Climent. See THIRD-PARTY-NOTICES.txt.
 
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.IO;
 
 namespace WinForge.GUI.Services.LockedFiles;
@@ -79,7 +80,7 @@ internal static class LockingProcessFinder
                         found.TryAdd(process.ProcessId, process);
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
                 {
                     // One group that cannot be asked must not lose the names already found
                     failed(ex);

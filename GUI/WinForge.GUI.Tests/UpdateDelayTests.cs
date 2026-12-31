@@ -45,7 +45,7 @@ public sealed class UpdateDelayTests : IDisposable
     private readonly FakeSource _source = new();
     private DateTimeOffset _now = Start;
 
-    private string AgesPath => Path.Combine(_directory, "update-ages.json");
+    private string AgesPath => Path.Join(_directory, "update-ages.json");
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
@@ -68,7 +68,7 @@ public sealed class UpdateDelayTests : IDisposable
     [InlineData("{ \"days\": [1] }", 0)]
     public void Settings_ShouldReadAnyDelayWithoutLosingTheRest(string written, int expected)
     {
-        string path = Path.Combine(_directory, "settings.json");
+        string path = Path.Join(_directory, "settings.json");
         File.WriteAllText(path, $$"""{ "updateDelayDays": {{written}}, "languageCode": "fr" }""");
 
         AppSettings settings = new AppSettingsService(path).LoadSettings();
@@ -707,7 +707,7 @@ public sealed class UpdateDelayTests : IDisposable
     [Fact]
     public async Task ImportAndReset_ShouldApplyToTheDelay()
     {
-        string path = Path.Combine(_directory, "imported.json");
+        string path = Path.Join(_directory, "imported.json");
         MockAppSettingsService settings = Delayed(7);
         TestFileDialogService files = new();
         TestDialogService dialogs = new();

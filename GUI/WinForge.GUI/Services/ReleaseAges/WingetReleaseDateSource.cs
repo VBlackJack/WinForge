@@ -102,22 +102,15 @@ public sealed partial class WingetReleaseDateSource : IReleaseDateSource
     /// </summary>
     internal static DateOnly? ParseReleaseDate(string output)
     {
-        DateOnly? found = null;
-        foreach (Match match in DateLine().Matches(output ?? string.Empty))
-        {
-            if (DateOnly.TryParseExact(
-                    match.Groups["date"].Value,
-                    DateFormat,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out DateOnly date))
-            {
-                found = date;
-            }
-        }
-
-        return found;
+        return DateLine().Matches(output ?? string.Empty)
+            .Select(match => ParseDate(match.Groups["date"].Value))
+            .LastOrDefault(date => date is not null);
     }
+
+    private static DateOnly? ParseDate(string text) =>
+        DateOnly.TryParseExact(text, DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date)
+            ? date
+            : null;
 
     [GeneratedRegex(@"^[ \t]+[^:\r\n]+:[ \t]*(?<date>\d{4}-\d{2}-\d{2})[ \t]*\r?$", RegexOptions.Multiline)]
     private static partial Regex DateLine();

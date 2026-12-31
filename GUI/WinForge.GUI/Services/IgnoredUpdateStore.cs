@@ -190,9 +190,8 @@ public sealed class IgnoredUpdateStore
     public void Reevaluate()
     {
         bool moved = false;
-        foreach (KeyValuePair<ApplicationModel, object> tracked in _tracked)
+        foreach (ApplicationModel application in _tracked.Select(tracked => tracked.Key))
         {
-            ApplicationModel application = tracked.Key;
             (UpdateHoldReason, DateOnly?) before = (application.UpdateHold, application.OfferedFrom);
             Apply(application);
             moved |= before != (application.UpdateHold, application.OfferedFrom);
