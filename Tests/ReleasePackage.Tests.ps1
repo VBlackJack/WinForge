@@ -20,7 +20,7 @@ BeforeAll {
     $script:Verifier = Join-Path $PSScriptRoot '..\Tools\Test-ReleasePackage.ps1'
     $script:SourceRoot = Join-Path $TestDrive 'source'
     $script:Files = @('README.md', 'README.fr.md', 'CHANGELOG.md', 'CHANGELOG.fr.md',
-        'Deploy-Win11Environment.ps1', 'Modules/JsonSchemaValidation.psm1', 'Modules/DeploymentPlanning.psm1',
+        'THIRD-PARTY-NOTICES.txt', 'Deploy-Win11Environment.ps1', 'Modules/JsonSchemaValidation.psm1', 'Modules/DeploymentPlanning.psm1',
         'Docs/DEPLOYMENT_WORKBENCH.md', 'Docs/DEPLOYMENT_WORKBENCH.fr.md', 'Tools/Deployment-Workbench.ps1',
         'Tools/Test-WinGetConfiguration.ps1', 'Tools/Test-GuestAcceptance.ps1',
         'Schemas/sample.schema.json', 'Apps/Database/applications.json')
@@ -55,7 +55,7 @@ Describe 'Test-ReleasePackage' {
         & $script:Verifier -ArchivePath $archive -SourceRoot $script:SourceRoot | Should -Match 'verified'
     }
 
-    It 'rejects a package without <_>' -ForEach @('GUI/WinForge.GUI.exe', 'Apps/Database/applications.json') {
+    It 'rejects a package without <_>' -ForEach @('GUI/WinForge.GUI.exe', 'Apps/Database/applications.json', 'THIRD-PARTY-NOTICES.txt') {
         $archive = script:New-Package -Without $_
         { & $script:Verifier -ArchivePath $archive -SourceRoot $script:SourceRoot } |
             Should -Throw "*$_*"

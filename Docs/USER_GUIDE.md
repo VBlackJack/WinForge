@@ -181,6 +181,13 @@ those inherited applications, or save a new profile without that parent.
 On the **Applications** page:
 
 - **Scan for Updates** looks for updates. **Select updates** then ticks the applications that have one.
+- To leave an update aside, right-click the application, then click **Ignore this version** or **Ignore all updates**. With **Ignore this version**, a newer version is offered again. An ignored update is not counted, the **Has Updates** filter and **Select updates** leave it out, and no grouped update takes it. The row says **Update ignored**, and the page says how many updates are ignored. **Update** in the menu of the application still installs it.
+- To offer it again, right-click the application and click **Stop ignoring updates**, or click **Stop ignoring** in **Settings**, **Data** tab, which lists the ignored updates. No new scan is needed.
+- The command line and the schedules do not read this choice: they can update an application whose update you ignored.
+- To let a new version wait, set **Delay for new versions** in **Settings**, **Data** tab, in days (at most 90, off by default). This also holds back security updates. The age of a version comes from the release date WinGet gives or, without one, from the day WinForge first saw it offered. Release dates are read at the next search for updates: until then, a version WinForge knows nothing about counts as first seen today. A held version behaves as an ignored one, and the row says from which date it is offered. **Update** in the menu of the application still installs it.
+- An application that releases often is not held for ever: once it has been held for twice the delay, the current version is offered. The command line and the schedules do not read this setting.
+- When another installation is running, an update waits and tries again, after 15, 30, then 60 seconds. The row says when the next attempt is. All attempts share the time limit of the application. Stopping a batch still takes effect after the current application.
+- When an update fails because files are in use, the message names the programs that use them, when WinForge can find them. It never closes or stops a program: close it, then try again.
 - **Selection file** exports the selection to a file, or imports one.
 - After an operation, the summary names what failed and why. **Retry failed** runs those items again. **Execution history** keeps the results.
 - An installation resumed or retried runs only when the application is still the same in the catalog. Otherwise the message asks you to select it again on the **Applications** page.
@@ -232,7 +239,7 @@ A scheduled deployment installs the applications of the profile and, like the co
 
 A schedule can install applications that only WinGet offers, for all users of the PC. WinGet is used after Chocolatey and direct download. Microsoft does not support the WinGet command line for the SYSTEM account: WinForge uses it because it was tried on Windows 11 ARM64 and Windows Server 2025, and an application it cannot install is reported as failed. Windows 11 x64 and Windows 10 were not measured.
 
-Of the 58 applications that have only WinGet or the Microsoft Store, SYSTEM installed 15 on both systems, Brave, PdfCraft, NAPS2, Joplin, Shotcut, Subtitle Edit, Krita, darktable, Bulk Crap Uninstaller, Cryptomator, Bruno and VSCodium on Windows Server 2025 (measured on 2026-12-24; not tried on Windows 11 ARM64), and Windows Terminal Preview on Windows 11 ARM64 only (measured on 2026-12-23). Visual C++ 2015-2022 x86 and Windows Terminal were already there on both, and SYSTEM saw them. The other 28 stay out:
+Of the 59 applications that have only WinGet or the Microsoft Store, SYSTEM installed 15 on both systems, Brave, PdfCraft, NAPS2, Joplin, Shotcut, Subtitle Edit, Krita, darktable, Bulk Crap Uninstaller, Cryptomator, Bruno and VSCodium on Windows Server 2025 (measured on 2026-12-24; not tried on Windows 11 ARM64), and Windows Terminal Preview on Windows 11 ARM64 only (measured on 2026-12-23). Visual C++ 2015-2022 x86 and Windows Terminal were already there on both, and SYSTEM saw them. UniGetUI, added on 2026-12-31, was not tried with a schedule. The other 28 stay out:
 
 - Microsoft Store only (4): Quick Assist, WiFi Analyzer, WhatsApp Desktop, CUE Splitter.
 - Offered for one account only (10): Proton Drive, Google Antigravity, Google Antigravity IDE, Ollama, Msty, Poe, Flow Launcher, Jan, Vibe, QuickLook.

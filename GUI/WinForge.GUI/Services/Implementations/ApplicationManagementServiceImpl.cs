@@ -24,6 +24,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using WinForge.GUI.Helpers;
 using WinForge.GUI.Models;
+using WinForge.GUI.Services.LockedFiles;
 using WinForge.GUI.Services.PowerShell;
 
 namespace WinForge.GUI.Services.Implementations;
@@ -67,6 +68,9 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
     /// </summary>
     private static readonly AsyncLocal<StrongBox<VendorCommandResult?>?> CommandCompletion = new();
 
+    /// <summary>When the update of the current application began: its time limit counts from there.</summary>
+    private static readonly AsyncLocal<DateTimeOffset?> UpdateStart = new();
+
     private readonly IRepositoryPathService _pathService;
     private readonly IPowerShellExecutionService _executionService;
     private readonly IApplicationCacheService _cacheService;
@@ -105,7 +109,11 @@ public class ApplicationManagementServiceImpl : ILiveStatusReader
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<ApplicationManagementServiceImpl>();
         _commandRunner = new VendorCommandRunner(_executionService, _pathService, _logger, _chocolatey);
         _ruleDetection = ruleDetection;
+        BlockingPrograms = new BlockingProgramSearch(_logger);
     }
+
+    /// <summary>Names the programs that keep an update from running. Tests replace it.</summary>
+    internal BlockingProgramSearch BlockingPrograms { get; set; }
 
     /// <inheritdoc/>
     public async Task<List<ApplicationModel>> GetAllApplicationsAsync()
@@ -1040,6 +1048,8 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
             {
                 progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_PreparingUpdate), app.Name));
                 logBuilder.AppendLine($"Updating: {app.Name}");
+                // One time limit for every command and wait of this application.
+                UpdateStart.Value = Clock();
 
                 string? wingetId = null;
                 string? chocoPackage = null;
@@ -1094,7 +1104,11 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
                 {
                     attempt = await TryUpdateViaWingetAsync(app, wingetId, progressCallback, logBuilder);
                     // A timed out installer may still be running: a second source must not start beside it.
-                    if (attempt.Result is null && attempt.Failure?.TimedOut != true)
+                    // One still waiting for another installation would only meet it again, and one
+                    // started too late would be stopped half way: the answer of winget stands.
+                    if (attempt.Result is null && attempt.Failure?.TimedOut != true &&
+                        !(attempt.Failure is UpdateFailure failed && InstallerBusyRetry.IsWingetBusy(failed.ExitCode)) &&
+                        (string.IsNullOrEmpty(wingetId) || HasTimeForSecondSource()))
                     {
                         UpdateAttempt fallback = await TryUpdateViaChocolateyAsync(
                             app,
@@ -1115,11 +1129,18 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
 
                 if (attempt.Failure != null)
                 {
+                    string reason = attempt.Failure.Reason;
+                    // Asked once, when no source is left to try.
+                    if (hasApplicationData && PackageManagerExitCodes.IsWingetInUse(attempt.Failure.ExitCode))
+                    {
+                        reason = await BlockingPrograms.DescribeAsync(app.Name, appData, logBuilder) ?? reason;
+                    }
+
                     string failureMessage = string.Format(
                         CultureInfo.CurrentCulture,
                         Resources.Resources.UpdateResult_Failed,
                         attempt.Failure.Source,
-                        attempt.Failure.Reason);
+                        reason);
                     progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_Failed), app.Name));
                     logBuilder.AppendLine($"Update failed: {attempt.Failure.Source} exit code {attempt.Failure.ExitCode}");
                     return new InstallResult
@@ -1182,6 +1203,11 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     /// <inheritdoc/>
     public Task<bool> LaunchApplicationAsync(ApplicationModel app) => _launcher.LaunchApplicationAsync(app);
 
+    // No limit configured means that nothing runs short
+    private bool HasTimeForSecondSource() =>
+        _executionService.InstallationTimeoutMs <= 0 ||
+        UpdateTimeLeft >= UpdateSourcePolicy.MinimumTimeForSecondSource;
+
     private async Task<UpdateAttempt> TryUpdateViaWingetAsync(
         ApplicationModel app,
         string? wingetId,
@@ -1193,12 +1219,16 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
             return UpdateAttempt.NotAttempted;
         }
 
-        progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_UpdatingViaWinget), wingetId));
+        string updating = LogFormat(nameof(Resources.Resources.AppManagement_UpdatingViaWinget), wingetId);
+        progressCallback?.Invoke(updating);
         logBuilder.AppendLine($"Updating via Winget: {wingetId}");
 
-        VendorCommandResult wingetResult = await RunUpdateCommandAsync(
+        VendorCommandResult wingetResult = await RunWhenInstallerIdleAsync(
             "winget",
             $"upgrade --id \"{wingetId}\" --silent --accept-package-agreements --accept-source-agreements",
+            InstallerBusyRetry.IsWingetBusy,
+            updating,
+            progressCallback,
             logBuilder);
 
         bool restartRequired = PackageManagerExitCodes.IsWingetRestart(wingetResult.ExitCode);
@@ -1278,14 +1308,18 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
             return UpdateAttempt.NotAttempted;
         }
 
-        progressCallback?.Invoke(LogFormat(nameof(Resources.Resources.AppManagement_UpdatingViaChocolatey), chocoPackage));
+        string updating = LogFormat(nameof(Resources.Resources.AppManagement_UpdatingViaChocolatey), chocoPackage);
+        progressCallback?.Invoke(updating);
         logBuilder.AppendLine($"Updating via Chocolatey: {chocoPackage}");
 
         // Chocolatey must not install a second copy of an application it does not manage.
         string installedSwitch = requireInstalled ? " --fail-on-not-installed" : string.Empty;
-        VendorCommandResult chocoResult = await RunUpdateCommandAsync(
+        VendorCommandResult chocoResult = await RunWhenInstallerIdleAsync(
             "choco",
             $"upgrade {chocoPackage} -y --no-progress{installedSwitch}",
+            InstallerBusyRetry.IsInstallerBusy,
+            updating,
+            progressCallback,
             logBuilder);
 
         bool restartRequired = PackageManagerExitCodes.IsInstallerRestart(chocoResult.ExitCode);
@@ -1405,7 +1439,8 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         PackageManagerExitCodes.Winget.NoNetwork => Resources.Resources.UpdateFailure_Network,
         PackageManagerExitCodes.Winget.InstallerHashMismatch => Resources.Resources.UpdateFailure_Hash,
         PackageManagerExitCodes.Winget.PackageInUse or
-            PackageManagerExitCodes.Winget.FileInUse => Resources.Resources.UpdateFailure_InUse,
+            PackageManagerExitCodes.Winget.FileInUse or
+            PackageManagerExitCodes.Winget.PackageInUseByApplication => Resources.Resources.UpdateFailure_InUse,
         PackageManagerExitCodes.Winget.NoApplicableInstaller => Resources.Resources.UpdateFailure_NoInstaller,
         _ => string.Format(CultureInfo.CurrentCulture, Resources.Resources.UpdateFailure_ExitCode, exitCode)
     };
@@ -1571,7 +1606,47 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
         string command,
         string arguments,
         StringBuilder logBuilder)
-        => _commandRunner.RunAsync(command, arguments, "Update command", logBuilder);
+        => _commandRunner.RunAsync(command, arguments, "Update command", logBuilder, UpdateTimeLeft);
+
+    /// <summary>What is left of the time given to the current update, or null outside one.</summary>
+    private protected TimeSpan? UpdateTimeLeft => UpdateStart.Value is DateTimeOffset start
+        ? start + TimeSpan.FromMilliseconds(_executionService.InstallationTimeoutMs) - Clock()
+        : null;
+
+    /// <summary>The time the update limit is measured with. Tests replace it.</summary>
+    internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// Runs an update command again while another installation holds the system, and returns
+    /// the last answer.
+    /// </summary>
+    private async Task<VendorCommandResult> RunWhenInstallerIdleAsync(
+        string command,
+        string arguments,
+        Func<int, bool> isBusy,
+        string runningStatus,
+        Action<string>? progressCallback,
+        StringBuilder logBuilder)
+    {
+        VendorCommandResult result = await RunUpdateCommandAsync(command, arguments, logBuilder);
+        foreach (TimeSpan delay in InstallerBusyRetry.Delays)
+        {
+            if (!isBusy(result.ExitCode) || UpdateTimeLeft - delay < InstallerBusyRetry.MinimumTimeForRetry)
+            {
+                break;
+            }
+
+            int seconds = (int)delay.TotalSeconds;
+            progressCallback?.Invoke(string.Format(
+                CultureInfo.CurrentCulture, Resources.Resources.UpdateProgress_InstallerBusy, seconds));
+            logBuilder.AppendLine($"Another installation is in progress, next attempt in {seconds} seconds");
+            await DelayAsync(delay);
+            progressCallback?.Invoke(runningStatus);
+            result = await RunUpdateCommandAsync(command, arguments, logBuilder);
+        }
+
+        return result;
+    }
 
     private async Task<VendorCommandResult> RunUpdateCommandAsync(
         string command,
@@ -1607,7 +1682,7 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     protected virtual Task WaitBeforeHintAsync(TimeSpan delay, CancellationToken cancellationToken) =>
         Task.Delay(delay, cancellationToken);
 
-    /// <summary>Waits between two looks at a removal; replaced by the tests.</summary>
+    /// <summary>Waits between two looks at a removal or two update attempts; replaced by the tests.</summary>
     protected virtual Task DelayAsync(TimeSpan delay) => Task.Delay(delay);
 
     private static bool HasWatchableRule(JsonElement entry)

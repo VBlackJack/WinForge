@@ -125,12 +125,15 @@ public partial class AppsViewModel
             CancellationToken.None);
     }
 
-    /// <summary>Runs the install and update parts of a batch on applications that need them.</summary>
+    /// <summary>
+    /// Runs the install and update parts of a batch on applications that need them. These
+    /// were already chosen: an update ignored since still runs.
+    /// </summary>
     private Task<bool> RunInstallSelectionAsync(List<ApplicationModel> apps, bool forceUpdate) =>
         RunInstallBatchAsync(
             apps,
             apps.Where(IsInstallCandidate).ToList(),
-            apps.Where(IsUpdateCandidate).ToList(),
+            apps.Where(InstalledState.HasUpdate).ToList(),
             alreadyCurrentCount: 0,
             forceUpdate,
             CancellationToken.None);
@@ -143,6 +146,8 @@ public partial class AppsViewModel
         bool forceUpdate,
         CancellationToken externalCancellation)
     {
+        Action<int> discountUpdated = CountBeforeUpdate(updateApps);
+
         // An update that failed before is still an update, for the history too.
         using IDisposable? deployment = TryBeginDeployment(selectedApps, updateApps);
         if (deployment is null)
@@ -203,7 +208,7 @@ public partial class AppsViewModel
 
             CompleteBatchProgress(new AppOperationProgress(selectedApps.Count, selectedApps.Count, Current: null));
             InstalledCount += installResult.InstalledCount;
-            UpdatesAvailableCount = Math.Max(0, UpdatesAvailableCount - updateResult.UpdatedCount);
+            discountUpdated(updateResult.UpdatedCount);
             SuccessCount = installResult.InstalledCount + installResult.AlreadyInstalledCount + updateResult.UpdatedCount;
             FailedCount = installResult.FailedCount + updateResult.FailedCount;
             SkippedCount = alreadyCurrentCount + installResult.SkippedCount + updateResult.SkippedCount;
@@ -329,7 +334,7 @@ public partial class AppsViewModel
 
     private static bool IsInstallCandidate(ApplicationModel app)
     {
-        return !InstalledState.IsUpdatable(app) && app.Status is ApplicationStatus.Pending or
+        return !InstalledState.HasUpdate(app) && app.Status is ApplicationStatus.Pending or
             ApplicationStatus.Failed or
             ApplicationStatus.Skipped or
             ApplicationStatus.Uninstalled;
@@ -342,7 +347,9 @@ public partial class AppsViewModel
 
     private static bool IsAlreadyCurrentCandidate(ApplicationModel app)
     {
-        return app.Status is ApplicationStatus.Installed or ApplicationStatus.AlreadyInstalled;
+        // A held update leaves nothing to do for the application
+        return app.ShowsHeldUpdate ||
+            app.Status is ApplicationStatus.Installed or ApplicationStatus.AlreadyInstalled;
     }
 
     private void ApplyBatchProgress(AppOperationProgress progress)

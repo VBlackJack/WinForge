@@ -95,7 +95,7 @@ public partial class AppsViewModel
     }
 
     private static bool IsPresentForUpdate(ApplicationModel app) =>
-        IsUpdateScannableStatus(app.Status) || InstalledState.IsUpdatable(app);
+        IsUpdateScannableStatus(app.Status) || InstalledState.HasUpdate(app);
 
     private bool CanUpdateApp(ApplicationModel? app) =>
         app != null && !IsBusy && IsPresentForUpdate(app);
@@ -109,6 +109,7 @@ public partial class AppsViewModel
         if (app == null || IsBusy || RefuseWhileScanning()) return;
 
         bool wasPresent = IsPresentForUpdate(app);
+        Action<int> discountUpdated = CountBeforeUpdate([app]);
         SingleOperation = RunningOperation.Update;
         long startTimestamp = Stopwatch.GetTimestamp();
         int succeeded = 0;
@@ -118,11 +119,7 @@ public partial class AppsViewModel
             AppUpdateResult result = await _updateCoordinator.UpdateAsync([app]);
             succeeded = result.UpdatedCount;
             failed = result.FailedCount;
-            if (result.UpdatedCount > 0 && UpdatesAvailableCount > 0)
-            {
-                UpdatesAvailableCount--;
-            }
-
+            discountUpdated(result.UpdatedCount);
             ShowBatchNotice(result.RestartRequiredCount, result.UpdateUnavailableCount);
             RefreshSelectionActionState();
         }
@@ -221,6 +218,8 @@ public partial class AppsViewModel
         List<ApplicationModel> appsWithUpdates,
         CancellationToken externalCancellation)
     {
+        Action<int> discountUpdated = CountBeforeUpdate(appsWithUpdates);
+
         // Retried and resumed updates arrive as failed or unknown: they are updates.
         using IDisposable? deployment = TryBeginDeployment(appsWithUpdates, appsWithUpdates);
         if (deployment is null)
@@ -252,10 +251,7 @@ public partial class AppsViewModel
 
             CompleteBatchProgress(new AppOperationProgress(result.Total, result.Total, Current: null));
 
-            if (result.UpdatedCount > 0)
-            {
-                UpdatesAvailableCount = Math.Max(0, UpdatesAvailableCount - result.UpdatedCount);
-            }
+            discountUpdated(result.UpdatedCount);
 
             SuccessCount = result.UpdatedCount;
             FailedCount = result.FailedCount;

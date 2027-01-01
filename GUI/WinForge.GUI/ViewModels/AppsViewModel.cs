@@ -371,7 +371,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         ILoggerFactory? loggerFactory = null,
         OperationGate? operationGate = null,
         CatalogRefresher? catalogRefresher = null,
-        IDesktopOpener? desktopOpener = null)
+        IDesktopOpener? desktopOpener = null,
+        IgnoredUpdateStore? ignoredUpdates = null)
     {
         _desktopOpener = desktopOpener ?? new DesktopOpener(new ProcessLauncher());
         _powerShellBridge = powerShellBridge;
@@ -400,6 +401,9 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
         _updateScanStateService = updateScanStateService;
         _clipboardService = clipboardService ?? new ClipboardService();
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<AppsViewModel>();
+        _ignoredUpdates = ignoredUpdates ?? new IgnoredUpdateStore(settingsService, loggerFactory);
+        _ignoredUpdates.Changed += OnIgnoredUpdatesChanged;
+        _applicationsSource.CollectionChanged += TrackShownApplications;
 
         // Subscribe to pause/resume/cancel requests from the monitoring view
         _deploymentStateService.PauseRequested += OnPauseRequested;
@@ -437,7 +441,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             SelectedStatusFilter = m.Filter;
 
             // A scan resets the statuses: known updates are shown as they are.
-            if (m.TriggerScan && CanScan && !_allApplications.Any(InstalledState.IsUpdatable))
+            if (m.TriggerScan && CanScan && !_allApplications.Any(InstalledState.HasUpdate))
             {
                 await ScanAsync();
             }
@@ -644,6 +648,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
 
     private void RefreshSelectionActionState()
     {
+        RecountHeldUpdates();
         OnPropertyChanged(nameof(SelectedPrimaryActionText));
         ScanUpdatesCommand.NotifyCanExecuteChanged();
         InstallSelectedCommand.NotifyCanExecuteChanged();
@@ -657,7 +662,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
     private void UpdateCounters()
     {
         InstalledCount = _allApplications.Count(a => InstalledState.IsInstalled(a.Status));
-        UpdatesAvailableCount = _allApplications.Count(InstalledState.IsUpdatable);
+        RecountUpdates();
     }
 
     private void ApplyExternalUpdateScanResult(
@@ -745,6 +750,8 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             }
 
             // Unsubscribe from events
+            _ignoredUpdates.Changed -= OnIgnoredUpdatesChanged;
+            _applicationsSource.CollectionChanged -= TrackShownApplications;
             _operationGate.Changed -= OnOperationGateChanged;
             _operationGate.Exit(this);
             PropertyChanged -= OnOperationStateChanged;

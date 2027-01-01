@@ -38,6 +38,13 @@ internal static class UpdateSourcePolicy
     public const string SourceChocolatey = "Chocolatey";
 
     /// <summary>
+    /// A second source does not start with less time than this left: it would be stopped in
+    /// the middle of an installation. Same number as $script:MinimumSourceSeconds of
+    /// Modules/InstallationOrchestrator.psm1; a test compares the two.
+    /// </summary>
+    public static readonly TimeSpan MinimumTimeForSecondSource = TimeSpan.FromSeconds(60);
+
+    /// <summary>
     /// Maps a catalog-declared preferred source onto a canonical source name.
     /// </summary>
     /// <param name="source">The value read from the catalog.</param>

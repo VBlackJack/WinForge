@@ -44,6 +44,8 @@ public partial class DashboardViewModel : ViewModelBase
     private readonly IAppSettingsService _settingsService;
     private readonly IAppScanCoordinator? _scanCoordinator;
     private readonly IUpdateScanStateService? _updateScanStateService;
+    private readonly IgnoredUpdateStore _ignoredUpdates;
+    private List<ApplicationModel>? _scannedApplications;
     private readonly ILoggingService _logger;
 
     #region Hero Section Properties
@@ -327,7 +329,8 @@ public partial class DashboardViewModel : ViewModelBase
         IAppScanCoordinator? scanCoordinator = null,
         IUpdateScanStateService? updateScanStateService = null,
         ILoggerFactory? loggerFactory = null,
-        CatalogRefresher? catalogRefresher = null)
+        CatalogRefresher? catalogRefresher = null,
+        IgnoredUpdateStore? ignoredUpdates = null)
     {
         _powerShellBridge = powerShellBridge;
         _historyService = historyService;
@@ -335,6 +338,8 @@ public partial class DashboardViewModel : ViewModelBase
         _scanCoordinator = scanCoordinator;
         _updateScanStateService = updateScanStateService;
         _logger = (loggerFactory ?? new LoggerFactory()).CreateLogger<DashboardViewModel>();
+        _ignoredUpdates = ignoredUpdates ?? new IgnoredUpdateStore(settingsService, loggerFactory);
+        _ignoredUpdates.Changed += OnIgnoredUpdatesChanged;
 
         if (catalogRefresher is not null)
         {
@@ -541,6 +546,8 @@ public partial class DashboardViewModel : ViewModelBase
     /// </summary>
     public async Task RefreshAsync()
     {
+        // A delay may have ended without a scan
+        _ignoredUpdates.Reevaluate();
         await RefreshHistoryAsync();
         await RefreshCountsAsync();
     }
@@ -642,11 +649,14 @@ public partial class DashboardViewModel : ViewModelBase
                 ScanTotal = operationProgress.Total;
             });
 
+            // Tracked here too, to count again when a choice changes without a scan
+            allApplications.ForEach(_ignoredUpdates.Track);
             AppScanResult result = await _scanCoordinator.ScanAsync(
                 allApplications,
                 progress,
                 timeoutSource.Token);
 
+            _scannedApplications = allApplications;
             ApplyDashboardScanResult(result.UpdatesAvailableCount);
             _updateScanStateService?.PublishUpdateScanCompleted(allApplications, result.UpdatesAvailableCount);
         }
@@ -678,9 +688,23 @@ public partial class DashboardViewModel : ViewModelBase
 
     private void ApplyDashboardScanResult(int updateCount)
     {
-        UpdateCount = updateCount;
         LastScanTime = DateTime.Now;
         OnPropertyChanged(nameof(LastScanDisplay));
+        ShowUpdateCount(updateCount);
+    }
+
+    // A scan under way counts at its end, with the choice already applied
+    private void OnIgnoredUpdatesChanged(object? sender, EventArgs e)
+    {
+        if (!IsScanning && _scannedApplications is not null)
+        {
+            ShowUpdateCount(_scannedApplications.Count(InstalledState.IsUpdatable));
+        }
+    }
+
+    private void ShowUpdateCount(int updateCount)
+    {
+        UpdateCount = updateCount;
 
         if (CurrentState == DashboardState.Ready || CurrentState == DashboardState.HasUpdates)
         {

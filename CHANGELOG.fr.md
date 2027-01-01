@@ -6,6 +6,24 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 
 ## [Non publié]
 
+### Ajouté
+
+- Le catalogue contient UniGetUI, une interface open source pour WinGet, Scoop, Chocolatey et d'autres gestionnaires de paquets, par WinGet. Il n'a pas été essayé avec une planification.
+- Une mise à jour peut être ignorée. Sur la page **Applications**, le menu du clic droit propose **Ignorer cette version**, **Ignorer toutes les mises à jour** et **Ne plus ignorer les mises à jour**. Une mise à jour ignorée n'est pas comptée et aucune mise à jour groupée ne la prend. La page dit combien sont ignorées, et **Paramètres**, onglet **Données**, les liste. La ligne de commande et les planifications ne lisent pas ce choix.
+- Quand une mise à jour échoue parce que des fichiers sont utilisés, le message nomme les programmes qui les utilisent, quand ils sont trouvés. WinForge ne ferme ni n'arrête jamais un programme.
+- Une mise à jour lancée dans l'application attend quand une autre installation est en cours, et réessaie après 15, 30 puis 60 secondes, comme la ligne de commande. La ligne dit quand aura lieu le prochain essai.
+- Une nouvelle version peut attendre avant d'être proposée : **Paramètres**, onglet **Données**, **Délai pour les nouvelles versions**. Il est désactivé par défaut. Il retarde aussi les mises à jour de sécurité. La ligne dit à partir de quelle date la version est proposée, et **Mettre à jour**, dans le menu de l'application, l'installe quand même. La ligne de commande et les planifications ne lisent pas ce réglage.
+- Le paquet contient `THIRD-PARTY-NOTICES.txt` : la recherche des programmes qui utilisent des fichiers est adaptée d'UniGetUI (MIT).
+
+### Modifié
+
+- Le délai d'une mise à jour couvre maintenant l'ensemble de ses commandes et de ses attentes, au lieu de chaque commande.
+- Quand WinGet échoue et qu'il reste moins d'une minute du délai, Chocolatey n'est pas lancé, comme en ligne de commande.
+
+### Corrigé
+
+- Une installation que WinGet refuse parce que l'application est ouverte n'est plus annoncée comme réussie quand une ancienne copie est présente.
+
 ## [2026122502] - 2026-12-25
 
 ### Modifié

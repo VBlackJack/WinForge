@@ -91,7 +91,7 @@ Describe 'Install outcomes of the installation methods' {
     }
 
     It 'fails at once without verifying (<Code>)' -ForEach @(
-        @{ Code = -1978335212 }, @{ Code = -1978334966 }, @{ Code = -1 }
+        @{ Code = -1978335212 }, @{ Code = -1978334966 }, @{ Code = -1978334959 }, @{ Code = -1 }
     ) {
         $script:FinalCode = $Code
         Mock Invoke-NativeCommandUtf8 { @{ ExitCode = $script:FinalCode; Output = 'Fixture.Id'; TimedOut = ($script:FinalCode -eq -1) } } -ModuleName InstallationMethods
@@ -304,6 +304,16 @@ Describe 'Upgrade and install results of the orchestrator' {
         $result.AlreadyInstalled | Should -BeFalse
         $result.ExitCode | Should -Be -1978335224
         $result.Message | Should -Match 'download failed'
+    }
+
+    It 'says that the application is in use for winget <Code>' -ForEach @(
+        @{ Code = -1978334975 }, @{ Code = -1978334973 }, @{ Code = -1978334959 }
+    ) {
+        $script:WingetExit = $Code
+        Mock Invoke-NativeCommandUtf8 { @{ ExitCode = $script:WingetExit; Output = '' } } -ModuleName InstallationOrchestrator
+        $result = Install-Application -Application $script:App -ForceUpdate
+        $result.Success | Should -BeFalse
+        $result.Message | Should -Match 'in use'
     }
 
     It 'falls back to Chocolatey when winget does not manage the application' {

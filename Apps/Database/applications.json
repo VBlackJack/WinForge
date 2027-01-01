@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "DatabaseVersion": "3.7.4",
-  "LastUpdated": "2026-12-24",
-  "TotalApplications": 210,
+  "LastUpdated": "2026-12-31",
+  "TotalApplications": 211,
   "PriorityRanges": {
     "Description": "Priority ranges for application installation order",
     "Ranges": {
@@ -6164,6 +6164,36 @@
       "Verified": true,
       "Notes": "WinGet is the only source, on purpose.",
       "Homepage": "https://vscodium.com/"
+    },
+    "UniGetUI": {
+      "Name": "UniGetUI",
+      "Category": "Utility",
+      "Description": "Finds, installs and updates software from WinGet, Scoop, Chocolatey and others",
+      "Sources": {
+        "Winget": "Devolutions.UniGetUI",
+        "Chocolatey": null,
+        "Store": null,
+        "DirectUrl": null
+      },
+      "Detection": {
+        "Method": "File",
+        "Path": "%ProgramFiles%\\UniGetUI\\UniGetUI.exe",
+        "AlternatePaths": [
+          "%LOCALAPPDATA%\\Programs\\UniGetUI\\UniGetUI.exe"
+        ]
+      },
+      "DefaultPriority": 137,
+      "DefaultRequired": false,
+      "EnvironmentRestrictions": [],
+      "Tags": [
+        "utility",
+        "package-manager",
+        "open-source"
+      ],
+      "LastVerified": "2026-12-31",
+      "Verified": true,
+      "Notes": "WinGet is the only source, on purpose.",
+      "Homepage": "https://devolutions.net/unigetui/"
     }
   },
   "Categories": {
@@ -6185,7 +6215,7 @@
     "Utility": {
       "Description": "General utilities and tools",
       "DisplayName": "🛠️ Utilitaires",
-      "Count": 38
+      "Count": 39
     },
     "Support": {
       "Description": "Support and system tools",

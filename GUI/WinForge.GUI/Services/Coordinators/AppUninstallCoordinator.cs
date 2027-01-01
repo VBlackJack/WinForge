@@ -132,7 +132,7 @@ public sealed class AppUninstallCoordinator : IAppUninstallCoordinator
             cancellationToken.ThrowIfCancellationRequested();
 
             ApplicationStatus previousStatus = app.Status;
-            bool wasUpdatable = InstalledState.IsUpdatable(app);
+            bool wasUpdatable = InstalledState.HasUpdate(app);
             app.Status = ApplicationStatus.Uninstalling;
             app.StatusMessage = Resources.Resources.Status_Uninstalling;
 

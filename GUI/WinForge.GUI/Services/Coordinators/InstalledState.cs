@@ -39,8 +39,16 @@ public static class InstalledState
         (app.Status == ApplicationStatus.Failed &&
             (app.IsPresentAfterFailedUpdate || app.IsPresentAfterFailedUninstall));
 
-    /// <summary>Whether an update applies, including after an update that failed.</summary>
-    public static bool IsUpdatable(ApplicationModel app) =>
+    /// <summary>
+    /// Whether a newer version is known, held or not, including after an update that failed.
+    /// What concerns one application asked for by name uses this.
+    /// </summary>
+    public static bool HasUpdate(ApplicationModel app) =>
         app.Status == ApplicationStatus.UpdateAvailable ||
         (app.Status == ApplicationStatus.Failed && app.IsPresentAfterFailedUpdate);
+
+    /// <summary>
+    /// Whether an update is offered: what counts, filters, ticks and "Update all" use.
+    /// </summary>
+    public static bool IsUpdatable(ApplicationModel app) => HasUpdate(app) && !app.IsUpdateHeld;
 }

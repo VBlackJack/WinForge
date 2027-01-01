@@ -835,6 +835,19 @@ public class AppSettings : System.ComponentModel.DataAnnotations.IValidatableObj
     public List<string> FavoriteApplicationIds { get; set; } = [];
 
     /// <summary>
+    /// Ignored version by application identifier, or "*" for every version.
+    /// Read through IgnoredUpdateStore, which drops the bad entries.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(IgnoredUpdatesJsonConverter))]
+    public Dictionary<string, string> IgnoredUpdates { get; set; } = [];
+
+    /// <summary>
+    /// Days a new version waits before it is offered, 0 meaning off. Read by the GUI only.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(DelayDaysJsonConverter))]
+    public int UpdateDelayDays { get; set; }
+
+    /// <summary>
     /// Whether this is the first run of the application.
     /// </summary>
     public bool IsFirstRun { get; set; } = true;

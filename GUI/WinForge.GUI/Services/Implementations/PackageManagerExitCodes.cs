@@ -44,6 +44,7 @@ internal static class PackageManagerExitCodes
         public const int RebootRequiredToFinish = -1978334967;      // 0x8A150109
         public const int RebootRequiredForInstall = -1978334966;    // 0x8A15010A
         public const int RebootInitiated = -1978334965;             // 0x8A15010B
+        public const int PackageInUseByApplication = -1978334959;   // 0x8A150111
     }
 
     /// <summary>Codes returned by installers, and passed through by Chocolatey.</summary>
@@ -61,6 +62,10 @@ internal static class PackageManagerExitCodes
     /// <summary>Whether an installer exit code means "succeeded, restart to finish".</summary>
     public static bool IsInstallerRestart(int exitCode)
         => exitCode is General.RebootRequired or General.RebootInitiated;
+
+    /// <summary>Whether winget reports that programs hold the application.</summary>
+    public static bool IsWingetInUse(int exitCode)
+        => exitCode is Winget.PackageInUse or Winget.FileInUse or Winget.PackageInUseByApplication;
 
     /// <summary>Whether winget reports that there is nothing newer to install.</summary>
     public static bool IsWingetUpToDate(int exitCode)

@@ -237,6 +237,7 @@ $script:ExitCodes = @{
         RebootRequiredToFinish      = -1978334967   # 0x8A150109
         RebootRequiredForInstall    = -1978334966   # 0x8A15010A
         RebootInitiated             = -1978334965   # 0x8A15010B
+        PackageInUseByApplication   = -1978334959   # 0x8A150111
         InstallerAlreadyInstalled   = -1978334963   # 0x8A15010D
         Downgrade                   = -1978334962   # 0x8A15010E
         InstalledVersionUnknown     = -1978335152   # 0x8A150050

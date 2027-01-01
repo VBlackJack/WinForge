@@ -722,7 +722,7 @@ public sealed class DetectionProbe : IDetectionProbe
                 return DetectionProbeResult.InvalidInput("Invalid expanded path.");
             }
 
-            string? matchedPath = FindFile(expandedPath);
+            string? matchedPath = FindFile(expandedPath, _logger);
             if (matchedPath == null)
             {
                 return DetectionProbeResult.NotFound();
@@ -764,7 +764,7 @@ public sealed class DetectionProbe : IDetectionProbe
     /// a time below the literal root. Matches are visited in descending ordinal order
     /// (case-insensitive), so the first file found is stable.
     /// </summary>
-    private string? FindFile(string path)
+    internal static string? FindFile(string path, ILoggingService logger)
     {
         if (path.IndexOfAny(WildcardCharacters) < 0)
         {
@@ -787,7 +787,7 @@ public sealed class DetectionProbe : IDetectionProbe
         string? match = FindBelow(literalRoot, segments[firstWildcard..], 0, ref remainingEntries);
         if (match == null && remainingEntries < 0)
         {
-            _logger.LogWarning($"File detection gave up on '{path}': too many entries to examine.");
+            logger.LogWarning($"File detection gave up on '{path}': too many entries to examine.");
         }
 
         return match;

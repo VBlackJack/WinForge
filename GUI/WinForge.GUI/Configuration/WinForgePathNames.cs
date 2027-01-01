@@ -39,6 +39,7 @@ internal static class WinForgePathNames
     /// <summary>Appended to a file name for the previous version of that file.</summary>
     public const string BackupFileExtension = ".bak";
     public const string SettingsFileName = "settings.json";
+    public const string ReleaseAgesFileName = "update-ages.json";
     public const string DeploymentHistoryFileName = "history.json";
     public const string ProfilesDirectoryName = "Profiles";
     public const string DefaultProfilesDirectoryName = "Defaults";

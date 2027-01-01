@@ -295,6 +295,7 @@ $rootFiles = @(
     "CHANGELOG.md",
     "CHANGELOG.fr.md",
     "LICENSE",
+    "THIRD-PARTY-NOTICES.txt",
     "README.md",
     "README.fr.md"
 )

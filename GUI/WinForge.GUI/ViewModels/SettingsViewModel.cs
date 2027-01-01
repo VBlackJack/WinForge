@@ -30,6 +30,11 @@ using WinForge.GUI.Services.PowerShell;
 
 namespace WinForge.GUI.ViewModels;
 
+/// <summary>One choice of delay for new versions.</summary>
+/// <param name="Days">The delay, 0 meaning off.</param>
+/// <param name="Label">What the list shows.</param>
+public sealed record UpdateDelayOption(int Days, string Label);
+
 /// <summary>
 /// ViewModel for the Settings view.
 /// Handles theme and language configuration with persistence.
@@ -153,6 +158,18 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private int _updateScanTimeoutMinutes = 5;
 
     /// <summary>
+    /// Days a new version waits before it is offered, 0 meaning off.
+    /// </summary>
+    [ObservableProperty]
+    private int _updateDelayDays;
+
+    /// <summary>
+    /// The delays offered, with the current one when a file holds another.
+    /// </summary>
+    [ObservableProperty]
+    private IReadOnlyList<UpdateDelayOption> _updateDelayOptions = [];
+
+    /// <summary>
     /// Whether reduced motion is enabled for accessibility.
     /// </summary>
     [ObservableProperty]
@@ -178,6 +195,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// Available update scan timeout options in minutes.
     /// </summary>
     public int[] UpdateScanTimeoutOptions { get; } = [1, 2, 3, 5, 10, 15, 20, 30];
+
+    private static readonly int[] UpdateDelayChoices = [0, 1, 2, 3, 5, 7, 14, 30, 60, UpdateHoldPolicy.MaximumDelayDays];
 
     /// <summary>
     /// Collection of scheduled deployments.
@@ -418,7 +437,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         IScheduledDeploymentService? scheduledDeploymentService = null,
         ILoggerFactory? loggerFactory = null,
         ICloseGuard? closeGuard = null,
-        IDesktopOpener? desktopOpener = null)
+        IDesktopOpener? desktopOpener = null,
+        IgnoredUpdateStore? ignoredUpdates = null)
     {
         _closeGuard = closeGuard;
         _pickedScheduleDate = _newScheduledTime.Date;
@@ -455,6 +475,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         // Version will be loaded in InitializeAsync
         AppVersion = "...";
 
+        _ignoredUpdates = ignoredUpdates ?? new IgnoredUpdateStore(settingsService, loggerFactory);
+        _ignoredUpdates.Changed += OnIgnoredUpdatesChanged;
+
         // Load current settings
         LoadCurrentSettings();
     }
@@ -484,7 +507,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         Task<string> versionTask = _powerShellBridge.GetWinForgeVersionAsync();
         Task deploymentsTask = LoadScheduledDeploymentsAsync();
 
-        await Task.WhenAll(versionTask, deploymentsTask);
+        await Task.WhenAll(versionTask, deploymentsTask, LoadIgnoredUpdatesAsync());
         AppVersion = await versionTask;
     }
 
@@ -520,6 +543,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             MaxParallelInstalls = Math.Clamp(settings.MaxParallelInstalls, 1, 10);
             MaxParallelScans = Math.Clamp(settings.MaxParallelScans, 1, 20);
             UpdateScanTimeoutMinutes = Math.Clamp(settings.UpdateScanTimeoutMinutes, 1, 30);
+            ShowUpdateDelay(UpdateHoldPolicy.ClampDelayDays(settings.UpdateDelayDays));
             _reducedMotionOverride = settings.ReducedMotionOverride;
             ReducedMotion = _reducedMotionOverride ?? App.ReducedMotion;
             IsHighContrastEnabled = settings.IsHighContrastEnabled;
@@ -527,6 +551,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             // Apply accessibility immediately
             App.ApplyHighContrastMode(IsHighContrastEnabled);
             App.SetReducedMotionOverride(_reducedMotionOverride);
+            // Also after an import or a reset, which replace the ignored updates
+            _ignoredUpdates.Reload(settings);
             _settingsLoaded = true;
         }
         finally
@@ -568,6 +594,33 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         if (TrySaveSettings())
         {
             ShowSuccess(Resources.Resources.Settings_ScanTimeoutApplied);
+        }
+    }
+
+    private void ShowUpdateDelay(int days)
+    {
+        UpdateDelayOptions = UpdateDelayChoices.Append(days)
+            .Distinct()
+            .Order()
+            .Select(choice => new UpdateDelayOption(
+                choice,
+                choice == 0
+                    ? Resources.Resources.Settings_UpdateDelay_Off
+                    : choice.ToString(CultureInfo.CurrentCulture)))
+            .ToList();
+        UpdateDelayDays = days;
+    }
+
+    /// <summary>
+    /// Called when the delay for new versions changes: what is on screen follows at once.
+    /// </summary>
+    partial void OnUpdateDelayDaysChanged(int value)
+    {
+        if (_isLoadingSettings) return;
+        if (TrySaveSettings())
+        {
+            _ignoredUpdates.Reload(_settingsService.LoadSettings());
+            ShowSuccess(Resources.Resources.Settings_UpdateDelayApplied);
         }
     }
 
@@ -858,6 +911,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         settings.MaxParallelInstalls = MaxParallelInstalls;
         settings.MaxParallelScans = MaxParallelScans;
         settings.UpdateScanTimeoutMinutes = UpdateScanTimeoutMinutes;
+        settings.UpdateDelayDays = UpdateDelayDays;
 
         if (_settingsService.SaveSettings(settings))
         {
@@ -1008,6 +1062,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                         importedSettings.FavoriteApplicationIds = _settingsService.LoadSettings().FavoriteApplicationIds;
                     }
 
+                    if (importedSettings.IgnoredUpdates is not { Count: > 0 })
+                    {
+                        importedSettings.IgnoredUpdates = _settingsService.LoadSettings().IgnoredUpdates;
+                    }
+
                     importedSettings.ThemeName = ThemeService.NormalizeThemeName(importedSettings.ThemeName);
                     importedSettings.AccentTintName = ThemeService.NormalizeAccentTintName(importedSettings.AccentTintName);
                     if (!_settingsService.SaveSettings(importedSettings))
@@ -1051,8 +1110,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         try
         {
             AppSettings defaultSettings = _settingsService.CreateDefaultSettings();
-            // Favourites are the user's data, not a setting
+            // Favourites and ignored updates are the user's data, not settings
             defaultSettings.FavoriteApplicationIds = _settingsService.LoadSettings().FavoriteApplicationIds;
+            defaultSettings.IgnoredUpdates = _settingsService.LoadSettings().IgnoredUpdates;
             if (!_settingsService.SaveSettings(defaultSettings))
             {
                 StatusMessage = Resources.Resources.Settings_SaveFailed;
@@ -1291,6 +1351,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             {
                 _errorHistoryService.ErrorCountChanged -= OnErrorCountChanged;
             }
+
+            _ignoredUpdates.Changed -= OnIgnoredUpdatesChanged;
         }
 
         _disposed = true;
