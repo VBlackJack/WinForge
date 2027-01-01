@@ -1537,7 +1537,7 @@
       "Category": "Utility",
       "Description": "Download manager with resume and schedule downloads",
       "Sources": {
-        "Winget": "Tonec.InternetDownloadManager",
+        "Winget": null,
         "Chocolatey": "internet-download-manager",
         "Store": null,
         "DirectUrl": null
@@ -1558,19 +1558,6 @@
       "Verified": true,
       "Homepage": "https://www.internetdownloadmanager.com/",
       "SourceEvidence": {
-        "Winget": {
-          "Identifier": "Tonec.InternetDownloadManager",
-          "Availability": "Available",
-          "CheckedAt": "2026-09-07T12:26:37Z",
-          "PackageFoundAt": "2026-09-07T12:26:37Z",
-          "DownloadVerifiedAt": null,
-          "InstallationTestedAt": null,
-          "Environment": {
-            "WingetAvailable": true,
-            "ChocolateyAvailable": true
-          },
-          "Reason": "found"
-        },
         "Chocolatey": {
           "Identifier": "internet-download-manager",
           "Availability": "Available",

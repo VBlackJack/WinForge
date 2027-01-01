@@ -26,4 +26,7 @@ public sealed record AppUpdateScanResult(
 {
     /// <summary>Applications whose update check gave no answer.</summary>
     public int FailedCount { get; init; }
+
+    /// <summary>The applications whose update check gave no answer; null means all of them.</summary>
+    public IReadOnlyCollection<string>? UncheckedIds { get; init; }
 }

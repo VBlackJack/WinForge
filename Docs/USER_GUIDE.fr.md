@@ -171,7 +171,7 @@ Le fichier du profil est mis à jour avec les applications cochées. Si le profi
 
 Sur la page **Applications** :
 
-- **Rechercher les mises à jour** lance la recherche. **Sélectionner les mises à jour** coche ensuite les applications qui en ont une.
+- **Rechercher les mises à jour** lance la recherche. **Sélectionner les mises à jour** coche ensuite les applications qui en ont une. Si certaines applications n'ont pas pu être vérifiées, la page les nomme et garde les mises à jour déjà connues.
 - Pour laisser une mise à jour de côté, faire un clic droit sur l'application, puis cliquer sur **Ignorer cette version** ou **Ignorer toutes les mises à jour**. Avec **Ignorer cette version**, une version plus récente est de nouveau proposée. Une mise à jour ignorée n'est pas comptée, le filtre **Mises à jour** et **Sélectionner les mises à jour** la laissent de côté, et aucune mise à jour groupée ne la prend. La ligne indique **Mise à jour ignorée**, et la page dit combien de mises à jour sont ignorées. **Mettre à jour**, dans le menu de l'application, l'installe quand même.
 - Pour qu'elle soit de nouveau proposée, faire un clic droit sur l'application et cliquer sur **Ne plus ignorer les mises à jour**, ou cliquer sur **Ne plus ignorer** dans **Paramètres**, onglet **Données**, qui liste les mises à jour ignorées. Aucune nouvelle recherche n'est nécessaire.
 - La ligne de commande et les planifications ne lisent pas ce choix : elles peuvent mettre à jour une application dont la mise à jour est ignorée.

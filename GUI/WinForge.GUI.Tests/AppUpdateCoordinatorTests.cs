@@ -42,14 +42,9 @@ public class AppUpdateCoordinatorTests
     public async Task ScanForUpdatesAsync_WithAvailableUpdates_ShouldAggregateUpdateCount()
     {
         List<ApplicationModel> apps = CreateApps("App1", "App2", "App3");
-        Mock<IPowerShellBridge> bridge = CreateBridge();
-        bridge
-            .Setup(x => x.CheckApplicationUpdateAsync(It.IsAny<ApplicationModel>()))
-            .ReturnsAsync((ApplicationModel app) =>
-                app.AppId == "App2"
-                    ? UpdateCheckResult.UpdateAvailable("1.0", "2.0")
-                    : UpdateCheckResult.UpToDate("1.0"));
-        AppUpdateCoordinator coordinator = CreateCoordinator(bridge.Object);
+        Mock<IApplicationDetectionService> detection = CreateDetection(
+            new UpdateInfo { Id = "App2", Name = "App2", CurrentVersion = "1.0", NewVersion = "2.0" });
+        AppUpdateCoordinator coordinator = CreateCoordinator(detection: detection.Object);
 
         AppUpdateScanResult result = await coordinator.ScanForUpdatesAsync(apps);
 
@@ -66,15 +61,20 @@ public class AppUpdateCoordinatorTests
     {
         List<ApplicationModel> apps = CreateApps("App1", "App2");
         Mock<IPowerShellBridge> bridge = CreateBridge();
-        bridge
-            .Setup(x => x.CheckApplicationUpdateAsync(It.IsAny<ApplicationModel>()))
-            .ReturnsAsync(UpdateCheckResult.UpToDate("1.0"));
-        AppUpdateCoordinator coordinator = CreateCoordinator(bridge.Object);
+        List<string> order = [];
+        bridge.Setup(x => x.InvalidateUpdateCacheAsync())
+            .Callback(() => order.Add("invalidate"))
+            .Returns(Task.CompletedTask);
+        Mock<IApplicationDetectionService> detection = CreateDetection();
+        detection.Setup(x => x.GetAvailableUpdatesAsync())
+            .Callback(() => order.Add("ask"))
+            .ReturnsAsync([]);
+        AppUpdateCoordinator coordinator = CreateCoordinator(bridge.Object, detection: detection.Object);
 
         await coordinator.ScanForUpdatesAsync(apps, forceRefresh: true);
 
-        bridge.Verify(x => x.InvalidateUpdateCacheAsync(), Times.Once);
-        bridge.Verify(x => x.CheckApplicationUpdateAsync(It.IsAny<ApplicationModel>()), Times.Exactly(2));
+        Assert.Equal(["invalidate", "ask"], order);
+        bridge.Verify(x => x.CheckApplicationUpdateAsync(It.IsAny<ApplicationModel>()), Times.Never);
     }
 
     [Fact]
@@ -93,6 +93,8 @@ public class AppUpdateCoordinatorTests
     public async Task ScanForUpdatesAsync_ShouldRespectMaxParallelScans()
     {
         List<ApplicationModel> apps = CreateApps("App1", "App2", "App3", "App4", "App5");
+        // Known updates absent from the batch are the ones asked for one by one
+        apps.ForEach(app => app.Status = ApplicationStatus.UpdateAvailable);
         Mock<IPowerShellBridge> bridge = CreateBridge();
         int activeCalls = 0;
         int maxActiveCalls = 0;
@@ -310,10 +312,18 @@ public class AppUpdateCoordinatorTests
         return bridge;
     }
 
+    private static Mock<IApplicationDetectionService> CreateDetection(params UpdateInfo[] rows)
+    {
+        Mock<IApplicationDetectionService> detection = new Mock<IApplicationDetectionService>();
+        detection.Setup(x => x.GetAvailableUpdatesAsync()).ReturnsAsync(rows);
+        return detection;
+    }
+
     private static AppUpdateCoordinator CreateCoordinator(
         IPowerShellBridge? bridge = null,
         int maxParallelScans = 2,
-        IBatchResumeService? resumeService = null)
+        IBatchResumeService? resumeService = null,
+        IApplicationDetectionService? detection = null)
     {
         MockAppSettingsService settings = new MockAppSettingsService
         {
@@ -322,6 +332,7 @@ public class AppUpdateCoordinatorTests
 
         return new AppUpdateCoordinator(
             bridge ?? CreateBridge().Object,
+            detection ?? CreateDetection().Object,
             settings,
             resumeService ?? CreateResumeServiceMock().Object);
     }

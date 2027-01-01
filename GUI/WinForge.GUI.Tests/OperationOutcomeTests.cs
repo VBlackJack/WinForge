@@ -316,7 +316,7 @@ public class OperationOutcomeTests
                 Message = "WinForge cannot update it: pinned"
             });
         AppUpdateCoordinator coordinator = new AppUpdateCoordinator(
-            bridge.Object, new MockAppSettingsService { SettingsToReturn = new AppSettings() }, Mock.Of<IBatchResumeService>());
+            bridge.Object, Mock.Of<IApplicationDetectionService>(), new MockAppSettingsService { SettingsToReturn = new AppSettings() }, Mock.Of<IBatchResumeService>());
 
         await coordinator.UpdateAsync([app]);
 
@@ -366,7 +366,7 @@ public class OperationOutcomeTests
         }
         else
         {
-            await new AppUpdateCoordinator(bridge.Object, settings, resume.Object).UpdateAsync([App()]);
+            await new AppUpdateCoordinator(bridge.Object, Mock.Of<IApplicationDetectionService>(), settings, resume.Object).UpdateAsync([App()]);
         }
 
         BatchCheckpoint checkpoint = new BatchCheckpoint(
@@ -451,7 +451,7 @@ public class OperationOutcomeTests
             .Setup(x => x.CheckApplicationUpdateAsync(It.IsAny<ApplicationModel>(), true))
             .ReturnsAsync(UpdateCheckResult.UpToDate("2.0"));
         AppUpdateCoordinator coordinator = new AppUpdateCoordinator(
-            bridge.Object, new MockAppSettingsService { SettingsToReturn = new AppSettings() }, Mock.Of<IBatchResumeService>());
+            bridge.Object, Mock.Of<IApplicationDetectionService>(), new MockAppSettingsService { SettingsToReturn = new AppSettings() }, Mock.Of<IBatchResumeService>());
 
         AppUpdateResult result = await coordinator.UpdateAsync([restart, unmanaged]);
 

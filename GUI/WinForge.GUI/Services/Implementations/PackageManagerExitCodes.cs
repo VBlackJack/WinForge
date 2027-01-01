@@ -28,6 +28,7 @@ internal static class PackageManagerExitCodes
     /// <summary>Codes returned by winget.</summary>
     public static class Winget
     {
+        public const int InternalError = -1978335231;               // 0x8A150001
         public const int DownloadFailed = -1978335224;              // 0x8A150008
         public const int NoApplicableInstaller = -1978335216;       // 0x8A150010
         public const int InstallerHashMismatch = -1978335215;       // 0x8A150011
@@ -54,6 +55,9 @@ internal static class PackageManagerExitCodes
         public const int RebootInitiated = 1641;
         public const int InstallInProgress = 1618;
     }
+
+    /// <summary>An exit code as winget documents it, for the log.</summary>
+    public static string Hex(int exitCode) => $"0x{exitCode:X8}";
 
     /// <summary>Whether a winget upgrade succeeded and Windows must restart to finish it.</summary>
     public static bool IsWingetRestart(int exitCode)

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using System.Windows.Input;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Input;
@@ -83,8 +84,38 @@ public partial class AppsViewModel
         }
     }
 
-    private void ShowUpdateCheckFailure(bool failed) =>
-        UpdateCheckNotice = failed ? Resources.Resources.Apps_UpdateCheckFailed : string.Empty;
+    private const int NamedUncheckedApplications = 3;
+    private const string NameSeparator = ", ";
+
+    private void ShowUpdateCheckFailure(bool failed, IReadOnlyCollection<string>? uncheckedIds) =>
+        UpdateCheckNotice = failed ? FormatUpdateCheckFailure(uncheckedIds) : string.Empty;
+
+    // Names the applications when the failure is theirs; general when the whole check failed.
+    private string FormatUpdateCheckFailure(IReadOnlyCollection<string>? uncheckedIds)
+    {
+        if (uncheckedIds is null)
+        {
+            return Resources.Resources.Apps_UpdateCheckFailed;
+        }
+
+        HashSet<string> ids = new(uncheckedIds, StringComparer.OrdinalIgnoreCase);
+        List<string> names = _allApplications
+            .Where(app => ids.Contains(app.AppId))
+            .Select(app => app.Name)
+            .Order(StringComparer.CurrentCultureIgnoreCase)
+            .Take(NamedUncheckedApplications)
+            .ToList();
+        if (names.Count == 0)
+        {
+            return Resources.Resources.Apps_UpdateCheckFailed;
+        }
+
+        string listed = string.Join(NameSeparator, names);
+        int others = ids.Count - names.Count;
+        return others == 0
+            ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.Apps_UpdateCheckFailedFor, listed)
+            : string.Format(CultureInfo.CurrentCulture, Resources.Resources.Apps_UpdateCheckFailedForMore, listed, others);
+    }
 
     partial void OnScannedCountChanged(int value)
     {
@@ -148,7 +179,7 @@ public partial class AppsViewModel
                     RestoreKnownUpdates(knownUpdates, scanResult?.UncheckedIds, interrupted);
                 }
 
-                ShowUpdateCheckFailure(checkFailed);
+                ShowUpdateCheckFailure(checkFailed, scanResult?.UncheckedIds);
 
                 if (hasActiveScanFilter)
                 {
@@ -218,7 +249,7 @@ public partial class AppsViewModel
             if (result.UpdateCheckFailed || result.WasCancelled)
             {
                 RestoreKnownUpdates(knownUpdates, result.UncheckedIds, result.WasCancelled);
-                ShowUpdateCheckFailure(result.UpdateCheckFailed);
+                ShowUpdateCheckFailure(result.UpdateCheckFailed, result.UncheckedIds);
             }
 
             UpdateCounters();
@@ -277,7 +308,7 @@ public partial class AppsViewModel
                 if (scanResult?.UpdateCheckFailed == true || interrupted)
                 {
                     RestoreKnownUpdates(knownUpdates, scanResult?.UncheckedIds, interrupted);
-                    ShowUpdateCheckFailure(scanResult?.UpdateCheckFailed == true);
+                    ShowUpdateCheckFailure(scanResult?.UpdateCheckFailed == true, scanResult?.UncheckedIds);
                 }
 
                 UpdateCounters();

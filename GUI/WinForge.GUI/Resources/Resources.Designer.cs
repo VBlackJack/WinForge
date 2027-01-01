@@ -1108,6 +1108,8 @@ public class Resources
     public static string Prerequisites_StepsFailed => ResourceManager.GetString("Prerequisites_StepsFailed", resourceCulture);
     public static string Apps_StatusFailed => ResourceManager.GetString("Apps_StatusFailed", resourceCulture) ?? string.Empty;
     public static string Apps_UpdateCheckFailed => ResourceManager.GetString("Apps_UpdateCheckFailed", resourceCulture) ?? string.Empty;
+    public static string Apps_UpdateCheckFailedFor => ResourceManager.GetString("Apps_UpdateCheckFailedFor", resourceCulture) ?? string.Empty;
+    public static string Apps_UpdateCheckFailedForMore => ResourceManager.GetString("Apps_UpdateCheckFailedForMore", resourceCulture) ?? string.Empty;
     public static string Apps_Error_OperationRunning => ResourceManager.GetString("Apps_Error_OperationRunning", resourceCulture);
     public static string Launch_DesktopShellRefused => ResourceManager.GetString("Launch_DesktopShellRefused", resourceCulture);
     public static string InstallResult_DefinitionChanged => ResourceManager.GetString("InstallResult_DefinitionChanged", resourceCulture);

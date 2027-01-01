@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Collections.Concurrent;
 using WinForge.GUI.Models;
 using WinForge.GUI.Resources;
 using WinForge.GUI.Services.Coordinators.Internal;
@@ -27,6 +28,7 @@ namespace WinForge.GUI.Services.Coordinators;
 public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
 {
     private readonly IPowerShellBridge _powerShellBridge;
+    private readonly IApplicationDetectionService _detectionService;
     private readonly IAppSettingsService _settingsService;
     private readonly IBatchResumeService _resumeService;
     private readonly ILoggerFactory _loggerFactory;
@@ -35,12 +37,14 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
 
     public AppUpdateCoordinator(
         IPowerShellBridge powerShellBridge,
+        IApplicationDetectionService detectionService,
         IAppSettingsService settingsService,
         IBatchResumeService resumeService,
         ILoggerFactory? loggerFactory = null,
         IgnoredUpdateStore? ignoredUpdates = null)
     {
         _powerShellBridge = powerShellBridge ?? throw new ArgumentNullException(nameof(powerShellBridge));
+        _detectionService = detectionService ?? throw new ArgumentNullException(nameof(detectionService));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _resumeService = resumeService ?? throw new ArgumentNullException(nameof(resumeService));
         _loggerFactory = loggerFactory ?? new LoggerFactory();
@@ -68,30 +72,31 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         }
 
         List<ApplicationModel> apps = installedApps.ToList();
-        int maxParallelScans = Math.Clamp(_settingsService.LoadSettings().MaxParallelScans, 1, 20);
-        AppOperationRunner runner = new AppOperationRunner(maxParallelScans, _loggerFactory);
         // The counts below leave the held updates out
         apps.ForEach(_ignoredUpdates.Track);
 
         try
         {
-            IReadOnlyList<AppUpdateScanItemResult> itemResults = await runner.RunAsync(
-                apps,
-                CheckApplicationUpdateAsync,
-                app => app,
-                progress,
-                cancellationToken).ConfigureAwait(false);
+            (IReadOnlyList<UpdateInfo> rows, bool batchFailed) =
+                await QueryBatchAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
-            int failedChecks = itemResults.Count(result => result.CheckFailed);
-            await _ignoredUpdates.CheckReleaseAgesAsync(apps, _ => failedChecks == 0, cancellationToken)
-                .ConfigureAwait(false);
+            List<ApplicationModel> toAsk = ApplyBatch(apps, rows, batchFailed, progress);
+            ConcurrentDictionary<string, byte> uncheckedIds = new(StringComparer.OrdinalIgnoreCase);
+            await AskOneByOneAsync(toAsk, apps.Count, uncheckedIds, progress, cancellationToken).ConfigureAwait(false);
+
+            await _ignoredUpdates.CheckReleaseAgesAsync(
+                apps,
+                app => !batchFailed && !uncheckedIds.ContainsKey(app.AppId),
+                cancellationToken).ConfigureAwait(false);
 
             return new AppUpdateScanResult(
                 apps.Count,
                 apps.Count(InstalledState.IsUpdatable),
                 cancellationToken.IsCancellationRequested)
             {
-                FailedCount = failedChecks
+                FailedCount = batchFailed ? apps.Count : uncheckedIds.Count,
+                UncheckedIds = batchFailed ? null : uncheckedIds.Keys.ToList()
             };
         }
         catch (OperationCanceledException)
@@ -101,6 +106,99 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
                 apps.Count(InstalledState.IsUpdatable),
                 WasCancelled: true);
         }
+    }
+
+    private async Task<(IReadOnlyList<UpdateInfo> Rows, bool Failed)> QueryBatchAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyList<UpdateInfo> rows = await _detectionService.GetAvailableUpdatesAsync()
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+            return (rows, _detectionService is IUpdateCheckStatus { LastUpdateCheckFailed: true });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning($"[AppUpdateCoordinator] Batch update check failed: {ex.Message}");
+            return ([], true);
+        }
+    }
+
+    // Settles what the batch answers and returns the applications to ask for alone.
+    private List<ApplicationModel> ApplyBatch(
+        IReadOnlyList<ApplicationModel> apps,
+        IReadOnlyList<UpdateInfo> rows,
+        bool batchFailed,
+        IProgress<AppOperationProgress>? progress)
+    {
+        Dictionary<string, UpdateInfo> byId = BatchUpdateRows.IndexById(rows, _logger);
+        List<ApplicationModel> toAsk = [];
+        int settled = 0;
+
+        foreach (ApplicationModel app in apps)
+        {
+            UpdateInfo? row = BatchUpdateRows.Find(app, byId, rows);
+            if (row is not null)
+            {
+                // Nothing was detected again: the row knows the installed version better.
+                switch (BatchUpdateRows.Apply(app, row, rowVersionWins: true))
+                {
+                    case BatchRowOutcome.NoComparableVersion when !batchFailed:
+                        toAsk.Add(app);
+                        continue;
+                    case BatchRowOutcome.NotNewer:
+                        MarkUpToDate(app);
+                        break;
+                }
+            }
+            else if (!batchFailed)
+            {
+                // Absence clears nothing known, and a cut id may stand for this application.
+                if (app.Status == ApplicationStatus.UpdateAvailable || BatchUpdateRows.MayBeCut(app, rows))
+                {
+                    toAsk.Add(app);
+                    continue;
+                }
+
+                MarkUpToDate(app);
+            }
+
+            progress?.Report(new AppOperationProgress(++settled, apps.Count, app));
+        }
+
+        return toAsk;
+    }
+
+    private async Task AskOneByOneAsync(
+        IReadOnlyList<ApplicationModel> toAsk,
+        int total,
+        ConcurrentDictionary<string, byte> uncheckedIds,
+        IProgress<AppOperationProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        int maxParallelScans = Math.Clamp(_settingsService.LoadSettings().MaxParallelScans, 1, 20);
+        AppOperationRunner runner = new AppOperationRunner(maxParallelScans, _loggerFactory);
+        await runner.RunAsync(
+            toAsk,
+            async (app, token) =>
+            {
+                bool answered = await CheckApplicationUpdateAsync(app, token).ConfigureAwait(false);
+                if (!answered)
+                {
+                    uncheckedIds.TryAdd(app.AppId, 0);
+                }
+
+                return answered;
+            },
+            app => app,
+            progress is null ? null : new OffsetProgress(progress, total - toAsk.Count, total),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void MarkUpToDate(ApplicationModel app)
+    {
+        app.Status = ApplicationStatus.Installed;
+        app.AvailableVersion = string.Empty;
+        app.StatusMessage = Resources.Resources.Status_Installed;
     }
 
     /// <inheritdoc/>
@@ -223,15 +321,28 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
-    private async Task<AppUpdateScanItemResult> CheckApplicationUpdateAsync(
+    // False when the check gave no answer.
+    private async Task<bool> CheckApplicationUpdateAsync(
         ApplicationModel app,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         bool hadUpdate = app.Status == ApplicationStatus.UpdateAvailable;
+        string knownMessage = hadUpdate
+            ? Resources.Resources.Status_UpdateAvailable
+            : Resources.Resources.Status_Installed;
         app.StatusMessage = Resources.Resources.Common_Loading;
-        UpdateCheckResult result = await _powerShellBridge.CheckApplicationUpdateAsync(app).ConfigureAwait(false);
+        UpdateCheckResult result;
+        try
+        {
+            result = await _powerShellBridge.CheckApplicationUpdateAsync(app).ConfigureAwait(false);
+        }
+        catch
+        {
+            app.StatusMessage = knownMessage;
+            throw;
+        }
 
         if (result.HasUpdate)
         {
@@ -239,24 +350,36 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
             app.CurrentVersion = result.CurrentVersion;
             app.AvailableVersion = result.AvailableVersion;
             app.StatusMessage = Resources.Resources.Status_UpdateAvailable;
-            return new AppUpdateScanItemResult(HasUpdate: true);
+            return true;
+        }
+
+        if (result.IsNotCovered)
+        {
+            app.StatusMessage = knownMessage;
+            return true;
         }
 
         // No answer (an error, or no version for an application known to be outdated)
         // proves nothing: what was known stays.
         if (result.ErrorMessage is not null || (hadUpdate && string.IsNullOrEmpty(result.CurrentVersion)))
         {
-            app.StatusMessage = hadUpdate
-                ? Resources.Resources.Status_UpdateAvailable
-                : Resources.Resources.Status_Installed;
-            return new AppUpdateScanItemResult(HasUpdate: hadUpdate) { CheckFailed = true };
+            if (result.ErrorMessage is null)
+            {
+                _logger.LogWarning(
+                    $"[AppUpdateCoordinator] Update check of {app.AppId} gave no readable installed version.");
+            }
+
+            app.StatusMessage = knownMessage;
+            return false;
         }
 
-        app.Status = ApplicationStatus.Installed;
-        app.CurrentVersion = result.CurrentVersion;
-        app.AvailableVersion = string.Empty;
-        app.StatusMessage = Resources.Resources.Status_Installed;
-        return new AppUpdateScanItemResult(HasUpdate: false);
+        if (!string.IsNullOrEmpty(result.CurrentVersion))
+        {
+            app.CurrentVersion = result.CurrentVersion;
+        }
+
+        MarkUpToDate(app);
+        return true;
     }
 
     private async Task<AppUpdateItemResult> UpdateApplicationAsync(
@@ -329,6 +452,12 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
     {
         UpdateCheckResult updateCheck = await _powerShellBridge.CheckApplicationUpdateAsync(app, forceRefresh).ConfigureAwait(false);
 
+        if (updateCheck.ErrorMessage is not null)
+        {
+            _logger.LogWarning(
+                $"[AppUpdateCoordinator] Update check failed after updating {app.AppId}: the version shown is assumed.");
+        }
+
         if (!string.IsNullOrEmpty(updateCheck.CurrentVersion))
         {
             app.CurrentVersion = updateCheck.CurrentVersion;
@@ -363,9 +492,12 @@ public sealed class AppUpdateCoordinator : IAppUpdateCoordinator
         }
     }
 
-    private sealed record AppUpdateScanItemResult(bool HasUpdate)
+    // Counts the applications settled by the batch in the progress of the single checks.
+    private sealed class OffsetProgress(IProgress<AppOperationProgress> inner, int offset, int total)
+        : IProgress<AppOperationProgress>
     {
-        public bool CheckFailed { get; init; }
+        public void Report(AppOperationProgress value) =>
+            inner.Report(value with { Completed = offset + value.Completed, Total = total });
     }
 
     private enum AppUpdateItemStatus

@@ -222,6 +222,7 @@ $script:ExitCodes = @{
     # Values from the winget-cli return code reference (doc/windows/package-manager/winget/returnCodes.md)
     Winget = @{
         Success                     = 0
+        InternalError               = -1978335231   # 0x8A150001
         DownloadFailed              = -1978335224   # 0x8A150008
         NoApplicableInstaller       = -1978335216   # 0x8A150010
         InstallerHashMismatch       = -1978335215   # 0x8A150011

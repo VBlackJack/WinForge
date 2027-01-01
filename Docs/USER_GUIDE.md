@@ -180,7 +180,7 @@ those inherited applications, or save a new profile without that parent.
 
 On the **Applications** page:
 
-- **Scan for Updates** looks for updates. **Select updates** then ticks the applications that have one.
+- **Scan for Updates** looks for updates. **Select updates** then ticks the applications that have one. If some applications could not be checked, the page names them and keeps the updates already known.
 - To leave an update aside, right-click the application, then click **Ignore this version** or **Ignore all updates**. With **Ignore this version**, a newer version is offered again. An ignored update is not counted, the **Has Updates** filter and **Select updates** leave it out, and no grouped update takes it. The row says **Update ignored**, and the page says how many updates are ignored. **Update** in the menu of the application still installs it.
 - To offer it again, right-click the application and click **Stop ignoring updates**, or click **Stop ignoring** in **Settings**, **Data** tab, which lists the ignored updates. No new scan is needed.
 - The command line and the schedules do not read this choice: they can update an application whose update you ignored.

@@ -18,11 +18,18 @@ Note: the framework version source of truth is `Config/version.json`. Launchers 
 ### Changed
 
 - The time limit of an update now covers all its commands and waits together, instead of each command.
+- **Scan for Updates** asks WinGet once for all applications instead of twice for each one. An application is asked for alone only when that answer does not settle it.
 - When WinGet fails and less than a minute of the time limit is left, Chocolatey is not started, as on the command line.
 
 ### Fixed
 
 - An installation that WinGet refuses because the application is running is no longer reported as a success when an older copy is there.
+- **Scan for Updates** no longer reports a general failure when only some applications could not be checked: it names them, and the log gives the reason. Internet Download Manager made every check fail, because WinGet no longer has it.
+- An application is no longer shown as up to date when WinGet stopped before giving its installed version.
+
+### Removed
+
+- The WinGet source of Internet Download Manager, which no longer exists. The application is installed through Chocolatey, and **Scan for Updates** does not check it.
 
 ## [2026122502] - 2026-12-25
 
