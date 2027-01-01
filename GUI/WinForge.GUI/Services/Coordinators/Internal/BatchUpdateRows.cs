@@ -44,11 +44,12 @@ internal static class BatchUpdateRows
     public static Dictionary<string, UpdateInfo> IndexById(IReadOnlyList<UpdateInfo> updates, ILoggingService logger)
     {
         Dictionary<string, UpdateInfo> byId = new Dictionary<string, UpdateInfo>(StringComparer.OrdinalIgnoreCase);
-        foreach (UpdateInfo update in updates)
+        foreach (IGrouping<string, UpdateInfo> rows in updates.GroupBy(update => update.Id, StringComparer.OrdinalIgnoreCase))
         {
-            if (!byId.TryAdd(update.Id, update))
+            byId.Add(rows.Key, rows.First());
+            foreach (UpdateInfo duplicate in rows.Skip(1))
             {
-                logger.LogWarning($"Duplicate update id ignored: {update.Id}");
+                logger.LogWarning($"Duplicate update id ignored: {duplicate.Id}");
             }
         }
 

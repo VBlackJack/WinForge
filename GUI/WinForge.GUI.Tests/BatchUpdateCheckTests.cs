@@ -228,6 +228,22 @@ public class BatchUpdateScanTests : IDisposable
     }
 
     [Fact]
+    public void RowsWithOneId_KeepTheFirst_AndTheLogNamesTheOthers()
+    {
+        Mock<ILoggingService> logger = new();
+
+        Dictionary<string, UpdateInfo> byId = BatchUpdateRows.IndexById(
+            [Row(Known, "1.0", "2.0"), Row(Other, "1.0", "3.0"), Row(Known.ToUpperInvariant(), "1.0", "4.0")],
+            logger.Object);
+
+        Assert.Equal(2, byId.Count);
+        Assert.Equal("2.0", byId[Known].NewVersion);
+        logger.Verify(x => x.LogWarning(
+            It.Is<string>(message => message.Contains(Known.ToUpperInvariant())), It.IsAny<string?>()), Times.Once);
+        logger.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task CutId_MakesItsApplicationBeAskedFor()
     {
         Rows(Row("Git.G\u2026", "1.0", "2.0"));
