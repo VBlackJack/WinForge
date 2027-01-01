@@ -44,6 +44,14 @@ internal readonly record struct VendorCommandResult(
     string? Refusal = null);
 
 /// <summary>
+/// Answer of one winget version query.
+/// </summary>
+/// <param name="Version">The parsed version, empty when there is none.</param>
+/// <param name="ExitCode">The exit code of winget; null when it did not finish or did not start.</param>
+/// <param name="Problem">What went wrong, for the log; null when winget succeeded.</param>
+internal sealed record WingetVersionAnswer(string Version, int? ExitCode, string? Problem = null);
+
+/// <summary>
 /// Runs the external programs that install, update and detect applications.
 /// </summary>
 /// <remarks>
@@ -68,6 +76,11 @@ internal sealed class VendorCommandRunner
     /// <summary>Whether this process is elevated. Tests replace it.</summary>
     internal Func<bool> IsElevated { get; init; } = SystemInfoServiceImpl.IsRunningAsAdministrator;
 
+    /// <summary>
+    /// Runs one winget query; no exit code when it was stopped on timeout. Tests replace it.
+    /// </summary>
+    internal Func<string, Task<(int? ExitCode, string Output)>> WingetQuery { get; init; }
+
     private HashSet<string>? _allowedExecutables;
     private HashSet<string>? _allowedArguments;
 
@@ -84,6 +97,7 @@ internal sealed class VendorCommandRunner
         ILoggingService logger,
         IChocolateyProgramService? chocolatey = null)
     {
+        WingetQuery = RunWingetQueryAsync;
         _chocolatey = chocolatey ?? new ChocolateyProgramService();
         _executionService = executionService;
         _pathService = pathService;
@@ -270,45 +284,76 @@ internal sealed class VendorCommandRunner
     }
 
     /// <summary>
-    /// Runs a winget version query and parses the result.
+    /// Runs a winget version query and parses the result, asking again once when winget
+    /// stops with an internal error.
     /// </summary>
     /// <param name="wingetId">Package id, used only for diagnostics.</param>
-    /// <param name="arguments">Winget arguments.</param>
+    /// <param name="arguments">Winget arguments, starting with the command.</param>
     /// <param name="parseVersion">Parser applied to the cleaned output.</param>
-    /// <param name="operationLabel">Label used only in the failure message.</param>
-    /// <returns>The parsed version, or an empty string on failure or timeout.</returns>
-    public async Task<string> QueryWingetVersionAsync(
+    /// <returns>The answer; every failure is also logged.</returns>
+    public async Task<WingetVersionAnswer> QueryWingetVersionAsync(
         string wingetId,
         string arguments,
-        Func<string, string> parseVersion,
-        string operationLabel)
+        Func<string, string> parseVersion)
     {
+        string verb = arguments.Split(' ', 2)[0];
         try
         {
-            using Process process = new Process { StartInfo = CreateStartInfo("winget", arguments) };
-            process.Start();
-
-            Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-            Task<string> errorTask = process.StandardError.ReadToEndAsync();
-
-            using CancellationTokenSource timeoutCts = new CancellationTokenSource(_executionService.DefaultQueryTimeoutMs);
-            try
+            (int? exitCode, string output) = await WingetQuery(arguments);
+            if (exitCode == PackageManagerExitCodes.Winget.InternalError)
             {
-                await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(timeoutCts.Token)).WaitAsync(timeoutCts.Token);
-            }
-            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-            {
-                KillQuietly(process);
-                return string.Empty;
+                _logger.LogWarning(
+                    $"winget {verb} for '{wingetId}' stopped with {PackageManagerExitCodes.Hex(PackageManagerExitCodes.Winget.InternalError)}, asking again.");
+                (exitCode, output) = await WingetQuery(arguments);
             }
 
-            return parseVersion(CleanWingetOutput(await outputTask));
+            string? problem = exitCode switch
+            {
+                null => $"winget {verb} timed out after {_executionService.DefaultQueryTimeoutMs} ms",
+                0 => null,
+                int code => $"winget {verb} exit code {PackageManagerExitCodes.Hex(code)}"
+            };
+            if (exitCode == PackageManagerExitCodes.Winget.NoPackageFound)
+            {
+                // An answer, not a failure: winget does not have or does not manage it.
+                _logger.LogInfo($"winget {verb} does not know '{wingetId}' ({PackageManagerExitCodes.Hex(PackageManagerExitCodes.Winget.NoPackageFound)}).");
+            }
+            else if (problem is not null)
+            {
+                _logger.LogWarning($"Query failed for '{wingetId}': {problem}.");
+            }
+
+            string version = exitCode is null ? string.Empty : parseVersion(CleanWingetOutput(output));
+            return new WingetVersionAnswer(version, exitCode, problem);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning($"Failed to query {operationLabel} for '{wingetId}': {ex.Message}");
-            return string.Empty;
+            string problem = $"winget {verb} could not run: {ex.Message}";
+            _logger.LogWarning($"Query failed for '{wingetId}': {problem}");
+            return new WingetVersionAnswer(string.Empty, null, problem);
         }
+    }
+
+    private async Task<(int? ExitCode, string Output)> RunWingetQueryAsync(string arguments)
+    {
+        using Process process = new Process { StartInfo = CreateStartInfo("winget", arguments) };
+        process.Start();
+
+        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> errorTask = process.StandardError.ReadToEndAsync();
+
+        using CancellationTokenSource timeoutCts = new CancellationTokenSource(_executionService.DefaultQueryTimeoutMs);
+        try
+        {
+            await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync(timeoutCts.Token)).WaitAsync(timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+        {
+            KillQuietly(process);
+            return (null, string.Empty);
+        }
+
+        return (process.ExitCode, await outputTask);
     }
 
     /// <summary>

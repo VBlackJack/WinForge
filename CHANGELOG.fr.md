@@ -18,11 +18,18 @@ La version de référence est définie dans `Config/version.json`. Ce document p
 ### Modifié
 
 - Le délai d'une mise à jour couvre maintenant l'ensemble de ses commandes et de ses attentes, au lieu de chaque commande.
+- **Rechercher les mises à jour** interroge WinGet une seule fois pour toutes les applications, au lieu de deux fois pour chacune. Une application n'est demandée seule que si cette réponse ne suffit pas.
 - Quand WinGet échoue et qu'il reste moins d'une minute du délai, Chocolatey n'est pas lancé, comme en ligne de commande.
 
 ### Corrigé
 
 - Une installation que WinGet refuse parce que l'application est ouverte n'est plus annoncée comme réussie quand une ancienne copie est présente.
+- **Rechercher les mises à jour** n'annonce plus un échec général quand seules quelques applications n'ont pas pu être vérifiées : elles sont nommées, et le journal donne la raison. Internet Download Manager faisait échouer chaque recherche, parce que WinGet ne l'a plus.
+- Une application n'est plus affichée à jour quand WinGet s'est arrêté avant de donner sa version installée.
+
+### Supprimé
+
+- La source WinGet d'Internet Download Manager, qui n'existe plus. L'application s'installe par Chocolatey, et **Rechercher les mises à jour** ne la vérifie pas.
 
 ## [2026122502] - 2026-12-25
 

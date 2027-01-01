@@ -4562,6 +4562,12 @@ This action cannot be undone.</value>
   <data name="Apps_UpdateCheckFailed" xml:space="preserve">
     <value>Update check failed. Known updates are kept.</value>
   </data>
+  <data name="Apps_UpdateCheckFailedFor" xml:space="preserve">
+    <value>Could not check: {0}. Known updates are kept.</value>
+  </data>
+  <data name="Apps_UpdateCheckFailedForMore" xml:space="preserve">
+    <value>Could not check: {0} and {1} more. Known updates are kept.</value>
+  </data>
   <data name="Summary_RetryFailed" xml:space="preserve">
     <value>Retry failed</value>
   </data>

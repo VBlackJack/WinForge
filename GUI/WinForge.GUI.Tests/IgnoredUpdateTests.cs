@@ -598,8 +598,14 @@ public class IgnoredUpdateTests
     private static AppUpdateCoordinator UpdateCoordinator(
         Mock<IPowerShellBridge> bridge,
         IAppSettingsService settings,
-        IgnoredUpdateStore? store = null) =>
-        new(bridge.Object, settings, new Mock<IBatchResumeService>().Object, ignoredUpdates: store);
+        IgnoredUpdateStore? store = null)
+    {
+        Mock<IApplicationDetectionService> detection = new();
+        detection.Setup(x => x.GetAvailableUpdatesAsync()).ReturnsAsync(Catalogue()
+            .Select(app => new UpdateInfo { Id = app.AppId, CurrentVersion = "1.0", NewVersion = "2.0" })
+            .ToList());
+        return new(bridge.Object, detection.Object, settings, new Mock<IBatchResumeService>().Object, ignoredUpdates: store);
+    }
 
     private static async Task<AppsViewModel> PageAsync(
         Mock<IPowerShellBridge> bridge,

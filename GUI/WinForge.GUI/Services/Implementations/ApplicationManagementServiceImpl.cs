@@ -962,24 +962,41 @@ try {{
 
                 if (string.IsNullOrEmpty(wingetId))
                 {
-                    return UpdateCheckResult.UpToDate();
+                    return UpdateCheckResult.NotCovered();
                 }
 
                 if (!PackageIdValidator.IsValidPackageId(wingetId))
                 {
-                    return UpdateCheckResult.Failed(GetLogResource(nameof(Resources.Resources.AppManagement_CannotDetermineVersion)));
+                    return FailUpdateCheck(app, "invalid winget package id");
                 }
 
-                string installedVersion = await GetInstalledVersionAsync(wingetId);
-                string availableVersion = await GetRepositoryVersionAsync(wingetId);
+                WingetVersionAnswer installed = await GetInstalledVersionAsync(wingetId);
+                if (installed.ExitCode == PackageManagerExitCodes.Winget.NoPackageFound)
+                {
+                    return UpdateCheckResult.NotCovered();
+                }
+
+                // A stopped list says nothing: it must not read as "up to date".
+                if (installed.ExitCode != 0)
+                {
+                    return FailUpdateCheck(app, installed.Problem ?? "winget list gave no answer");
+                }
+
+                WingetVersionAnswer available = await GetRepositoryVersionAsync(wingetId);
+                if (available.ExitCode == PackageManagerExitCodes.Winget.NoPackageFound)
+                {
+                    return UpdateCheckResult.NotCovered();
+                }
 
                 // winget show answers for any known package: nothing back means it failed
                 // or timed out, which proves nothing about updates.
-                if (string.IsNullOrEmpty(availableVersion))
+                if (string.IsNullOrEmpty(available.Version))
                 {
-                    return UpdateCheckResult.Failed(GetLogResource(nameof(Resources.Resources.AppManagement_CannotDetermineVersion)));
+                    return FailUpdateCheck(app, available.Problem ?? "winget show gave no version");
                 }
 
+                string installedVersion = installed.Version;
+                string availableVersion = available.Version;
                 if (string.IsNullOrEmpty(installedVersion))
                 {
                     return UpdateCheckResult.UpToDate();
@@ -996,9 +1013,16 @@ try {{
             }
             catch (Exception ex)
             {
+                _logger.LogWarning($"Update check failed for '{app.AppId}': {ex.Message}");
                 return UpdateCheckResult.Failed(ex.Message);
             }
         });
+    }
+
+    private UpdateCheckResult FailUpdateCheck(ApplicationModel app, string reason)
+    {
+        _logger.LogWarning($"Update check failed for '{app.AppId}': {reason}.");
+        return UpdateCheckResult.Failed(GetLogResource(nameof(Resources.Resources.AppManagement_CannotDetermineVersion)));
     }
 
     /// <inheritdoc/>
@@ -1565,22 +1589,20 @@ if (Get-Command -Name 'Clear-WingetUpdatesCache' -ErrorAction SilentlyContinue) 
     /// <summary>
     /// Gets the installed version of a package using winget list.
     /// </summary>
-    private protected virtual Task<string> GetInstalledVersionAsync(string wingetId)
+    private protected virtual Task<WingetVersionAnswer> GetInstalledVersionAsync(string wingetId)
         => _commandRunner.QueryWingetVersionAsync(
             wingetId,
             $"list --id \"{wingetId}\" --exact --disable-interactivity",
-            VersionServiceImpl.ParseVersionFromWingetList,
-            "installed version");
+            VersionServiceImpl.ParseVersionFromWingetList);
 
     /// <summary>
     /// Gets the available version from repository using winget show.
     /// </summary>
-    private protected virtual Task<string> GetRepositoryVersionAsync(string wingetId)
+    private protected virtual Task<WingetVersionAnswer> GetRepositoryVersionAsync(string wingetId)
         => _commandRunner.QueryWingetVersionAsync(
             wingetId,
             $"show --id \"{wingetId}\" --exact --disable-interactivity",
-            VersionServiceImpl.ParseVersionFromWingetShow,
-            "repository version");
+            VersionServiceImpl.ParseVersionFromWingetShow);
 
     /// <summary>
     /// Executes an update command and returns the result.

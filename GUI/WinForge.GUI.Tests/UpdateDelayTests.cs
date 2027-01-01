@@ -405,7 +405,7 @@ public sealed class UpdateDelayTests : IDisposable
             .ReturnsAsync(UpdateCheckResult.UpToDate("2.0"));
         AppsViewModel page = await PageAsync(
             bridge, settings, holds, ScanCoordinator(settings, holds, bridge: bridge),
-            new AppUpdateCoordinator(bridge.Object, settings, new Mock<IBatchResumeService>().Object, ignoredUpdates: holds));
+            new AppUpdateCoordinator(bridge.Object, Mock.Of<IApplicationDetectionService>(), settings, new Mock<IBatchResumeService>().Object, ignoredUpdates: holds));
         await page.ScanCommand.ExecuteAsync(null);
         ApplicationModel app = Row(page, First);
         Assert.True(app.IsUpdateHeld);
@@ -422,8 +422,13 @@ public sealed class UpdateDelayTests : IDisposable
     {
         MockAppSettingsService settings = Delayed(7);
         Mock<IPowerShellBridge> bridge = Bridge();
+        Mock<IApplicationDetectionService> detection = new();
+        detection.Setup(x => x.GetAvailableUpdatesAsync()).ReturnsAsync(Catalogue()
+            .Select(app => new UpdateInfo { Id = app.AppId, CurrentVersion = "1.0", NewVersion = "2.0" })
+            .ToList());
         AppUpdateCoordinator coordinator = new(
-            bridge.Object, settings, new Mock<IBatchResumeService>().Object, ignoredUpdates: Holds(settings));
+            bridge.Object, detection.Object, settings, new Mock<IBatchResumeService>().Object,
+            ignoredUpdates: Holds(settings));
         List<ApplicationModel> apps = Catalogue();
         apps.ForEach(app => app.Status = ApplicationStatus.Installed);
 

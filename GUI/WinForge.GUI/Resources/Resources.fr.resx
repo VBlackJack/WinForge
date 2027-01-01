@@ -3524,6 +3524,12 @@ Cette action est irréversible.</value>
   <data name="Apps_UpdateCheckFailed" xml:space="preserve">
     <value>La recherche de mises à jour a échoué. Les mises à jour connues sont conservées.</value>
   </data>
+  <data name="Apps_UpdateCheckFailedFor" xml:space="preserve">
+    <value>Vérification impossible pour : {0}. Les mises à jour connues sont conservées.</value>
+  </data>
+  <data name="Apps_UpdateCheckFailedForMore" xml:space="preserve">
+    <value>Vérification impossible pour : {0} et {1} de plus. Les mises à jour connues sont conservées.</value>
+  </data>
   <data name="Summary_RetryFailed" xml:space="preserve">
     <value>Relancer les échecs</value>
   </data>

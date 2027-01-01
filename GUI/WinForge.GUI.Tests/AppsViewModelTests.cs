@@ -741,6 +741,7 @@ public class AppsViewModelTests
             .Returns(Task.FromResult(InstallResult.Failed("in use", "log")));
         AppsViewModel viewModel = CreateViewModel(updateCoordinator: new AppUpdateCoordinator(
             failingBridge.Object,
+            Moq.Mock.Of<IApplicationDetectionService>(),
             CreateMockSettingsService(),
             Moq.Mock.Of<WinForge.GUI.Services.Resume.IBatchResumeService>()));
         await viewModel.InitializeAsync();

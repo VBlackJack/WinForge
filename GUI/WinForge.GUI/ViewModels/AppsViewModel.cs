@@ -695,7 +695,7 @@ public partial class AppsViewModel : ViewModelBase, IDisposable
             RestoreKnownUpdates(knownUpdates, uncheckedIds);
         }
 
-        ShowUpdateCheckFailure(checkFailed);
+        ShowUpdateCheckFailure(checkFailed, uncheckedIds);
         UpdateCounters();
         ApplyFilter();
         RefreshSelectionActionState();

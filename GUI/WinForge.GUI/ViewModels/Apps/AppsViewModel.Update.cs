@@ -65,7 +65,7 @@ public partial class AppsViewModel
 
             AppUpdateScanResult result = await _updateCoordinator.ScanForUpdatesAsync(installedApps, forceRefresh: true);
             UpdatesAvailableCount = result.UpdatesAvailableCount;
-            ShowUpdateCheckFailure(result.FailedCount > 0);
+            ShowUpdateCheckFailure(result.FailedCount > 0, result.UncheckedIds);
 
             // Apply filter to refresh view
             ApplyFilter();

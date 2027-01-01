@@ -28,9 +28,6 @@ namespace WinForge.GUI.Services.Coordinators;
 /// </summary>
 public sealed class AppScanCoordinator : IAppScanCoordinator
 {
-    // What winget puts at the end of a value it cut.
-    private const char CutValueMarker = '\u2026';
-
     private readonly IPowerShellBridge _powerShellBridge;
     private readonly IApplicationDetectionService _detectionService;
     private readonly IAppSettingsService _settingsService;
@@ -254,10 +251,7 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
 
         foreach (ApplicationModel app in installedApps)
         {
-            string? target = PackageMatcher.Identities.GetValueOrDefault(app.AppId)?.WingetId;
-            if (app.Status == ApplicationStatus.UpdateAvailable ||
-                string.IsNullOrEmpty(target) ||
-                !batchUpdates.Any(update => IsCutForm(update.Id, target)))
+            if (app.Status == ApplicationStatus.UpdateAvailable || !BatchUpdateRows.MayBeCut(app, batchUpdates))
             {
                 continue;
             }
@@ -272,89 +266,27 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
         return matchedUpdates;
     }
 
-    private static bool IsCutForm(string listedId, string id)
-    {
-        return listedId.EndsWith(CutValueMarker) &&
-            id.StartsWith(listedId.TrimEnd(CutValueMarker), StringComparison.OrdinalIgnoreCase);
-    }
-
     private int ApplyBatchUpdates(
         IReadOnlyList<ApplicationModel> installedApps,
         IReadOnlyList<UpdateInfo> batchUpdates,
         CancellationToken cancellationToken)
     {
-        Dictionary<string, UpdateInfo> updateLookup = new Dictionary<string, UpdateInfo>(StringComparer.OrdinalIgnoreCase);
-        foreach (UpdateInfo update in batchUpdates)
-        {
-            if (!updateLookup.TryAdd(update.Id, update))
-            {
-                _logger.LogWarning($"Duplicate update id ignored: {update.Id}");
-            }
-        }
+        Dictionary<string, UpdateInfo> updateLookup = BatchUpdateRows.IndexById(batchUpdates, _logger);
         int matchedUpdates = 0;
 
         foreach (ApplicationModel app in installedApps)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (updateLookup.TryGetValue(app.AppId, out UpdateInfo? directUpdate))
-            {
-                if (ApplyUpdateInfo(app, directUpdate))
-                {
-                    matchedUpdates++;
-                }
-
-                continue;
-            }
-
-            UpdateInfo? matchingUpdate = batchUpdates.FirstOrDefault(u => IsUpdateMatch(app, u));
-
-            if (matchingUpdate != null && ApplyUpdateInfo(app, matchingUpdate))
+            UpdateInfo? row = BatchUpdateRows.Find(app, updateLookup, batchUpdates);
+            // After a detection the detected version is the fresher one.
+            if (row != null && BatchUpdateRows.Apply(app, row, rowVersionWins: false) == BatchRowOutcome.Newer)
             {
                 matchedUpdates++;
             }
         }
 
         return matchedUpdates;
-    }
-
-    /// <summary>
-    /// An update concerns an application only when it names the id the update command
-    /// targets: never a part of an id or of a name, nor another edition.
-    /// </summary>
-    private static bool IsUpdateMatch(ApplicationModel app, UpdateInfo update)
-    {
-        CatalogueIdentity? identity = PackageMatcher.Identities.GetValueOrDefault(app.AppId);
-        string? target = string.Equals(update.Source, UpdateSourcePolicy.SourceChocolatey, StringComparison.OrdinalIgnoreCase)
-            ? identity?.ChocolateyId
-            : identity?.WingetId;
-
-        return string.Equals(update.Id, target, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool ApplyUpdateInfo(ApplicationModel app, UpdateInfo updateInfo)
-    {
-        // A text without digits, such as "Installed", is no version and is never compared: the
-        // installed version of the same answer replaces it, when it gives one.
-        string currentVersion = VersionServiceImpl.IsVersion(app.CurrentVersion)
-            ? app.CurrentVersion
-            : updateInfo.CurrentVersion;
-        if (!VersionServiceImpl.IsVersion(currentVersion))
-        {
-            return false;
-        }
-
-        app.CurrentVersion = currentVersion;
-        if (string.IsNullOrEmpty(updateInfo.NewVersion) ||
-            VersionServiceImpl.CompareVersions(currentVersion, updateInfo.NewVersion) >= 0)
-        {
-            return false;
-        }
-
-        app.Status = ApplicationStatus.UpdateAvailable;
-        app.AvailableVersion = updateInfo.NewVersion;
-        app.StatusMessage = Resources.Resources.Status_UpdateAvailable;
-        return true;
     }
 
     private async Task<AppScanItemResult> CheckAppUpdateAsync(
@@ -374,8 +306,17 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
             return new AppScanItemResult(IsInstalled: true, HasUpdate: true);
         }
 
-        app.CurrentVersion = updateResult.CurrentVersion;
+        KeepKnownVersion(app, updateResult);
         return new AppScanItemResult(IsInstalled: true, HasUpdate: false);
+    }
+
+    // No answer, or an application winget does not cover, never erases a version.
+    private static void KeepKnownVersion(ApplicationModel app, UpdateCheckResult result)
+    {
+        if (!string.IsNullOrEmpty(result.CurrentVersion))
+        {
+            app.CurrentVersion = result.CurrentVersion;
+        }
     }
 
     private async Task<AppScanItemResult> ScanApplicationAsync(
@@ -400,9 +341,12 @@ public sealed class AppScanCoordinator : IAppScanCoordinator
                 return new AppScanItemResult(IsInstalled: true, HasUpdate: true);
             }
 
-            app.CurrentVersion = updateResult.CurrentVersion;
-            app.StatusMessage = Resources.Resources.Status_Installed;
-            return new AppScanItemResult(IsInstalled: true, HasUpdate: false);
+            KeepKnownVersion(app, updateResult);
+            bool stillOutdated = updateResult.IsNotCovered && app.Status == ApplicationStatus.UpdateAvailable;
+            app.StatusMessage = stillOutdated
+                ? Resources.Resources.Status_UpdateAvailable
+                : Resources.Resources.Status_Installed;
+            return new AppScanItemResult(IsInstalled: true, HasUpdate: stillOutdated);
         }
 
         app.Status = status;

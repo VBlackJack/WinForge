@@ -40,6 +40,7 @@ namespace WinForge.GUI.Services;
 public class HybridDetectionService : IApplicationDetectionService, IUpdateCheckStatus, IDisposable
 {
     private static readonly TimeSpan WingetCliQueryTimeout = TimeSpan.FromMinutes(5);
+    private const string TableSeparator = "----------";
 
     private readonly RegistryDetectionService _registryService;
     private readonly JsonApplicationDetectionService _jsonDetectionService;
@@ -422,7 +423,8 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
         if (answer.Updates.Count == 0)
         {
             UpdateQueryResult cli = await QueryCliUpdatesAsync();
-            if (cli.Succeeded)
+            // A partial answer still names real updates: its rows are worth showing.
+            if (cli.Succeeded || cli.Updates.Count > 0)
             {
                 answer = cli;
             }
@@ -728,7 +730,7 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
 
         // A source that failed makes winget exit with an error after listing the others.
         bool holdsRows = output.Split('\n')
-            .SkipWhile(line => !line.Contains("----------", StringComparison.Ordinal))
+            .SkipWhile(line => !line.Contains(TableSeparator, StringComparison.Ordinal))
             .Skip(1)
             .Any(line => !string.IsNullOrWhiteSpace(line));
         return exitCode == 0 || holdsRows ? output : null;
@@ -754,6 +756,16 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
     /// </summary>
     internal virtual async Task<(int? ExitCode, string Output)> RunWingetProcessAsync(string arguments)
     {
+        WingetProcessRun run = await StartWingetAsync(arguments).ConfigureAwait(false);
+        return run.NotFound ? (0, string.Empty) : (run.ExitCode, run.Output);
+    }
+
+    /// <summary>
+    /// Starts one winget command and waits for it. The only place this service starts winget.
+    /// </summary>
+    internal virtual async Task<WingetProcessRun> StartWingetAsync(string arguments)
+    {
+        string verb = arguments.Split(' ', 2)[0];
         ProcessStartInfo startInfo = new ProcessStartInfo
         {
             FileName = "winget",
@@ -787,32 +799,32 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
                 {
-                    _logger.LogDebug($"winget list could not be stopped: {ex.Message}");
+                    _logger.LogDebug($"winget {verb} could not be stopped: {ex.Message}");
                 }
 
-                _logger.LogWarning("WinGet CLI list timed out.");
-                return (null, string.Empty);
+                _logger.LogWarning($"WinGet CLI {verb} timed out.");
+                return WingetProcessRun.Stopped;
             }
 
-            await errorTask.ConfigureAwait(false);
+            string error = await errorTask.ConfigureAwait(false);
             string output = await outputTask.ConfigureAwait(false);
             if (process.ExitCode != 0)
             {
-                _logger.LogDebug($"WinGet CLI list exited with code {process.ExitCode}.");
+                _logger.LogDebug($"WinGet CLI {verb} exited with code {PackageManagerExitCodes.Hex(process.ExitCode)}.");
             }
 
-            return (process.ExitCode, output);
+            return new WingetProcessRun(process.ExitCode, output, error);
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            // Without winget there is nothing to list, and asking again changes nothing.
+            // Without winget asking again changes nothing.
             _logger.LogWarning($"WinGet CLI is not available: {ex.Message}");
-            return (0, string.Empty);
+            return WingetProcessRun.Stopped with { NotFound = true };
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
-            _logger.LogWarning($"WinGet CLI list failed: {ex.Message}");
-            return (null, string.Empty);
+            _logger.LogWarning($"WinGet CLI {verb} failed: {ex.Message}");
+            return WingetProcessRun.Stopped;
         }
     }
 
@@ -821,50 +833,51 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
     /// </summary>
     private async Task<UpdateQueryResult> GetWingetCliUpdatesAsync()
     {
-        ProcessStartInfo startInfo = new ProcessStartInfo
+        const string arguments = "upgrade --include-unknown --accept-source-agreements --disable-interactivity";
+
+        WingetProcessRun run = await StartWingetAsync(arguments).ConfigureAwait(false);
+        if (run.ExitCode == PackageManagerExitCodes.Winget.InternalError)
         {
-            FileName = "winget",
-            Arguments = "upgrade --include-unknown --accept-source-agreements --disable-interactivity",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            CreateNoWindow = true
-        };
-
-        using Process process = new Process { StartInfo = startInfo };
-        process.Start();
-
-        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorTask = process.StandardError.ReadToEndAsync();
-
-        using CancellationTokenSource timeoutCts = new CancellationTokenSource(WingetCliQueryTimeout);
-        try
-        {
-            await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            _logger.LogWarning(
+                $"WinGet CLI update check stopped with {PackageManagerExitCodes.Hex(PackageManagerExitCodes.Winget.InternalError)}, asking again.");
+            run = await StartWingetAsync(arguments).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+
+        // Without winget or without an exit code nothing is known about updates.
+        if (run.ExitCode is not int exitCode)
         {
-            try { process.Kill(entireProcessTree: true); } catch { }
-            _logger.LogWarning("WinGet CLI update check timed out.");
             return UpdateQueryResult.Failed;
         }
 
-        string output = await outputTask.ConfigureAwait(false);
-        string error = await errorTask.ConfigureAwait(false);
-        string combinedOutput = string.IsNullOrWhiteSpace(error)
-            ? output
-            : string.Concat(output, Environment.NewLine, error);
+        string combinedOutput = string.IsNullOrWhiteSpace(run.Error)
+            ? run.Output
+            : string.Concat(run.Output, Environment.NewLine, run.Error);
 
-        List<UpdateInfo> updates = ParseWingetUpgradeOutput(combinedOutput);
-        bool succeeded = process.ExitCode == 0 || updates.Count > 0;
-        if (!succeeded)
+        UpdateQueryResult result = ReadWingetUpgradeResult(exitCode, combinedOutput);
+        if (!result.Succeeded)
         {
-            _logger.LogWarning($"WinGet CLI update check exited with code {process.ExitCode}.");
+            _logger.LogWarning($"WinGet CLI update check exited with code {PackageManagerExitCodes.Hex(exitCode)}.");
         }
 
-        return new UpdateQueryResult(succeeded, updates);
+        return result;
+    }
+
+    /// <summary>
+    /// Judges the answer of winget upgrade: rows from a failed command are a partial answer,
+    /// and a table that cannot be read is no answer.
+    /// </summary>
+    internal static UpdateQueryResult ReadWingetUpgradeResult(int exitCode, string output)
+    {
+        List<UpdateInfo> updates = ParseWingetUpgradeOutput(output);
+        if (updates.Count > 0)
+        {
+            return new UpdateQueryResult(exitCode == 0, updates);
+        }
+
+        bool nothingToUpdate = exitCode is 0
+            or PackageManagerExitCodes.Winget.NoPackageFound
+            or PackageManagerExitCodes.Winget.UpdateNotApplicable;
+        return new UpdateQueryResult(nothingToUpdate && !HasUnreadTable(output), updates);
     }
 
     private static List<UpdateInfo> ParseWingetUpgradeOutput(string output)
@@ -942,6 +955,11 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
             availableStart = line.IndexOf("Disponible", StringComparison.OrdinalIgnoreCase);
         }
 
+        if (availableStart < 0)
+        {
+            availableStart = line.IndexOf("Verf\u00FCgbar", StringComparison.OrdinalIgnoreCase);
+        }
+
         int sourceStart = line.IndexOf("Source", StringComparison.OrdinalIgnoreCase);
         if (sourceStart < 0)
         {
@@ -960,6 +978,13 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
         layout = default;
         return false;
     }
+
+    // The separator follows the header: without a recognised one the language is unknown.
+    private static bool HasUnreadTable(string output) =>
+        SplitWingetOutputLines(output)
+            .TakeWhile(line => !TryGetWingetUpgradeColumnLayout(line, out _))
+            .Select(line => line.Trim())
+            .Any(line => line.StartsWith(TableSeparator, StringComparison.Ordinal) && line.All(ch => ch is '-' or ' '));
 
     private static bool IsWingetUpgradeNoiseLine(string line)
     {
@@ -1079,6 +1104,15 @@ public class HybridDetectionService : IApplicationDetectionService, IUpdateCheck
 
         _disposed = true;
     }
+}
+
+/// <summary>
+/// One run of winget: no exit code when it did not finish, and <see cref="NotFound"/> when
+/// there is no winget to run.
+/// </summary>
+internal sealed record WingetProcessRun(int? ExitCode, string Output, string Error = "", bool NotFound = false)
+{
+    public static WingetProcessRun Stopped => new WingetProcessRun(null, string.Empty);
 }
 
 /// <summary>

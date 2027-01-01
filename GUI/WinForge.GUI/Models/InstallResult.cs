@@ -221,6 +221,20 @@ public class UpdateCheckResult
     public string? ErrorMessage { get; init; }
 
     /// <summary>
+    /// winget has nothing to say of the application: the check neither failed nor proves
+    /// anything, so status and version stay as they were.
+    /// </summary>
+    public bool IsNotCovered { get; init; }
+
+    /// <summary>
+    /// Creates a result for an application winget does not cover.
+    /// </summary>
+    public static UpdateCheckResult NotCovered()
+    {
+        return new UpdateCheckResult { IsNotCovered = true };
+    }
+
+    /// <summary>
     /// Creates a result indicating an update is available.
     /// </summary>
     public static UpdateCheckResult UpdateAvailable(string currentVersion, string availableVersion)

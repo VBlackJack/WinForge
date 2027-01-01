@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Input;
@@ -158,6 +159,51 @@ public sealed class AppsListHonestyTests
     }
 
     [Theory]
+    [InlineData(new[] { Firefox }, "Firefox", 0)]
+    [InlineData(new[] { Git, Firefox, "7zip.7zip" }, "7-Zip, Firefox, Git", 0)]
+    [InlineData(new[] { Git, Firefox, "7zip.7zip", "Google.Chrome" }, "7-Zip, Chrome, Firefox", 1)]
+    public async Task FailedUpdateCheck_NamesTheUncheckedApplications(string[] ids, string names, int more)
+    {
+        TestAppUpdateCoordinator updates = new TestAppUpdateCoordinator
+        {
+            ScanResult = new AppUpdateScanResult(1, 0, WasCancelled: false)
+            {
+                FailedCount = ids.Length,
+                UncheckedIds = ids
+            }
+        };
+        AppsViewModel viewModel = Create(updates: updates);
+        await viewModel.InitializeAsync();
+        App(viewModel, Git).Status = ApplicationStatus.Installed;
+
+        await viewModel.ScanUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            more == 0
+                ? string.Format(CultureInfo.CurrentCulture, Resources.Resources.Apps_UpdateCheckFailedFor, names)
+                : string.Format(CultureInfo.CurrentCulture, Resources.Resources.Apps_UpdateCheckFailedForMore, names, more),
+            viewModel.UpdateCheckNotice);
+    }
+
+    [Theory]
+    [InlineData(new object[] { new string[0] })]
+    [InlineData(new object[] { new[] { "Not.Listed" } })]
+    public async Task FailedUpdateCheck_WithoutAKnownName_IsSaidInGeneral(string[] ids)
+    {
+        TestAppUpdateCoordinator updates = new TestAppUpdateCoordinator
+        {
+            ScanResult = new AppUpdateScanResult(1, 0, WasCancelled: false) { FailedCount = 1, UncheckedIds = ids }
+        };
+        AppsViewModel viewModel = Create(updates: updates);
+        await viewModel.InitializeAsync();
+        App(viewModel, Git).Status = ApplicationStatus.Installed;
+
+        await viewModel.ScanUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Equal(Resources.Resources.Apps_UpdateCheckFailed, viewModel.UpdateCheckNotice);
+    }
+
+    [Theory]
     [InlineData("1.0", "")]
     [InlineData("", "")]
     public async Task UpdateCheck_WhenWingetAnswersNoVersion_FailsAndKeepsTheBadge(string installed, string available)
@@ -167,7 +213,7 @@ public sealed class AppsListHonestyTests
         bridge.Setup(x => x.CheckApplicationUpdateAsync(It.IsAny<ApplicationModel>()))
             .Returns<ApplicationModel>(service.CheckApplicationUpdateAsync);
         AppUpdateCoordinator coordinator = new AppUpdateCoordinator(
-            bridge.Object, new MockAppSettingsService(), Mock.Of<IBatchResumeService>());
+            bridge.Object, EmptyBatch(), new MockAppSettingsService(), Mock.Of<IBatchResumeService>());
         ApplicationModel app = Outdated(Git);
 
         AppUpdateScanResult result = await coordinator.ScanForUpdatesAsync([app]);
@@ -1423,6 +1469,13 @@ public sealed class AppsListHonestyTests
     internal static XDocument AppsViewXaml() =>
         XDocument.Load(RepositoryPathHelper.FindFile("GUI", "WinForge.GUI", "Views", "AppsView.xaml"));
 
+    private static IApplicationDetectionService EmptyBatch()
+    {
+        Mock<IApplicationDetectionService> detection = new Mock<IApplicationDetectionService>();
+        detection.Setup(x => x.GetAvailableUpdatesAsync()).ReturnsAsync([]);
+        return detection.Object;
+    }
+
     private static Mock<IPowerShellBridge> InstalledGit()
     {
         Mock<IPowerShellBridge> bridge = new Mock<IPowerShellBridge>();
@@ -1566,11 +1619,11 @@ public sealed class AppsListHonestyTests
         Mock.Of<IApplicationDetectionService>(),
         Mock.Of<IApplicationLauncher>())
     {
-        private protected override Task<string> GetInstalledVersionAsync(string wingetId) =>
-            Task.FromResult(installed);
+        private protected override Task<WingetVersionAnswer> GetInstalledVersionAsync(string wingetId) =>
+            Task.FromResult(new WingetVersionAnswer(installed, 0));
 
-        private protected override Task<string> GetRepositoryVersionAsync(string wingetId) =>
-            Task.FromResult(available);
+        private protected override Task<WingetVersionAnswer> GetRepositoryVersionAsync(string wingetId) =>
+            Task.FromResult(new WingetVersionAnswer(available, 0));
 
         private static IApplicationCacheService Cache()
         {
